@@ -300,7 +300,7 @@ function App() {
           setNonWorkingDates(new Set(state.nonWorkingDates ?? []));
           setWorkplaceByDate(state.workplaceByDate ?? {});
           setRoutines((state.routines ?? []) as RoutineTemplate[]);
-          setProjects((state.projects ?? [{ id: 1, name: "個人", isEnded: false }]) as Project[]);
+          setProjects(((state.projects ?? [{ id: 1, name: "個人", description: "", isEnded: false }]) as Project[]).map((project) => ({ ...project, description: project.description ?? "" })));
           setSidebarTags(state.sidebarTags ?? []);
           setSelectedTaskId(null);
         } else {
@@ -320,7 +320,7 @@ function App() {
           setNonWorkingDates(new Set());
           setWorkplaceByDate({});
           setRoutines([]);
-          setProjects([{ id: 1, name: "個人", isEnded: false }]);
+          setProjects([{ id: 1, name: "個人", description: "", isEnded: false }]);
           setSidebarTags([]);
           setSelectedTaskId(null);
         }
@@ -681,15 +681,17 @@ function App() {
         return;
       }
 
-      const isAltL = event.altKey && !event.ctrlKey && !event.metaKey && event.key.toLowerCase() === "l";
-      if (isHelpOpen || isTagManagerOpen || isProjectManagerOpen || isRoutineLoadOpen || editingTask || isCreating || isTextEntry || event.ctrlKey || event.metaKey || (event.altKey && !isAltL)) {
-        clearPendingShortcut();
+      const isCtrlL = event.ctrlKey && !event.altKey && !event.metaKey && !event.shiftKey && event.key.toLowerCase() === "l";
+      const isAltL = event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey && event.key.toLowerCase() === "l";
+      const canLoadRoutine = isPersistentApplication ? isCtrlL : isAltL;
+      if (canLoadRoutine) {
+        if (!isHelpOpen && !isTagManagerOpen && !isProjectManagerOpen && !isRoutineLoadOpen && !editingTask && !isCreating && !isTextEntry && activeView === "今日のタスク" && !isReadOnly) openRoutineLoad();
+        event.preventDefault();
         return;
       }
 
-      if (isAltL) {
-        if (activeView === "今日のタスク" && !isReadOnly) openRoutineLoad();
-        event.preventDefault();
+      if (isHelpOpen || isTagManagerOpen || isProjectManagerOpen || isRoutineLoadOpen || editingTask || isCreating || isTextEntry || event.ctrlKey || event.metaKey || (event.altKey && !isAltL)) {
+        clearPendingShortcut();
         return;
       }
 
@@ -840,7 +842,7 @@ function App() {
 
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [activeView, changeDate, currentTime, deferTaskToTomorrow, deleteTask, editingTask, isCreating, isHelpOpen, isProjectManagerOpen, isReadOnly, isRoutineLoadOpen, isTagManagerOpen, openRoutineLoad, openTaskAtPosition, openTaskEditor, pauseTask, selectedDate, selectedTask, selectedTaskId, startTask, visibleTasks]);
+  }, [activeView, changeDate, currentTime, deferTaskToTomorrow, deleteTask, editingTask, isCreating, isHelpOpen, isPersistentApplication, isProjectManagerOpen, isReadOnly, isRoutineLoadOpen, isTagManagerOpen, openRoutineLoad, openTaskAtPosition, openTaskEditor, pauseTask, selectedDate, selectedTask, selectedTaskId, startTask, visibleTasks]);
 
   const allTags = Array.from(new Set([
     ...Object.values(taskEntities).filter((task) => !task.isDeleted).flatMap((task) => task.tags),
@@ -854,11 +856,11 @@ function App() {
     setSidebarTags((current) => isDisplayed ? current.filter((item) => item !== tag) : [...current, tag]);
     if (isDisplayed && selectedTag === tag) setSelectedTag(null);
   };
-  const addProject = (name: string) => {
-    setProjects((current) => [...current, { id: Math.max(0, ...current.map((project) => project.id)) + 1, name, isEnded: false }]);
+  const addProject = (name: string, description: string) => {
+    setProjects((current) => [...current, { id: Math.max(0, ...current.map((project) => project.id)) + 1, name, description, isEnded: false }]);
   };
-  const renameProject = (projectId: number, name: string) => {
-    setProjects((current) => current.map((project) => project.id === projectId ? { ...project, name } : project));
+  const updateProject = (projectId: number, name: string, description: string) => {
+    setProjects((current) => current.map((project) => project.id === projectId ? { ...project, name, description } : project));
   };
   const endProject = (projectId: number) => {
     setProjects((current) => current.map((project) => project.id === projectId ? { ...project, isEnded: true } : project));
@@ -999,7 +1001,7 @@ function App() {
         {activeView === "今日のタスク" ? <>
           <section className="page-heading">
             <div className="heading-copy"><h1>{selectedDate === localDate(today) ? "今日のタスク" : `${dateLabel}のタスク`}</h1></div>
-            <div className="page-heading-actions"><button className="secondary-button routine-load-trigger" onClick={openRoutineLoad} disabled={isReadOnly} title="Alt+L">↻ ルーチンをロード</button><button className="primary-button" onClick={openNewTask} disabled={isReadOnly || activeProjects.length === 0}><span className="button-plus">＋</span>タスクを追加</button></div>
+            <div className="page-heading-actions"><button className="secondary-button routine-load-trigger" onClick={openRoutineLoad} disabled={isReadOnly} title={isPersistentApplication ? "Ctrl+L" : "Alt+L"}>↻ ルーチンをロード</button><button className="primary-button" onClick={openNewTask} disabled={isReadOnly || activeProjects.length === 0}><span className="button-plus">＋</span>タスクを追加</button></div>
           </section>
 
           <section className="date-toolbar">
@@ -1047,9 +1049,9 @@ function App() {
       </main>
 
       {(editingTask || isCreating) && editingTask && <TaskDialog key={editingTask.id} task={editingTask} status={getTaskEntry(editingTask, selectedDate, taskExecutions).status} executions={taskExecutions.filter((execution) => execution.taskId === editingTask.id)} isCreating={isCreating} initialFocus={dialogFocus} projects={projects} priorities={priorityEntries} onSave={saveTask} onDelete={isCreating ? undefined : deleteTask} onClose={() => { setEditingTask(null); setIsCreating(false); setInsertPosition(null); }} />}
-      {isHelpOpen && <ShortcutHelpDialog onClose={() => setIsHelpOpen(false)} />}
+      {isHelpOpen && <ShortcutHelpDialog routineLoadShortcut={isPersistentApplication ? "Ctrl+L" : "Alt+L"} onClose={() => setIsHelpOpen(false)} />}
       {isTagManagerOpen && <TagVisibilityDialog tags={activeTags} visibleTags={sidebarTags} onToggle={toggleSidebarTag} onClose={() => setIsTagManagerOpen(false)} />}
-      {isProjectManagerOpen && <ProjectManagerDialog projects={projects} onAdd={addProject} onRename={renameProject} onEnd={endProject} onRestore={restoreProject} onClose={() => setIsProjectManagerOpen(false)} />}
+      {isProjectManagerOpen && <ProjectManagerDialog projects={projects} onAdd={addProject} onUpdate={updateProject} onEnd={endProject} onRestore={restoreProject} onClose={() => setIsProjectManagerOpen(false)} />}
       {isRoutineLoadOpen && <RoutineLoadDialog targetDate={selectedDate} occurrences={routineLoadOccurrences} projects={projects} priorities={priorityEntries} onConfirm={confirmRoutineLoad} onClose={() => setIsRoutineLoadOpen(false)} />}
     </div>
   );
@@ -1073,17 +1075,19 @@ function TagVisibilityDialog({ tags, visibleTags, onToggle, onClose }: TagVisibi
 
 type ProjectManagerDialogProps = {
   projects: Project[];
-  onAdd: (name: string) => void;
-  onRename: (projectId: number, name: string) => void;
+  onAdd: (name: string, description: string) => void;
+  onUpdate: (projectId: number, name: string, description: string) => void;
   onEnd: (projectId: number) => void;
   onRestore: (projectId: number) => void;
   onClose: () => void;
 };
 
-function ProjectManagerDialog({ projects, onAdd, onRename, onEnd, onRestore, onClose }: ProjectManagerDialogProps) {
+function ProjectManagerDialog({ projects, onAdd, onUpdate, onEnd, onRestore, onClose }: ProjectManagerDialogProps) {
   const [newProjectName, setNewProjectName] = useState("");
+  const [newProjectDescription, setNewProjectDescription] = useState("");
   const [editingProjectId, setEditingProjectId] = useState<number | null>(null);
   const [editingProjectName, setEditingProjectName] = useState("");
+  const [editingProjectDescription, setEditingProjectDescription] = useState("");
   const [error, setError] = useState("");
   const activeProjects = projects.filter((project) => !project.isEnded);
   const endedProjects = projects.filter((project) => project.isEnded);
@@ -1104,12 +1108,13 @@ function ProjectManagerDialog({ projects, onAdd, onRename, onEnd, onRestore, onC
       setError(validationError);
       return;
     }
-    onAdd(newProjectName.trim());
+    onAdd(newProjectName.trim(), newProjectDescription.trim());
     setNewProjectName("");
+    setNewProjectDescription("");
     setError("");
   };
 
-  const saveProjectName = (event: FormEvent<HTMLFormElement>) => {
+  const saveProject = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (editingProjectId === null) return;
     const validationError = validateName(editingProjectName, editingProjectId);
@@ -1117,15 +1122,17 @@ function ProjectManagerDialog({ projects, onAdd, onRename, onEnd, onRestore, onC
       setError(validationError);
       return;
     }
-    onRename(editingProjectId, editingProjectName.trim());
+    onUpdate(editingProjectId, editingProjectName.trim(), editingProjectDescription.trim());
     setEditingProjectId(null);
     setEditingProjectName("");
+    setEditingProjectDescription("");
     setError("");
   };
 
   const startEditing = (project: Project) => {
     setEditingProjectId(project.id);
     setEditingProjectName(project.name);
+    setEditingProjectDescription(project.description ?? "");
     setError("");
   };
 
@@ -1133,27 +1140,28 @@ function ProjectManagerDialog({ projects, onAdd, onRename, onEnd, onRestore, onC
     <div className="dialog-heading"><div><span className="dialog-kicker">PROJECTS</span><h2 id="project-manager-title">プロジェクトを管理</h2></div><button type="button" className="dialog-close" onClick={onClose} aria-label="閉じる">×</button></div>
     <p className="dialog-description">終了したプロジェクトは一覧から隠れますが、関連するタスクやルーチンタスクの情報は保持されます。</p>
     <form className="project-add-form" onSubmit={addProject}>
-      <label className="form-field"><span>新しいプロジェクト</span><input value={newProjectName} onChange={(event) => { setNewProjectName(event.target.value); setError(""); }} placeholder="プロジェクト名" maxLength={60} /></label>
+      <label className="form-field"><span>新しいプロジェクト</span><input required value={newProjectName} onChange={(event) => { setNewProjectName(event.target.value); setError(""); }} placeholder="プロジェクト名" maxLength={60} /></label>
+      <label className="form-field"><span>説明</span><textarea rows={2} value={newProjectDescription} onChange={(event) => setNewProjectDescription(event.target.value)} placeholder="任意" maxLength={500} /></label>
       <button type="submit" className="primary-button">追加</button>
     </form>
     {error && <p className="project-manager-error" role="alert">{error}</p>}
     <section className="project-manager-section" aria-labelledby="active-projects-title">
       <h3 id="active-projects-title">利用中 <span>{activeProjects.length}</span></h3>
       {activeProjects.length > 0 ? <ul className="project-management-list">{activeProjects.map((project) => <li className="project-management-row" key={project.id}>
-        {editingProjectId === project.id ? <form className="project-rename-form" onSubmit={saveProjectName}>
-          <input autoFocus aria-label="プロジェクト名" value={editingProjectName} onChange={(event) => { setEditingProjectName(event.target.value); setError(""); }} maxLength={60} />
-          <button type="submit" className="primary-button">保存</button>
-          <button type="button" className="cancel-button" onClick={() => { setEditingProjectId(null); setError(""); }}>取消</button>
+        {editingProjectId === project.id ? <form className="project-rename-form" onSubmit={saveProject}>
+          <label className="form-field"><span>名称</span><input autoFocus aria-label="プロジェクト名" value={editingProjectName} onChange={(event) => { setEditingProjectName(event.target.value); setError(""); }} maxLength={60} /></label>
+          <label className="form-field"><span>説明</span><textarea rows={2} value={editingProjectDescription} onChange={(event) => setEditingProjectDescription(event.target.value)} maxLength={500} /></label>
+          <div className="project-rename-actions"><button type="submit" className="primary-button">保存</button><button type="button" className="cancel-button" onClick={() => { setEditingProjectId(null); setError(""); }}>取消</button></div>
         </form> : <>
-          <span className="project-management-name"><span className={`project-dot ${projectColors[project.name] ?? "gray"}`} />{project.name}</span>
-          <div className="project-management-actions"><button type="button" className="text-button" onClick={() => startEditing(project)}>名前変更</button><button type="button" className="project-end-button" onClick={() => onEnd(project.id)}>終了</button></div>
+          <div className="project-management-copy"><span className="project-management-name"><span className={`project-dot ${projectColors[project.name] ?? "gray"}`} />{project.name}</span>{project.description && <small className="project-management-description">{project.description}</small>}</div>
+          <div className="project-management-actions"><button type="button" className="text-button" onClick={() => startEditing(project)}>編集</button><button type="button" className="project-end-button" onClick={() => onEnd(project.id)}>終了</button></div>
         </>}
       </li>)}</ul> : <p className="project-manager-empty">利用中のプロジェクトはありません。</p>}
     </section>
     <section className="project-manager-section ended-projects-section" aria-labelledby="ended-projects-title">
       <h3 id="ended-projects-title">終了済み <span>{endedProjects.length}</span></h3>
       {endedProjects.length > 0 ? <ul className="project-management-list">{endedProjects.map((project) => <li className="project-management-row is-ended" key={project.id}>
-        <span className="project-management-name"><span className={`project-dot ${projectColors[project.name] ?? "gray"}`} />{project.name}（終了）</span>
+        <div className="project-management-copy"><span className="project-management-name"><span className={`project-dot ${projectColors[project.name] ?? "gray"}`} />{project.name}（終了）</span>{project.description && <small className="project-management-description">{project.description}</small>}</div>
         <button type="button" className="text-button" onClick={() => onRestore(project.id)}>再開</button>
       </li>)}</ul> : <p className="project-manager-empty">終了済みのプロジェクトはありません。</p>}
     </section>
@@ -1246,7 +1254,7 @@ function RoutineLoadDialog({ targetDate, occurrences, projects, priorities, onCo
   </section></div>;
 }
 
-function ShortcutHelpDialog({ onClose }: { onClose: () => void }) {
+function ShortcutHelpDialog({ routineLoadShortcut, onClose }: { routineLoadShortcut: string; onClose: () => void }) {
   const shortcuts = [
     ["j", "次のタスクを選択"],
     ["k", "前のタスクを選択"],
@@ -1255,7 +1263,7 @@ function ShortcutHelpDialog({ onClose }: { onClose: () => void }) {
     ["p", "今日の未着手・中断タスクを翌日に延期"],
     ["gg", "先頭のタスクを選択"],
     ["Shift+G", "末尾のタスクを選択"],
-    ["Alt+L", "選択日のルーチンタスクをロード"],
+    [routineLoadShortcut, "選択日のルーチンタスクをロード"],
     ["Ctrl+E", "予定終業時刻欄にフォーカス"],
     ["s", "タスクを開始／再開"],
     ["c", "タスクを中断"],

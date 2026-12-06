@@ -5,8 +5,9 @@
 }
 
 .project-add-form {
-  display: flex;
-  align-items: flex-end;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
+  align-items: end;
   gap: 10px;
   margin: 18px 0 8px;
 }
@@ -63,6 +64,12 @@
   border-bottom: 1px solid #f0f0f3;
 }
 
+.project-management-copy {
+  flex: 1;
+  min-width: 0;
+  padding: 7px 0;
+}
+
 .project-management-name {
   display: flex;
   align-items: center;
@@ -70,6 +77,16 @@
   min-width: 0;
   color: #45465a;
   font-size: 12px;
+}
+
+.project-management-description {
+  display: block;
+  margin: 4px 0 0 18px;
+  color: #858697;
+  font-size: 10px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 
 .project-management-actions {
@@ -104,24 +121,25 @@
 }
 
 .project-rename-form {
-  display: flex;
-  align-items: center;
-  gap: 6px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
   width: 100%;
+  padding: 9px 0;
 }
 
-.project-rename-form input {
-  height: 34px;
+.project-rename-form .form-field {
   min-width: 0;
-  flex: 1;
-  border: 1px solid #e3e3eb;
-  border-radius: 6px;
-  padding: 0 9px;
-  font-size: 12px;
 }
 
-.project-rename-form .primary-button,
-.project-rename-form .cancel-button {
+.project-rename-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+.project-rename-actions .primary-button,
+.project-rename-actions .cancel-button {
   height: 32px;
   padding: 0 9px;
   font-size: 10px;
@@ -160,6 +178,14 @@
 }
 
 @media (max-width: 520px) {
+  .project-add-form {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .project-add-form > .primary-button {
+    justify-self: end;
+  }
+
   .project-management-row {
     align-items: flex-start;
     flex-direction: column;

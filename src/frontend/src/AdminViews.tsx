@@ -4,14 +4,15 @@ import type { PriorityEntry } from "./appSettings";
 export type Project = {
   id: number;
   name: string;
+  description: string;
   isEnded: boolean;
 };
 
 export const initialProjects: Project[] = [
-  { id: 1, name: "mytasks 開発", isEnded: false },
-  { id: 2, name: "事務作業", isEnded: false },
-  { id: 3, name: "個人", isEnded: false },
-  { id: 4, name: "学習", isEnded: false },
+  { id: 1, name: "mytasks 開発", description: "", isEnded: false },
+  { id: 2, name: "事務作業", description: "", isEnded: false },
+  { id: 3, name: "個人", description: "", isEnded: false },
+  { id: 4, name: "学習", description: "", isEnded: false },
 ];
 
 export type RoutineDateRule =

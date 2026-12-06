@@ -316,11 +316,12 @@ void AppStore::SynchronizeNormalizedTables(const nlohmann::json& state) {
     const auto taskIdsByDate = ObjectOrEmpty(state, "taskIdsByDate");
 
     Execute("UPDATE projects SET is_ended = 1;");
-    Statement projectStatement(database_, "INSERT INTO projects(id, name, description, is_ended) VALUES(?1, ?2, '', ?3) ON CONFLICT(id) DO UPDATE SET name = excluded.name, is_ended = excluded.is_ended;");
+    Statement projectStatement(database_, "INSERT INTO projects(id, name, description, is_ended) VALUES(?1, ?2, ?3, ?4) ON CONFLICT(id) DO UPDATE SET name = excluded.name, description = excluded.description, is_ended = excluded.is_ended;");
     for (const auto& project : projects) {
         projectStatement.BindInteger(1, IntegerValue(project, "id"));
         projectStatement.BindText(2, TextValue(project, "name"));
-        projectStatement.BindInteger(3, BooleanValue(project, "isEnded") ? 1 : 0);
+        projectStatement.BindText(3, TextValue(project, "description"));
+        projectStatement.BindInteger(4, BooleanValue(project, "isEnded") ? 1 : 0);
         projectStatement.Run();
     }
 

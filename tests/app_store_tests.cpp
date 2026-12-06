@@ -166,7 +166,7 @@ HttpResponse SendRequest(unsigned short port, const std::string& origin, const s
 
 Json CreateState() {
     Json state = Json::object();
-    state["projects"] = Json::array({Json{{"id", 1}, {"name", "Project"}, {"isEnded", false}}});
+    state["projects"] = Json::array({Json{{"id", 1}, {"name", "Project"}, {"description", "Project description"}, {"isEnded", false}}});
     state["priorityEntries"] = Json::array({Json{{"id", 1}, {"name", "Normal"}, {"description", ""}, {"sortOrder", 0}, {"isDeleted", false}}});
     state["tagSettings"] = Json::array({Json{{"id", 1}, {"name", "tag"}, {"isDeleted", false}}});
     state["workplaceSettings"] = Json::array({Json{{"id", 1}, {"name", "Office"}, {"isDeleted", false}}});
@@ -270,6 +270,7 @@ void RunPersistenceTest() {
         Expect(QueryInteger(database, "SELECT COUNT(*) FROM task_executions;") == 0, "削除済みの実行履歴が残っています。");
         Expect(QueryInteger(database, "SELECT COUNT(*) FROM task_deferrals;") == 0, "削除済みの延期履歴が残っています。");
         Expect(QueryInteger(database, "SELECT COUNT(*) FROM calendar_day_settings;") == 0, "削除済みのカレンダー設定が残っています。");
+        Expect(QueryText(database, "SELECT description FROM projects WHERE id = 1;") == "Project description", "プロジェクトの説明が正規化テーブルへ保存されていません。");
         Expect(QueryText(database, "SELECT name FROM tasks WHERE id = 101;") == "updated task", "タスクの正規化テーブルが更新されていません。");
         Expect(QueryText(database, "SELECT default_planned_end_time FROM app_preferences WHERE id = 1;") == "17:45", "既定の終了時刻が設定テーブルへ保存されていません。");
         Expect(QueryInteger(database, "SELECT default_task_estimate_minutes FROM app_preferences WHERE id = 1;") == 45, "既定の見積時間が設定テーブルへ保存されていません。");
