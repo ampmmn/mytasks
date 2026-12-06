@@ -831,9 +831,6 @@ function App() {
           ))}
           {displayedTags.length === 0 && <button className="tag-nav-empty" onClick={() => setIsTagManagerOpen(true)}>表示するタグを選択</button>}
         </div>
-        <div className="sidebar-bottom">
-          <button className="profile-button"><span className="avatar">H</span><span className="profile-copy"><strong>マイワークスペース</strong><small>個人用</small></span><span className="profile-more">···</span></button>
-        </div>
       </aside>
 
       <main className="main-area">
