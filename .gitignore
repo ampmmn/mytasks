@@ -5,5 +5,7 @@
 /src/frontend/*.tsbuildinfo
 /src/generated/
 /src/obj/
+/src/.vs/
 /tests/obj/
 opencode.json
+*.user
