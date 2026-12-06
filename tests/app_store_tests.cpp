@@ -67,6 +67,16 @@ std::string QueryText(sqlite3* database, const char* sql) {
     return value;
 }
 
+void ExecuteSql(sqlite3* database, const char* sql) {
+    char* errorMessage = nullptr;
+    const int result = sqlite3_exec(database, sql, nullptr, nullptr, &errorMessage);
+    if (result != SQLITE_OK) {
+        const std::string message = errorMessage ? errorMessage : sqlite3_errmsg(database);
+        sqlite3_free(errorMessage);
+        throw std::runtime_error(message);
+    }
+}
+
 std::string NarrowAscii(const std::wstring& value) {
     std::string result;
     result.reserve(value.size());
@@ -217,6 +227,18 @@ void RunPersistenceTest() {
         Expect(loaded.has_value(), "保存した状態が再起動相当の再オープン後に見つかりません。");
         Expect(*loaded == expected, "再オープン後の状態が保存内容と一致しません。");
 
+        Json invalid = expected;
+        invalid["taskEntities"]["101"]["projectId"] = 999;
+        bool saveFailed = false;
+        try {
+            store.SaveState(invalid);
+        } catch (const std::runtime_error&) {
+            saveFailed = true;
+        }
+        Expect(saveFailed, "外部キー制約違反の状態が保存されました。");
+        const auto loadedAfterFailure = store.LoadState();
+        Expect(loadedAfterFailure.has_value() && *loadedAfterFailure == expected, "保存エラー後に直前の状態が維持されていません。");
+
         expected["taskEntities"]["101"]["name"] = "updated task";
         expected["taskEntities"]["101"]["note"] = "updated note";
         expected["taskIdsByDate"] = Json{{"2026-12-07", Json::array({101})}};
@@ -262,12 +284,98 @@ void RunPersistenceTest() {
     std::filesystem::remove(databasePath, ignored);
 }
 
+void RunSchemaVersionTest() {
+    const auto uniqueSuffix = std::chrono::steady_clock::now().time_since_epoch().count();
+    const auto initialDatabasePath = std::filesystem::temp_directory_path() / (L"mytasks-schema-v0-test-" + std::to_wstring(uniqueSuffix) + L".sqlite3");
+    const auto newerDatabasePath = std::filesystem::temp_directory_path() / (L"mytasks-schema-v2-test-" + std::to_wstring(uniqueSuffix) + L".sqlite3");
+    std::error_code ignored;
+    std::filesystem::remove(initialDatabasePath, ignored);
+    std::filesystem::remove(newerDatabasePath, ignored);
+
+    sqlite3* database = nullptr;
+    if (sqlite3_open16(initialDatabasePath.c_str(), &database) != SQLITE_OK) throw std::runtime_error("初期スキーマテスト用DBを作成できません。");
+    ExecuteSql(database, "PRAGMA user_version = 0;");
+    sqlite3_close(database);
+    database = nullptr;
+    {
+        AppStore store(initialDatabasePath);
+        Expect(!store.LoadState().has_value(), "初期スキーマ移行後に存在しない状態が返されました。");
+    }
+    if (sqlite3_open16(initialDatabasePath.c_str(), &database) != SQLITE_OK) throw std::runtime_error("初期スキーマ移行後のDBを開けません。");
+    Expect(QueryInteger(database, "PRAGMA user_version;") == 1, "初期スキーマがバージョン1へ移行されていません。");
+    Expect(QueryInteger(database, "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'app_state';") == 1, "初期スキーマに状態テーブルがありません。");
+    sqlite3_close(database);
+    database = nullptr;
+
+    if (sqlite3_open16(newerDatabasePath.c_str(), &database) != SQLITE_OK) throw std::runtime_error("将来スキーマテスト用DBを作成できません。");
+    ExecuteSql(database, "CREATE TABLE preserved_data(value TEXT NOT NULL); INSERT INTO preserved_data VALUES('preserved'); PRAGMA user_version = 2;");
+    sqlite3_close(database);
+    database = nullptr;
+    bool newerVersionRejected = false;
+    try {
+        AppStore store(newerDatabasePath);
+    } catch (const std::runtime_error&) {
+        newerVersionRejected = true;
+    }
+    Expect(newerVersionRejected, "未対応の将来スキーマを拒否していません。");
+    if (sqlite3_open16(newerDatabasePath.c_str(), &database) != SQLITE_OK) throw std::runtime_error("将来スキーマのDBを再確認できません。");
+    Expect(QueryInteger(database, "PRAGMA user_version;") == 2, "未対応の将来スキーマのバージョンが書き換わりました。");
+    Expect(QueryText(database, "SELECT value FROM preserved_data;") == "preserved", "未対応の将来スキーマのデータが変更されました。");
+    sqlite3_close(database);
+
+    std::filesystem::remove(initialDatabasePath, ignored);
+    std::filesystem::remove(newerDatabasePath, ignored);
+}
+
+void RunDatabaseErrorTest() {
+    const auto uniqueSuffix = std::chrono::steady_clock::now().time_since_epoch().count();
+    const auto missingDirectory = std::filesystem::temp_directory_path() / (L"mytasks-missing-directory-" + std::to_wstring(uniqueSuffix));
+    const auto databasePath = missingDirectory / L"data.sqlite3";
+    bool openFailed = false;
+    try {
+        AppStore store(databasePath);
+    } catch (const std::runtime_error&) {
+        openFailed = true;
+    }
+    Expect(openFailed, "存在しない親ディレクトリのDBを開けないエラーが通知されません。");
+    std::error_code ignored;
+    std::filesystem::remove_all(missingDirectory, ignored);
+}
+
+void RunCorruptStateApiTest() {
+    const auto uniqueSuffix = std::chrono::steady_clock::now().time_since_epoch().count();
+    const auto databasePath = std::filesystem::temp_directory_path() / (L"mytasks-corrupt-state-test-" + std::to_wstring(uniqueSuffix) + L".sqlite3");
+    std::error_code ignored;
+    std::filesystem::remove(databasePath, ignored);
+
+    {
+        AppStore store(databasePath);
+        store.SaveState(CreateState());
+        sqlite3* database = nullptr;
+        if (sqlite3_open16(databasePath.c_str(), &database) != SQLITE_OK) throw std::runtime_error("破損状態テスト用DBを開けません。");
+        ExecuteSql(database, "UPDATE app_state SET snapshot_json = '{' WHERE id = 1;");
+        sqlite3_close(database);
+
+        HttpServer server(store, databasePath);
+        Expect(server.Start(), "破損状態テスト用HTTPサーバーを起動できません。");
+        const auto origin = NarrowAscii(server.Origin());
+        const auto port = PortFromOrigin(origin);
+        const auto session = SessionFromStartUrl(NarrowAscii(server.StartUrl()));
+        const auto response = SendRequest(port, origin, "GET", "/api/state", session);
+        Expect(response.status == 500, "不正な状態JSONを読み込んだAPIがエラーを返しません。");
+        server.Stop();
+    }
+
+    std::filesystem::remove(databasePath, ignored);
+}
+
 void RunHttpApiTest() {
     const auto uniqueSuffix = std::chrono::steady_clock::now().time_since_epoch().count();
     const auto databasePath = std::filesystem::temp_directory_path() / (L"mytasks-http-api-test-" + std::to_wstring(uniqueSuffix) + L".sqlite3");
     std::error_code ignored;
     std::filesystem::remove(databasePath, ignored);
     const Json expected = CreateState();
+    Json expectedAfterShutdown = expected;
     std::string firstSession;
 
     {
@@ -292,6 +400,17 @@ void RunHttpApiTest() {
 
         const auto unauthorizedResponse = SendRequest(port, origin, "GET", "/api/state", "");
         Expect(unauthorizedResponse.status == 403, "セッションなしの状態取得APIが拒否されません。");
+
+        Json invalid = expected;
+        invalid["taskEntities"]["101"]["projectId"] = 999;
+        const auto failedSaveResponse = SendRequest(port, origin, "PUT", "/api/state", firstSession, invalid.dump());
+        Expect(failedSaveResponse.status == 500, "DB保存エラーがHTTP 500として返されません。");
+        const auto stateAfterFailedSave = SendRequest(port, origin, "GET", "/api/state", firstSession);
+        Expect(Json::parse(stateAfterFailedSave.body).at("state") == expected, "DB保存エラーで既存状態が変更されました。");
+
+        expectedAfterShutdown["taskEntities"]["101"]["note"] = "saved before shutdown";
+        const auto finalSaveResponse = SendRequest(port, origin, "PUT", "/api/state", firstSession, expectedAfterShutdown.dump());
+        Expect(finalSaveResponse.status == 204, "終了直前の状態保存が完了しません。");
         server.Stop();
     }
 
@@ -306,7 +425,7 @@ void RunHttpApiTest() {
 
         const auto loadedResponse = SendRequest(port, origin, "GET", "/api/state", newSession);
         Expect(loadedResponse.status == 200, "再起動後の状態取得APIが200を返しません。");
-        Expect(Json::parse(loadedResponse.body).at("state") == expected, "再起動後にHTTP APIから状態を読み戻せません。");
+        Expect(Json::parse(loadedResponse.body).at("state") == expectedAfterShutdown, "終了直前に保存した状態を再起動後に読み戻せません。");
 
         const auto staleSessionResponse = SendRequest(port, origin, "GET", "/api/state", firstSession);
         Expect(staleSessionResponse.status == 403, "古いセッションが再起動後も有効になっています。");
@@ -322,6 +441,9 @@ int main() {
     try {
         WinsockSession winsock;
         RunPersistenceTest();
+        RunSchemaVersionTest();
+        RunDatabaseErrorTest();
+        RunCorruptStateApiTest();
         RunHttpApiTest();
         std::cout << "AppStoreとHTTP APIの永続化テストに成功しました。\n";
         return 0;

@@ -112,9 +112,15 @@ AppStore::AppStore(const std::filesystem::path& databasePath) {
         database_ = nullptr;
         throw std::runtime_error(message);
     }
-    sqlite3_busy_timeout(database_, 5000);
-    Execute("PRAGMA foreign_keys = ON;");
-    InitializeSchema();
+    try {
+        sqlite3_busy_timeout(database_, 5000);
+        Execute("PRAGMA foreign_keys = ON;");
+        InitializeSchema();
+    } catch (...) {
+        sqlite3_close(database_);
+        database_ = nullptr;
+        throw;
+    }
 }
 
 AppStore::~AppStore() {
@@ -132,7 +138,25 @@ void AppStore::Execute(const char* sql) {
 }
 
 void AppStore::InitializeSchema() {
-    Execute(R"sql(
+    sqlite3_stmt* versionStatement = nullptr;
+    if (sqlite3_prepare_v2(database_, "PRAGMA user_version;", -1, &versionStatement, nullptr) != SQLITE_OK) {
+        throw std::runtime_error(sqlite3_errmsg(database_));
+    }
+    const int versionResult = sqlite3_step(versionStatement);
+    if (versionResult != SQLITE_ROW) {
+        const std::string message = sqlite3_errmsg(database_);
+        sqlite3_finalize(versionStatement);
+        throw std::runtime_error(message);
+    }
+    const int schemaVersion = sqlite3_column_int(versionStatement, 0);
+    sqlite3_finalize(versionStatement);
+    if (schemaVersion > 1) {
+        throw std::runtime_error("このデータベースのスキーマバージョンには対応していません。");
+    }
+
+    Execute("BEGIN IMMEDIATE;");
+    try {
+        Execute(R"sql(
         CREATE TABLE IF NOT EXISTS app_preferences (
             id INTEGER PRIMARY KEY CHECK (id = 1),
             default_planned_end_time TEXT NOT NULL DEFAULT '17:30',
@@ -237,8 +261,13 @@ void AppStore::InitializeSchema() {
         );
         CREATE INDEX IF NOT EXISTS idx_task_executions_task_date ON task_executions(task_id, work_date);
         CREATE INDEX IF NOT EXISTS idx_task_deferrals_task_dates ON task_deferrals(task_id, from_date, to_date);
-        PRAGMA user_version = 1;
     )sql");
+        Execute("PRAGMA user_version = 1;");
+        Execute("COMMIT;");
+    } catch (...) {
+        try { Execute("ROLLBACK;"); } catch (...) {}
+        throw;
+    }
 }
 
 std::optional<nlohmann::json> AppStore::LoadState() {
