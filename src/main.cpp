@@ -1,0 +1,260 @@
+#include <winsock2.h>
+#include <windows.h>
+#include <shlobj.h>
+
+#include <algorithm>
+#include <chrono>
+#include <filesystem>
+#include <memory>
+#include <stdexcept>
+#include <string>
+#include <thread>
+
+#include <wrl.h>
+#include <wrl/event.h>
+#include <WebView2.h>
+
+#include "app_store.h"
+#include "http_server.h"
+
+namespace {
+
+constexpr wchar_t kWindowClassName[] = L"MyTasksMainWindow";
+constexpr wchar_t kWindowTitle[] = L"mytasks";
+constexpr wchar_t kSingleInstanceName[] = L"Local\\mytasks-desktop-application";
+
+std::filesystem::path KnownFolderPath(REFKNOWNFOLDERID folderId) {
+    PWSTR path = nullptr;
+    const HRESULT result = SHGetKnownFolderPath(folderId, KF_FLAG_CREATE, nullptr, &path);
+    if (FAILED(result) || !path) throw std::runtime_error("Windowsのユーザーフォルダーを取得できませんでした。");
+    const std::filesystem::path resultPath(path);
+    CoTaskMemFree(path);
+    return resultPath;
+}
+
+void BringExistingWindowToFront() {
+    HWND existingWindow = nullptr;
+    for (int attempt = 0; attempt < 20 && !existingWindow; ++attempt) {
+        existingWindow = FindWindowW(kWindowClassName, kWindowTitle);
+        if (!existingWindow) std::this_thread::sleep_for(std::chrono::milliseconds(50));
+    }
+    if (!existingWindow) return;
+    if (IsIconic(existingWindow)) ShowWindow(existingWindow, SW_RESTORE);
+    else ShowWindow(existingWindow, SW_SHOW);
+    SetForegroundWindow(existingWindow);
+}
+
+class Application final {
+public:
+    Application(HttpServer& server, std::filesystem::path webViewDataPath)
+        : server_(server), origin_(server.Origin()), startUrl_(server.StartUrl()), webViewDataPath_(std::move(webViewDataPath)) {
+    }
+
+    void SetWindow(HWND window) {
+        window_ = window;
+    }
+
+    void InitializeWebView() {
+        const auto dataPath = webViewDataPath_.wstring();
+        const HRESULT result = CreateCoreWebView2EnvironmentWithOptions(
+            nullptr,
+            dataPath.c_str(),
+            nullptr,
+            Microsoft::WRL::Callback<ICoreWebView2CreateCoreWebView2EnvironmentCompletedHandler>(
+                [this](HRESULT environmentResult, ICoreWebView2Environment* environment) -> HRESULT {
+                    if (FAILED(environmentResult) || !environment) {
+                        ShowStartupError(L"WebView2 Runtimeを初期化できませんでした。WebView2 Runtimeがインストールされているか確認してください。");
+                        return environmentResult;
+                    }
+                    return environment->CreateCoreWebView2Controller(
+                        window_,
+                        Microsoft::WRL::Callback<ICoreWebView2CreateCoreWebView2ControllerCompletedHandler>(
+                            [this](HRESULT controllerResult, ICoreWebView2Controller* controller) -> HRESULT {
+                                if (FAILED(controllerResult) || !controller) {
+                                    ShowStartupError(L"WebView2ウィンドウを作成できませんでした。");
+                                    return controllerResult;
+                                }
+                                controller_ = controller;
+                                controller_->get_CoreWebView2(&webView_);
+                                if (!webView_) {
+                                    ShowStartupError(L"WebView2の制御インターフェイスを取得できませんでした。");
+                                    return E_FAIL;
+                                }
+                                ConfigureWebView();
+                                ResizeWebView();
+                                return webView_->Navigate(startUrl_.c_str());
+                            }).Get());
+                }).Get());
+        if (FAILED(result)) ShowStartupError(L"WebView2の初期化を開始できませんでした。");
+    }
+
+    LRESULT HandleMessage(UINT message, WPARAM wParam, LPARAM lParam) {
+        switch (message) {
+        case WM_SIZE:
+            ResizeWebView();
+            return 0;
+        case WM_SETFOCUS:
+            if (controller_) controller_->MoveFocus(COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC);
+            return 0;
+        case WM_DESTROY:
+            PostQuitMessage(0);
+            return 0;
+        default:
+            return DefWindowProcW(window_, message, wParam, lParam);
+        }
+    }
+
+private:
+    void ConfigureWebView() {
+        Microsoft::WRL::ComPtr<ICoreWebView2Settings> settings;
+        if (SUCCEEDED(webView_->get_Settings(&settings)) && settings) {
+            settings->put_AreDefaultContextMenusEnabled(FALSE);
+            settings->put_AreDevToolsEnabled(FALSE);
+            settings->put_IsStatusBarEnabled(FALSE);
+            settings->put_IsZoomControlEnabled(FALSE);
+        }
+
+        webView_->AddScriptToExecuteOnDocumentCreated(
+            L"document.addEventListener('dragover',event=>event.preventDefault(),true);document.addEventListener('drop',event=>event.preventDefault(),true);",
+            nullptr);
+        webView_->add_NavigationStarting(
+            Microsoft::WRL::Callback<ICoreWebView2NavigationStartingEventHandler>(
+                [this](ICoreWebView2*, ICoreWebView2NavigationStartingEventArgs* arguments) -> HRESULT {
+                    LPWSTR rawUri = nullptr;
+                    if (FAILED(arguments->get_Uri(&rawUri)) || !rawUri) return S_OK;
+                    const std::wstring uri(rawUri);
+                    CoTaskMemFree(rawUri);
+                    const std::wstring originPrefix = origin_ + L"/";
+                    const bool allowed = uri == origin_ || uri.starts_with(originPrefix) || uri.starts_with(origin_ + L"?");
+                    if (!allowed) arguments->put_Cancel(TRUE);
+                    return S_OK;
+                }).Get(),
+            &navigationToken_);
+    }
+
+    void ResizeWebView() {
+        if (!controller_ || !window_) return;
+        RECT bounds{};
+        GetClientRect(window_, &bounds);
+        controller_->put_Bounds(bounds);
+    }
+
+    void ShowStartupError(const wchar_t* message) {
+        if (window_) MessageBoxW(window_, message, kWindowTitle, MB_OK | MB_ICONERROR);
+    }
+
+    HttpServer& server_;
+    HWND window_ = nullptr;
+    std::wstring origin_;
+    std::wstring startUrl_;
+    std::filesystem::path webViewDataPath_;
+    Microsoft::WRL::ComPtr<ICoreWebView2Controller> controller_;
+    Microsoft::WRL::ComPtr<ICoreWebView2> webView_;
+    EventRegistrationToken navigationToken_{};
+};
+
+LRESULT CALLBACK WindowProcedure(HWND window, UINT message, WPARAM wParam, LPARAM lParam) {
+    Application* application = reinterpret_cast<Application*>(GetWindowLongPtrW(window, GWLP_USERDATA));
+    if (message == WM_NCCREATE) {
+        const auto* creation = reinterpret_cast<const CREATESTRUCTW*>(lParam);
+        application = static_cast<Application*>(creation->lpCreateParams);
+        SetWindowLongPtrW(window, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(application));
+        application->SetWindow(window);
+    }
+    if (application) return application->HandleMessage(message, wParam, lParam);
+    return DefWindowProcW(window, message, wParam, lParam);
+}
+
+HWND CreateMainWindow(HINSTANCE instance, Application& application) {
+    WNDCLASSEXW windowClass{};
+    windowClass.cbSize = sizeof(windowClass);
+    windowClass.hInstance = instance;
+    windowClass.lpfnWndProc = WindowProcedure;
+    windowClass.lpszClassName = kWindowClassName;
+    windowClass.hCursor = LoadCursorW(nullptr, IDC_ARROW);
+    windowClass.hbrBackground = reinterpret_cast<HBRUSH>(COLOR_WINDOW + 1);
+    if (!RegisterClassExW(&windowClass) && GetLastError() != ERROR_CLASS_ALREADY_EXISTS) return nullptr;
+
+    return CreateWindowExW(
+        0,
+        kWindowClassName,
+        kWindowTitle,
+        WS_OVERLAPPEDWINDOW,
+        CW_USEDEFAULT,
+        CW_USEDEFAULT,
+        1280,
+        820,
+        nullptr,
+        nullptr,
+        instance,
+        &application);
+}
+
+} 
+
+int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int showCommand) {
+    HANDLE singleInstance = CreateMutexW(nullptr, TRUE, kSingleInstanceName);
+    if (!singleInstance) {
+        MessageBoxW(nullptr, L"多重起動を確認できませんでした。", kWindowTitle, MB_OK | MB_ICONERROR);
+        return 1;
+    }
+    if (GetLastError() == ERROR_ALREADY_EXISTS) {
+        BringExistingWindowToFront();
+        CloseHandle(singleInstance);
+        return 0;
+    }
+
+    WSADATA socketData{};
+    if (WSAStartup(MAKEWORD(2, 2), &socketData) != 0) {
+        MessageBoxW(nullptr, L"ローカルサーバーを初期化できませんでした。", kWindowTitle, MB_OK | MB_ICONERROR);
+        CloseHandle(singleInstance);
+        return 1;
+    }
+
+    const HRESULT apartmentResult = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+    if (FAILED(apartmentResult)) {
+        WSACleanup();
+        CloseHandle(singleInstance);
+        return 1;
+    }
+
+    int exitCode = 0;
+    try {
+        const auto databaseDirectory = KnownFolderPath(FOLDERID_Profile) / L".config" / L"mytasks";
+        std::filesystem::create_directories(databaseDirectory);
+        const auto databasePath = databaseDirectory / L"data.sqlite3";
+        const auto webViewDataPath = KnownFolderPath(FOLDERID_LocalAppData) / L"mytasks" / L"webview2";
+        std::filesystem::create_directories(webViewDataPath);
+
+        AppStore store(databasePath);
+        HttpServer server(store, databasePath);
+        if (!server.Start()) throw std::runtime_error("ループバックHTTPサーバーを開始できませんでした。");
+
+        Application application(server, webViewDataPath);
+        HWND window = CreateMainWindow(instance, application);
+        if (!window) throw std::runtime_error("アプリケーションウィンドウを作成できませんでした。");
+        ShowWindow(window, showCommand);
+        UpdateWindow(window);
+        application.InitializeWebView();
+
+        MSG message{};
+        while (GetMessageW(&message, nullptr, 0, 0) > 0) {
+            TranslateMessage(&message);
+            DispatchMessageW(&message);
+        }
+        exitCode = static_cast<int>(message.wParam);
+        server.Stop();
+    } catch (const std::exception& error) {
+        const int length = MultiByteToWideChar(CP_UTF8, 0, error.what(), -1, nullptr, 0);
+        std::wstring message(static_cast<std::size_t>(std::max(length, 1)), L'\0');
+        if (length > 1) MultiByteToWideChar(CP_UTF8, 0, error.what(), -1, message.data(), length);
+        MessageBoxW(nullptr, message.c_str(), kWindowTitle, MB_OK | MB_ICONERROR);
+        exitCode = 1;
+    }
+
+    CoUninitialize();
+    WSACleanup();
+    ReleaseMutex(singleInstance);
+    CloseHandle(singleInstance);
+    return exitCode;
+}

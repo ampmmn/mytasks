@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent }
 import { CalendarAdminView, RoutineManagementView, defaultWorkplace as initialDefaultWorkplace, initialProjects, initialRoutineTemplates, initialWorkplaces, type Project, type RoutineTemplate } from "./AdminViews";
 import { appSettings, defaultDatabasePath, initialBreakPeriods, initialDefaultPriorityId, initialPriorityEntries, type BreakPeriod, type PriorityEntry, type SettingsEntry } from "./appSettings";
 import { AppSettingsView } from "./AppSettingsView";
+import { BackendUnavailableError, loadApplicationState, saveApplicationState, type PersistedAppState } from "./api";
 import "./appSettings.css";
 import { addWorkingMinutes, moveToNextWorkTime } from "./breakSchedule";
 import { getRoutineOccurrencesForDate, type RoutineOccurrence } from "./routineSchedule";
@@ -17,6 +18,7 @@ type Task = {
   note: string;
   routineId?: number;
   routineScheduledDate?: string;
+  isDeleted?: boolean;
 };
 
 type TaskExecution = {
@@ -201,6 +203,10 @@ function App() {
   const selectedRowRef = useRef<HTMLTableRowElement>(null);
   const scrollModeRef = useRef<"page-top" | null>(null);
   const pendingShortcutRef = useRef<{ key: "g" | "d"; timeout: number; suppressDouble?: boolean } | null>(null);
+  const persistenceAvailableRef = useRef(false);
+  const [persistenceReady, setPersistenceReady] = useState(false);
+  const [isPersistentApplication, setIsPersistentApplication] = useState(false);
+  const [startupError, setStartupError] = useState("");
   const activeProjects = projects.filter((project) => !project.isEnded);
   const activePriorityEntries = [...priorityEntries].filter((priority) => !priority.isDeleted).sort((left, right) => left.sortOrder - right.sortOrder);
   const priorityById = new Map(priorityEntries.map((priority) => [priority.id, priority]));
@@ -232,13 +238,13 @@ function App() {
   const isReadOnly = selectedDate < localDate(today);
   const tasks = (taskIdsByDate[selectedDate] ?? [])
     .map((taskId) => taskEntities[taskId])
-    .filter((task): task is Task => Boolean(task))
+    .filter((task): task is Task => Boolean(task) && !task.isDeleted)
     .map((task) => getTaskEntry(task, selectedDate, taskExecutions));
   const deferredTasks: DeferredTaskEntry[] = taskDeferrals
     .filter((deferral) => deferral.fromDate === selectedDate)
     .flatMap((deferral) => {
       const task = taskEntities[deferral.taskId];
-      return task ? [{ ...getTaskEntry(task, selectedDate, taskExecutions), isDeferred: true as const, deferredToDate: deferral.toDate }] : [];
+      return task && !task.isDeleted ? [{ ...getTaskEntry(task, selectedDate, taskExecutions), isDeferred: true as const, deferredToDate: deferral.toDate }] : [];
     });
   const displayedTasks = hideCompleted ? tasks.filter((task) => task.status !== "完了") : [...tasks, ...deferredTasks];
   const plannedEndTime = plannedEndTimes[selectedDate] ?? defaultPlannedEndTime;
@@ -265,6 +271,99 @@ function App() {
     const timer = window.setInterval(() => setCurrentTime(new Date()), 60_000);
     return () => window.clearInterval(timer);
   }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    const load = async () => {
+      try {
+        const startup = await loadApplicationState();
+        if (cancelled) return;
+        persistenceAvailableRef.current = true;
+        setIsPersistentApplication(true);
+        setDatabasePath(startup.databasePath);
+
+        if (startup.state) {
+          const state = startup.state;
+          setTaskEntities((state.taskEntities ?? {}) as Record<number, Task>);
+          setTaskIdsByDate(state.taskIdsByDate ?? {});
+          setTaskExecutions((state.taskExecutions ?? []) as TaskExecution[]);
+          setTaskDeferrals((state.taskDeferrals ?? []) as TaskDeferral[]);
+          setPlannedEndTimes(state.plannedEndTimes ?? {});
+          setDefaultPlannedEndTime(state.defaultPlannedEndTime || appSettings.defaultPlannedEndTime);
+          setDefaultTaskEstimateMinutes(state.defaultTaskEstimateMinutes || appSettings.defaultTaskEstimateMinutes);
+          setPriorityEntries((state.priorityEntries ?? initialPriorityEntries) as PriorityEntry[]);
+          setDefaultPriorityId(state.defaultPriorityId ?? initialDefaultPriorityId);
+          setBreakPeriods((state.breakPeriods ?? initialBreakPeriods) as BreakPeriod[]);
+          setWorkplaceSettings((state.workplaceSettings ?? initialWorkplaceSettings) as SettingsEntry[]);
+          setDefaultWorkplace(state.defaultWorkplace || initialDefaultWorkplace);
+          setTagSettings((state.tagSettings ?? []) as SettingsEntry[]);
+          setNonWorkingDates(new Set(state.nonWorkingDates ?? []));
+          setWorkplaceByDate(state.workplaceByDate ?? {});
+          setRoutines((state.routines ?? []) as RoutineTemplate[]);
+          setProjects((state.projects ?? [{ id: 1, name: "個人", isEnded: false }]) as Project[]);
+          setSidebarTags(state.sidebarTags ?? []);
+          setSelectedTaskId(null);
+        } else {
+          setTaskEntities({});
+          setTaskIdsByDate({});
+          setTaskExecutions([]);
+          setTaskDeferrals([]);
+          setPlannedEndTimes({});
+          setDefaultPlannedEndTime(appSettings.defaultPlannedEndTime);
+          setDefaultTaskEstimateMinutes(appSettings.defaultTaskEstimateMinutes);
+          setPriorityEntries(initialPriorityEntries);
+          setDefaultPriorityId(initialDefaultPriorityId);
+          setBreakPeriods(initialBreakPeriods);
+          setWorkplaceSettings(initialWorkplaceSettings);
+          setDefaultWorkplace(initialDefaultWorkplace);
+          setTagSettings([]);
+          setNonWorkingDates(new Set());
+          setWorkplaceByDate({});
+          setRoutines([]);
+          setProjects([{ id: 1, name: "個人", isEnded: false }]);
+          setSidebarTags([]);
+          setSelectedTaskId(null);
+        }
+      } catch (error) {
+        if (!(error instanceof BackendUnavailableError)) {
+          setStartupError(error instanceof Error ? error.message : "データベースを読み込めませんでした。");
+        }
+      } finally {
+        if (!cancelled) setPersistenceReady(true);
+      }
+    };
+
+    void load();
+    return () => { cancelled = true; };
+  }, []);
+
+  const persistedState = useMemo<PersistedAppState>(() => ({
+    taskEntities,
+    taskIdsByDate,
+    taskExecutions,
+    taskDeferrals,
+    plannedEndTimes,
+    defaultPlannedEndTime,
+    defaultTaskEstimateMinutes,
+    priorityEntries,
+    defaultPriorityId,
+    breakPeriods,
+    workplaceSettings,
+    defaultWorkplace,
+    tagSettings,
+    nonWorkingDates: Array.from(nonWorkingDates),
+    workplaceByDate,
+    routines,
+    projects,
+    sidebarTags,
+  }), [taskEntities, taskIdsByDate, taskExecutions, taskDeferrals, plannedEndTimes, defaultPlannedEndTime, defaultTaskEstimateMinutes, priorityEntries, defaultPriorityId, breakPeriods, workplaceSettings, defaultWorkplace, tagSettings, nonWorkingDates, workplaceByDate, routines, projects, sidebarTags]);
+
+  useEffect(() => {
+    if (!persistenceReady || !persistenceAvailableRef.current) return;
+    void saveApplicationState(persistedState).catch((error: unknown) => {
+      console.error("データベースへ保存できませんでした。", error);
+    });
+  }, [persistenceReady, persistedState]);
 
   const visibleTasks = useMemo(() => displayedTasks.filter((task) => {
     const matchesText = `${task.name} ${getProjectLabel(task.projectId)} ${task.tags.join(" ")}`.toLowerCase().includes(query.toLowerCase());
@@ -441,14 +540,7 @@ function App() {
 
   const deleteTask = (task: Task) => {
     if (isReadOnly) return;
-    setTaskEntities((current) => {
-      const next = { ...current };
-      delete next[task.id];
-      return next;
-    });
-    setTaskIdsByDate((current) => ({ ...current, [selectedDate]: (current[selectedDate] ?? []).filter((taskId) => taskId !== task.id) }));
-    setTaskExecutions((current) => current.filter((execution) => execution.taskId !== task.id));
-    setTaskDeferrals((current) => current.filter((deferral) => deferral.taskId !== task.id));
+    setTaskEntities((current) => ({ ...current, [task.id]: { ...current[task.id], isDeleted: true } }));
   };
 
   const deferTaskToTomorrow = (task: TaskEntry) => {
@@ -751,7 +843,7 @@ function App() {
   }, [activeView, changeDate, currentTime, deferTaskToTomorrow, deleteTask, editingTask, isCreating, isHelpOpen, isProjectManagerOpen, isReadOnly, isRoutineLoadOpen, isTagManagerOpen, openRoutineLoad, openTaskAtPosition, openTaskEditor, pauseTask, selectedDate, selectedTask, selectedTaskId, startTask, visibleTasks]);
 
   const allTags = Array.from(new Set([
-    ...Object.values(taskEntities).flatMap((task) => task.tags),
+    ...Object.values(taskEntities).filter((task) => !task.isDeleted).flatMap((task) => task.tags),
     ...routines.flatMap((routine) => routine.tags),
     ...tagSettings.filter((tag) => !tag.isDeleted).map((tag) => tag.name),
   ])).sort((left, right) => left.localeCompare(right, "ja"));
@@ -867,10 +959,13 @@ function App() {
     setBreakPeriods((current) => current.filter((period) => period.id !== periodId));
   };
 
+  if (!persistenceReady) return <div className="app-loading">データを読み込んでいます…</div>;
+  if (startupError) return <div className="app-loading" role="alert">{startupError}</div>;
+
   return (
     <div className="app-shell">
       <aside className="sidebar">
-        <div className="brand"><div className="brand-mark"><span /></div><span className="brand-name">mytasks</span><span className="mock-pill">MOCK</span></div>
+        <div className="brand"><div className="brand-mark"><span /></div><span className="brand-name">mytasks</span>{!isPersistentApplication && <span className="mock-pill">MOCK</span>}</div>
         <div className="workspace-label">ワークスペース</div>
         <nav className="primary-nav" aria-label="メインメニュー">
           <button className={`nav-item ${activeView === "今日のタスク" ? "active" : ""}`} onClick={() => setActiveView("今日のタスク")}><span className="nav-icon">▦</span><span>今日のタスク</span><span className="nav-count">{tasks.length - completedCount}</span></button>
@@ -945,9 +1040,9 @@ function App() {
             {visibleTasks.length === 0 && <div className="empty-state"><span>{tasks.length === 0 && !hasOnlyHiddenTasks ? "▤" : "⌕"}</span><strong>{hasOnlyHiddenTasks ? "完了・延期分は非表示です" : tasks.length === 0 ? "この日のタスクはありません" : "タスクが見つかりません"}</strong><p>{hasOnlyHiddenTasks ? "「完了・延期分を非表示」をオフにすると、該当タスクを表示できます。" : tasks.length === 0 ? "ルーチンタスクをロードするか、新しいタスクを追加してください。" : "検索条件を変えるか、新しいタスクを追加してください。"}</p>{tasks.length === 0 && !hasOnlyHiddenTasks ? !isReadOnly && <button onClick={openRoutineLoad}>ルーチンタスクをロード</button> : !hasOnlyHiddenTasks && <button onClick={() => { setQuery(""); setSelectedProjectId(null); setSelectedTag(null); }}>検索条件をクリア</button>}</div>}
             </div>
             {!isReadOnly && <button className="add-task-row" onClick={openNewTask} disabled={activeProjects.length === 0}><span>＋</span>タスクを追加</button>}
-            <div className="task-panel-footer"><span><span className="footer-dot" /> 見込時刻は作業中タスクを先頭に、休憩時間を除いて見積作業時間を加算</span><span>変更はブラウザー内の仮データに反映</span></div>
+            <div className="task-panel-footer"><span><span className="footer-dot" /> 見込時刻は作業中タスクを先頭に、休憩時間を除いて見積作業時間を加算</span><span>{isPersistentApplication ? "変更はSQLiteデータベースに保存" : "変更はブラウザー内の仮データに反映"}</span></div>
           </section>
-          <footer className="page-footer"><span>mytasks <b>·</b> 自分のペースで進めよう</span><span>モック画面 <b>·</b> データは保存されません</span></footer>
+          <footer className="page-footer"><span>mytasks <b>·</b> 自分のペースで進めよう</span><span>{isPersistentApplication ? "ローカルデータベース" : "モック画面 · データは保存されません"}</span></footer>
         </> : activeView === "カレンダー" ? <CalendarAdminView year={calendarYear} currentYear={currentTime.getFullYear()} onYearChange={setCalendarYear} selectedDate={calendarSelectedDate} onSelectedDateChange={setCalendarSelectedDate} nonWorkingDates={nonWorkingDates} setNonWorkingDates={setNonWorkingDates} workplaceByDate={workplaceByDate} setWorkplaceByDate={setWorkplaceByDate} workplaces={activeWorkplaces} deletedWorkplaces={deletedWorkplaceNames} defaultPlace={defaultWorkplace} /> : activeView === "ルーチンタスク" ? <RoutineManagementView routines={routines} setRoutines={setRoutines} workplaces={activeWorkplaces} deletedWorkplaces={deletedWorkplaceNames} deletedTags={deletedTagNames} projects={projects} priorities={priorityEntries} defaultPriorityId={defaultPriorityId} onTagsChanged={registerTags} defaultTaskEstimateMinutes={defaultTaskEstimateMinutes} /> : activeView === "アプリ設定" ? <AppSettingsView defaultPlannedEndTime={defaultPlannedEndTime} onDefaultPlannedEndTimeChange={setDefaultPlannedEndTime} defaultTaskEstimateMinutes={defaultTaskEstimateMinutes} onDefaultTaskEstimateMinutesChange={setDefaultTaskEstimateMinutes} priorities={priorityEntries} defaultPriorityId={defaultPriorityId} onDefaultPriorityChange={setDefaultPriorityId} onAddPriority={addPriority} onUpdatePriority={updatePriority} onDeletePriority={deletePriority} onRestorePriority={restorePriority} onMovePriority={movePriority} breakPeriods={breakPeriods} onAddBreakPeriod={addBreakPeriod} onUpdateBreakPeriod={updateBreakPeriod} onDeleteBreakPeriod={deleteBreakPeriod} workplaces={sortedWorkplaceSettings} defaultWorkplace={defaultWorkplace} onDefaultWorkplaceChange={setDefaultWorkplace} onAddWorkplace={addWorkplace} onRenameWorkplace={renameWorkplace} onDeleteWorkplace={deleteWorkplace} onRestoreWorkplace={restoreWorkplace} tags={tagSettings} onAddTag={addTag} onRenameTag={renameTag} onDeleteTag={deleteTag} onRestoreTag={restoreTag} databasePath={databasePath} onDatabasePathChange={setDatabasePath} /> : <section className="placeholder-view"><div className="placeholder-icon">▥</div><div className="eyebrow">COMING SOON</div><h1>レポート</h1><p>タスクの実施状況を振り返る画面を、これから一緒に考えていきましょう。</p><button className="secondary-button" onClick={() => setActiveView("今日のタスク")}>今日のタスクに戻る</button></section>}
       </main>
 

@@ -1,0 +1,65 @@
+export type PersistedAppState = {
+  taskEntities: Record<number, unknown>;
+  taskIdsByDate: Record<string, number[]>;
+  taskExecutions: unknown[];
+  taskDeferrals: unknown[];
+  plannedEndTimes: Record<string, string>;
+  defaultPlannedEndTime: string;
+  defaultTaskEstimateMinutes: number;
+  priorityEntries: unknown[];
+  defaultPriorityId: number;
+  breakPeriods: unknown[];
+  workplaceSettings: unknown[];
+  defaultWorkplace: string;
+  tagSettings: unknown[];
+  nonWorkingDates: string[];
+  workplaceByDate: Record<string, string>;
+  routines: unknown[];
+  projects: unknown[];
+  sidebarTags: string[];
+};
+
+export type ApplicationStartup = {
+  state: PersistedAppState | null;
+  databasePath: string;
+};
+
+const sessionToken = new URLSearchParams(window.location.search).get("session") ?? "";
+let pendingSave = Promise.resolve();
+
+export class BackendUnavailableError extends Error {}
+
+async function request(path: string, method = "GET", body?: unknown) {
+  const headers: Record<string, string> = {};
+  if (sessionToken) headers["X-MyTasks-Session"] = sessionToken;
+  if (body !== undefined) headers["Content-Type"] = "application/json";
+
+  const response = await fetch(path, {
+    method,
+    headers,
+    body: body === undefined ? undefined : JSON.stringify(body),
+    cache: "no-store",
+  });
+  if (!response.headers.has("X-MyTasks-Server")) throw new BackendUnavailableError();
+  if (!response.ok) throw new Error(`ローカルサーバー応答: ${response.status}`);
+  return response;
+}
+
+export async function loadApplicationState() {
+  const response = await request("/api/state");
+  return await response.json() as ApplicationStartup;
+}
+
+export function saveApplicationState(state: PersistedAppState) {
+  const serializedState = JSON.parse(JSON.stringify(state)) as PersistedAppState;
+  pendingSave = pendingSave
+    .catch(() => undefined)
+    .then(async () => {
+      await request("/api/state", "PUT", serializedState);
+    });
+  return pendingSave;
+}
+
+export async function vacuumDatabase() {
+  await request("/api/vacuum", "POST", {});
+}

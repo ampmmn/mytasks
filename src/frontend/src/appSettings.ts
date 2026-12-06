@@ -3,7 +3,7 @@ export const appSettings = {
   defaultTaskEstimateMinutes: 30,
 } as const;
 
-export const defaultDatabasePath = "~/.config/mytasks/data.sqlite3";
+export const defaultDatabasePath = "%USERPROFILE%\\.config\\mytasks\\data.sqlite3";
 
 export type PriorityEntry = {
   id: number;

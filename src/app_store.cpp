@@ -1,0 +1,485 @@
+#include "app_store.h"
+
+#include <cstdint>
+#include <stdexcept>
+#include <string_view>
+#include <unordered_map>
+#include <vector>
+
+namespace {
+
+using Json = nlohmann::json;
+
+class Statement final {
+public:
+    Statement(sqlite3* database, const char* sql) : database_(database) {
+        if (sqlite3_prepare_v2(database_, sql, -1, &statement_, nullptr) != SQLITE_OK) {
+            throw std::runtime_error(sqlite3_errmsg(database_));
+        }
+    }
+
+    ~Statement() {
+        sqlite3_finalize(statement_);
+    }
+
+    Statement(const Statement&) = delete;
+    Statement& operator=(const Statement&) = delete;
+
+    void BindInteger(int index, std::int64_t value) {
+        Check(sqlite3_bind_int64(statement_, index, value));
+    }
+
+    void BindText(int index, const std::string& value) {
+        Check(sqlite3_bind_text(statement_, index, value.c_str(), static_cast<int>(value.size()), SQLITE_TRANSIENT));
+    }
+
+    void BindOptionalText(int index, const Json& value) {
+        if (value.is_null()) {
+            Check(sqlite3_bind_null(statement_, index));
+        } else {
+            BindText(index, value.get<std::string>());
+        }
+    }
+
+    void BindNull(int index) {
+        Check(sqlite3_bind_null(statement_, index));
+    }
+
+    void Run() {
+        const int result = sqlite3_step(statement_);
+        if (result != SQLITE_DONE) {
+            throw std::runtime_error(sqlite3_errmsg(database_));
+        }
+        Check(sqlite3_reset(statement_));
+        Check(sqlite3_clear_bindings(statement_));
+    }
+
+private:
+    void Check(int result) {
+        if (result != SQLITE_OK) {
+            throw std::runtime_error(sqlite3_errmsg(database_));
+        }
+    }
+
+    sqlite3* database_ = nullptr;
+    sqlite3_stmt* statement_ = nullptr;
+};
+
+Json ArrayOrEmpty(const Json& value, const char* key) {
+    const auto iterator = value.find(key);
+    return iterator != value.end() && iterator->is_array() ? *iterator : Json::array();
+}
+
+Json ObjectOrEmpty(const Json& value, const char* key) {
+    const auto iterator = value.find(key);
+    return iterator != value.end() && iterator->is_object() ? *iterator : Json::object();
+}
+
+std::string TextValue(const Json& value, const char* key, const std::string& fallback = {}) {
+    const auto iterator = value.find(key);
+    return iterator != value.end() && iterator->is_string() ? iterator->get<std::string>() : fallback;
+}
+
+std::int64_t IntegerValue(const Json& value, const char* key, std::int64_t fallback = 0) {
+    const auto iterator = value.find(key);
+    return iterator != value.end() && iterator->is_number_integer() ? iterator->get<std::int64_t>() : fallback;
+}
+
+bool BooleanValue(const Json& value, const char* key, bool fallback = false) {
+    const auto iterator = value.find(key);
+    return iterator != value.end() && iterator->is_boolean() ? iterator->get<bool>() : fallback;
+}
+
+void BindOptionalForeignKey(Statement& statement, int index, const Json& value, const std::unordered_map<std::string, std::int64_t>& ids) {
+    if (!value.is_string()) {
+        statement.BindNull(index);
+        return;
+    }
+    const auto found = ids.find(value.get<std::string>());
+    if (found == ids.end()) {
+        statement.BindNull(index);
+        return;
+    }
+    statement.BindInteger(index, found->second);
+}
+
+} 
+
+AppStore::AppStore(const std::filesystem::path& databasePath) {
+    if (sqlite3_open16(databasePath.c_str(), &database_) != SQLITE_OK) {
+        const std::string message = database_ ? sqlite3_errmsg(database_) : "SQLiteを初期化できませんでした。";
+        if (database_) sqlite3_close(database_);
+        database_ = nullptr;
+        throw std::runtime_error(message);
+    }
+    sqlite3_busy_timeout(database_, 5000);
+    Execute("PRAGMA foreign_keys = ON;");
+    InitializeSchema();
+}
+
+AppStore::~AppStore() {
+    if (database_) sqlite3_close(database_);
+}
+
+void AppStore::Execute(const char* sql) {
+    char* errorMessage = nullptr;
+    const int result = sqlite3_exec(database_, sql, nullptr, nullptr, &errorMessage);
+    if (result != SQLITE_OK) {
+        const std::string message = errorMessage ? errorMessage : sqlite3_errmsg(database_);
+        sqlite3_free(errorMessage);
+        throw std::runtime_error(message);
+    }
+}
+
+void AppStore::InitializeSchema() {
+    Execute(R"sql(
+        CREATE TABLE IF NOT EXISTS app_preferences (
+            id INTEGER PRIMARY KEY CHECK (id = 1),
+            default_planned_end_time TEXT NOT NULL DEFAULT '17:30',
+            default_task_estimate_minutes INTEGER NOT NULL DEFAULT 30,
+            default_workplace_id INTEGER REFERENCES workplaces(id),
+            default_priority_id INTEGER REFERENCES priorities(id)
+        );
+        CREATE TABLE IF NOT EXISTS projects (
+            id INTEGER PRIMARY KEY,
+            name TEXT NOT NULL,
+            description TEXT NOT NULL DEFAULT '',
+            is_ended INTEGER NOT NULL DEFAULT 0
+        );
+        CREATE TABLE IF NOT EXISTS priorities (
+            id INTEGER PRIMARY KEY,
+            name TEXT NOT NULL,
+            description TEXT NOT NULL DEFAULT '',
+            sort_order INTEGER NOT NULL,
+            is_deleted INTEGER NOT NULL DEFAULT 0
+        );
+        CREATE TABLE IF NOT EXISTS tags (
+            id INTEGER PRIMARY KEY,
+            name TEXT NOT NULL,
+            is_deleted INTEGER NOT NULL DEFAULT 0
+        );
+        CREATE TABLE IF NOT EXISTS workplaces (
+            id INTEGER PRIMARY KEY,
+            name TEXT NOT NULL,
+            is_deleted INTEGER NOT NULL DEFAULT 0
+        );
+        CREATE TABLE IF NOT EXISTS routine_templates (
+            id INTEGER PRIMARY KEY,
+            name TEXT NOT NULL,
+            project_id INTEGER NOT NULL REFERENCES projects(id),
+            priority_id INTEGER NOT NULL REFERENCES priorities(id),
+            estimate_minutes INTEGER NOT NULL,
+            note TEXT NOT NULL DEFAULT '',
+            date_rule_json TEXT NOT NULL,
+            workplace_id INTEGER REFERENCES workplaces(id),
+            nonworking_policy TEXT NOT NULL,
+            is_deleted INTEGER NOT NULL DEFAULT 0
+        );
+        CREATE TABLE IF NOT EXISTS tasks (
+            id INTEGER PRIMARY KEY,
+            name TEXT NOT NULL,
+            project_id INTEGER NOT NULL REFERENCES projects(id),
+            priority_id INTEGER NOT NULL REFERENCES priorities(id),
+            estimate_minutes INTEGER NOT NULL,
+            note TEXT NOT NULL DEFAULT '',
+            is_deleted INTEGER NOT NULL DEFAULT 0,
+            routine_id INTEGER REFERENCES routine_templates(id),
+            routine_scheduled_date TEXT
+        );
+        CREATE TABLE IF NOT EXISTS task_tags (
+            task_id INTEGER NOT NULL REFERENCES tasks(id),
+            tag_id INTEGER NOT NULL REFERENCES tags(id),
+            PRIMARY KEY (task_id, tag_id)
+        );
+        CREATE TABLE IF NOT EXISTS task_assignments (
+            task_id INTEGER PRIMARY KEY REFERENCES tasks(id),
+            assigned_date TEXT NOT NULL,
+            display_order INTEGER NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS task_executions (
+            id INTEGER PRIMARY KEY,
+            task_id INTEGER NOT NULL REFERENCES tasks(id),
+            work_date TEXT NOT NULL,
+            started_at TEXT,
+            ended_at TEXT,
+            result TEXT NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS task_deferrals (
+            id INTEGER PRIMARY KEY,
+            task_id INTEGER NOT NULL REFERENCES tasks(id),
+            from_date TEXT NOT NULL,
+            to_date TEXT NOT NULL,
+            deferred_at TEXT NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS calendar_day_settings (
+            calendar_date TEXT PRIMARY KEY,
+            is_nonworking INTEGER NOT NULL DEFAULT 0,
+            workplace_id INTEGER REFERENCES workplaces(id),
+            planned_end_time TEXT
+        );
+        CREATE TABLE IF NOT EXISTS routine_tags (
+            routine_id INTEGER NOT NULL REFERENCES routine_templates(id),
+            tag_id INTEGER NOT NULL REFERENCES tags(id),
+            PRIMARY KEY (routine_id, tag_id)
+        );
+        CREATE TABLE IF NOT EXISTS break_periods (
+            id INTEGER PRIMARY KEY,
+            name TEXT NOT NULL,
+            start_time TEXT NOT NULL,
+            end_time TEXT NOT NULL,
+            repeats_daily INTEGER NOT NULL DEFAULT 1,
+            is_deleted INTEGER NOT NULL DEFAULT 0
+        );
+        CREATE TABLE IF NOT EXISTS app_state (
+            id INTEGER PRIMARY KEY CHECK (id = 1),
+            snapshot_json TEXT NOT NULL,
+            updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+        );
+        CREATE INDEX IF NOT EXISTS idx_task_executions_task_date ON task_executions(task_id, work_date);
+        CREATE INDEX IF NOT EXISTS idx_task_deferrals_task_dates ON task_deferrals(task_id, from_date, to_date);
+        PRAGMA user_version = 1;
+    )sql");
+}
+
+std::optional<nlohmann::json> AppStore::LoadState() {
+    sqlite3_stmt* rawStatement = nullptr;
+    if (sqlite3_prepare_v2(database_, "SELECT snapshot_json FROM app_state WHERE id = 1;", -1, &rawStatement, nullptr) != SQLITE_OK) {
+        throw std::runtime_error(sqlite3_errmsg(database_));
+    }
+    const int stepResult = sqlite3_step(rawStatement);
+    if (stepResult == SQLITE_DONE) {
+        sqlite3_finalize(rawStatement);
+        return std::nullopt;
+    }
+    if (stepResult != SQLITE_ROW) {
+        const std::string message = sqlite3_errmsg(database_);
+        sqlite3_finalize(rawStatement);
+        throw std::runtime_error(message);
+    }
+    const auto* text = reinterpret_cast<const char*>(sqlite3_column_text(rawStatement, 0));
+    const int byteCount = sqlite3_column_bytes(rawStatement, 0);
+    const std::string jsonText(text ? text : "", static_cast<std::size_t>(byteCount));
+    sqlite3_finalize(rawStatement);
+    return nlohmann::json::parse(jsonText);
+}
+
+void AppStore::SaveState(const nlohmann::json& state) {
+    Execute("BEGIN IMMEDIATE;");
+    try {
+        SynchronizeNormalizedTables(state);
+        Statement statement(database_, "INSERT INTO app_state(id, snapshot_json, updated_at) VALUES(1, ?1, CURRENT_TIMESTAMP) ON CONFLICT(id) DO UPDATE SET snapshot_json = excluded.snapshot_json, updated_at = CURRENT_TIMESTAMP;");
+        statement.BindText(1, state.dump());
+        statement.Run();
+        Execute("COMMIT;");
+    } catch (...) {
+        try { Execute("ROLLBACK;"); } catch (...) {}
+        throw;
+    }
+}
+
+void AppStore::SynchronizeNormalizedTables(const nlohmann::json& state) {
+    const auto projects = ArrayOrEmpty(state, "projects");
+    const auto priorities = ArrayOrEmpty(state, "priorityEntries");
+    const auto tags = ArrayOrEmpty(state, "tagSettings");
+    const auto workplaces = ArrayOrEmpty(state, "workplaceSettings");
+    const auto routines = ArrayOrEmpty(state, "routines");
+    const auto taskEntities = ObjectOrEmpty(state, "taskEntities");
+    const auto taskIdsByDate = ObjectOrEmpty(state, "taskIdsByDate");
+
+    Execute("UPDATE projects SET is_ended = 1;");
+    Statement projectStatement(database_, "INSERT INTO projects(id, name, description, is_ended) VALUES(?1, ?2, '', ?3) ON CONFLICT(id) DO UPDATE SET name = excluded.name, is_ended = excluded.is_ended;");
+    for (const auto& project : projects) {
+        projectStatement.BindInteger(1, IntegerValue(project, "id"));
+        projectStatement.BindText(2, TextValue(project, "name"));
+        projectStatement.BindInteger(3, BooleanValue(project, "isEnded") ? 1 : 0);
+        projectStatement.Run();
+    }
+
+    Execute("UPDATE priorities SET is_deleted = 1;");
+    Statement priorityStatement(database_, "INSERT INTO priorities(id, name, description, sort_order, is_deleted) VALUES(?1, ?2, ?3, ?4, ?5) ON CONFLICT(id) DO UPDATE SET name = excluded.name, description = excluded.description, sort_order = excluded.sort_order, is_deleted = excluded.is_deleted;");
+    for (const auto& priority : priorities) {
+        priorityStatement.BindInteger(1, IntegerValue(priority, "id"));
+        priorityStatement.BindText(2, TextValue(priority, "name"));
+        priorityStatement.BindText(3, TextValue(priority, "description"));
+        priorityStatement.BindInteger(4, IntegerValue(priority, "sortOrder"));
+        priorityStatement.BindInteger(5, BooleanValue(priority, "isDeleted") ? 1 : 0);
+        priorityStatement.Run();
+    }
+
+    Execute("UPDATE tags SET is_deleted = 1;");
+    Statement tagStatement(database_, "INSERT INTO tags(id, name, is_deleted) VALUES(?1, ?2, ?3) ON CONFLICT(id) DO UPDATE SET name = excluded.name, is_deleted = excluded.is_deleted;");
+    std::unordered_map<std::string, std::int64_t> tagIds;
+    for (const auto& tag : tags) {
+        const auto id = IntegerValue(tag, "id");
+        const auto name = TextValue(tag, "name");
+        tagIds[name] = id;
+        tagStatement.BindInteger(1, id);
+        tagStatement.BindText(2, name);
+        tagStatement.BindInteger(3, BooleanValue(tag, "isDeleted") ? 1 : 0);
+        tagStatement.Run();
+    }
+
+    Execute("UPDATE workplaces SET is_deleted = 1;");
+    Statement workplaceStatement(database_, "INSERT INTO workplaces(id, name, is_deleted) VALUES(?1, ?2, ?3) ON CONFLICT(id) DO UPDATE SET name = excluded.name, is_deleted = excluded.is_deleted;");
+    std::unordered_map<std::string, std::int64_t> workplaceIds;
+    for (const auto& workplace : workplaces) {
+        const auto id = IntegerValue(workplace, "id");
+        const auto name = TextValue(workplace, "name");
+        workplaceIds[name] = id;
+        workplaceStatement.BindInteger(1, id);
+        workplaceStatement.BindText(2, name);
+        workplaceStatement.BindInteger(3, BooleanValue(workplace, "isDeleted") ? 1 : 0);
+        workplaceStatement.Run();
+    }
+
+    Execute("UPDATE routine_templates SET is_deleted = 1;");
+    Statement routineStatement(database_, "INSERT INTO routine_templates(id, name, project_id, priority_id, estimate_minutes, note, date_rule_json, workplace_id, nonworking_policy, is_deleted) VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, 0) ON CONFLICT(id) DO UPDATE SET name = excluded.name, project_id = excluded.project_id, priority_id = excluded.priority_id, estimate_minutes = excluded.estimate_minutes, note = excluded.note, date_rule_json = excluded.date_rule_json, workplace_id = excluded.workplace_id, nonworking_policy = excluded.nonworking_policy, is_deleted = 0;");
+    for (const auto& routine : routines) {
+        routineStatement.BindInteger(1, IntegerValue(routine, "id"));
+        routineStatement.BindText(2, TextValue(routine, "name"));
+        routineStatement.BindInteger(3, IntegerValue(routine, "projectId"));
+        routineStatement.BindInteger(4, IntegerValue(routine, "priorityId"));
+        routineStatement.BindInteger(5, IntegerValue(routine, "estimate"));
+        routineStatement.BindText(6, TextValue(routine, "note"));
+        const auto rule = routine.value("dateRule", Json::object());
+        routineStatement.BindText(7, rule.dump());
+        BindOptionalForeignKey(routineStatement, 8, routine.value("workplaceId", Json()), workplaceIds);
+        routineStatement.BindText(9, TextValue(routine, "nonWorkingPolicy", "skip"));
+        routineStatement.Run();
+    }
+
+    Execute("UPDATE tasks SET is_deleted = 1;");
+    Statement taskStatement(database_, "INSERT INTO tasks(id, name, project_id, priority_id, estimate_minutes, note, is_deleted, routine_id, routine_scheduled_date) VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9) ON CONFLICT(id) DO UPDATE SET name = excluded.name, project_id = excluded.project_id, priority_id = excluded.priority_id, estimate_minutes = excluded.estimate_minutes, note = excluded.note, is_deleted = excluded.is_deleted, routine_id = excluded.routine_id, routine_scheduled_date = excluded.routine_scheduled_date;");
+    Execute("DELETE FROM task_tags;");
+    Statement taskTagStatement(database_, "INSERT OR IGNORE INTO task_tags(task_id, tag_id) VALUES(?1, ?2);");
+    for (const auto& [key, task] : taskEntities.items()) {
+        const auto id = IntegerValue(task, "id", std::stoll(key));
+        taskStatement.BindInteger(1, id);
+        taskStatement.BindText(2, TextValue(task, "name"));
+        taskStatement.BindInteger(3, IntegerValue(task, "projectId"));
+        taskStatement.BindInteger(4, IntegerValue(task, "priorityId"));
+        taskStatement.BindInteger(5, IntegerValue(task, "estimate"));
+        taskStatement.BindText(6, TextValue(task, "note"));
+        taskStatement.BindInteger(7, BooleanValue(task, "isDeleted") ? 1 : 0);
+        const auto routineId = task.find("routineId");
+        if (routineId == task.end() || routineId->is_null()) taskStatement.BindNull(8);
+        else taskStatement.BindInteger(8, routineId->get<std::int64_t>());
+        const auto routineDate = task.find("routineScheduledDate");
+        if (routineDate == task.end() || routineDate->is_null()) taskStatement.BindNull(9);
+        else taskStatement.BindText(9, routineDate->get<std::string>());
+        taskStatement.Run();
+        const auto taskTags = task.find("tags");
+        if (taskTags != task.end() && taskTags->is_array()) {
+            for (const auto& tag : *taskTags) {
+                if (!tag.is_string()) continue;
+                const auto found = tagIds.find(tag.get<std::string>());
+                if (found == tagIds.end()) continue;
+                taskTagStatement.BindInteger(1, id);
+                taskTagStatement.BindInteger(2, found->second);
+                taskTagStatement.Run();
+            }
+        }
+    }
+
+    Statement assignmentStatement(database_, "INSERT INTO task_assignments(task_id, assigned_date, display_order) VALUES(?1, ?2, ?3) ON CONFLICT(task_id) DO UPDATE SET assigned_date = excluded.assigned_date, display_order = excluded.display_order;");
+    for (const auto& [date, ids] : taskIdsByDate.items()) {
+        if (!ids.is_array()) continue;
+        std::int64_t displayOrder = 0;
+        for (const auto& taskId : ids) {
+            if (!taskId.is_number_integer()) continue;
+            assignmentStatement.BindInteger(1, taskId.get<std::int64_t>());
+            assignmentStatement.BindText(2, date);
+            assignmentStatement.BindInteger(3, displayOrder++);
+            assignmentStatement.Run();
+        }
+    }
+
+    Statement executionStatement(database_, "INSERT INTO task_executions(id, task_id, work_date, started_at, ended_at, result) VALUES(?1, ?2, ?3, ?4, ?5, ?6) ON CONFLICT(id) DO UPDATE SET task_id = excluded.task_id, work_date = excluded.work_date, started_at = excluded.started_at, ended_at = excluded.ended_at, result = excluded.result;");
+    for (const auto& execution : ArrayOrEmpty(state, "taskExecutions")) {
+        executionStatement.BindInteger(1, IntegerValue(execution, "id"));
+        executionStatement.BindInteger(2, IntegerValue(execution, "taskId"));
+        executionStatement.BindText(3, TextValue(execution, "workDate"));
+        const auto startedAt = execution.find("startedAt");
+        if (startedAt == execution.end() || startedAt->is_null()) executionStatement.BindNull(4);
+        else executionStatement.BindText(4, startedAt->get<std::string>());
+        const auto endedAt = execution.find("endedAt");
+        if (endedAt == execution.end() || endedAt->is_null()) executionStatement.BindNull(5);
+        else executionStatement.BindText(5, endedAt->get<std::string>());
+        executionStatement.BindText(6, TextValue(execution, "status"));
+        executionStatement.Run();
+    }
+
+    Statement deferralStatement(database_, "INSERT OR IGNORE INTO task_deferrals(id, task_id, from_date, to_date, deferred_at) VALUES(?1, ?2, ?3, ?4, ?5);");
+    for (const auto& deferral : ArrayOrEmpty(state, "taskDeferrals")) {
+        deferralStatement.BindInteger(1, IntegerValue(deferral, "id"));
+        deferralStatement.BindInteger(2, IntegerValue(deferral, "taskId"));
+        deferralStatement.BindText(3, TextValue(deferral, "fromDate"));
+        deferralStatement.BindText(4, TextValue(deferral, "toDate"));
+        deferralStatement.BindText(5, TextValue(deferral, "deferredAt"));
+        deferralStatement.Run();
+    }
+
+    Execute("DELETE FROM routine_tags;");
+    Statement routineTagStatement(database_, "INSERT OR IGNORE INTO routine_tags(routine_id, tag_id) VALUES(?1, ?2);");
+    for (const auto& routine : routines) {
+        const auto routineTags = routine.find("tags");
+        if (routineTags == routine.end() || !routineTags->is_array()) continue;
+        for (const auto& tag : *routineTags) {
+            if (!tag.is_string()) continue;
+            const auto found = tagIds.find(tag.get<std::string>());
+            if (found == tagIds.end()) continue;
+            routineTagStatement.BindInteger(1, IntegerValue(routine, "id"));
+            routineTagStatement.BindInteger(2, found->second);
+            routineTagStatement.Run();
+        }
+    }
+
+    Execute("UPDATE calendar_day_settings SET is_nonworking = 0, workplace_id = NULL, planned_end_time = NULL;");
+    const auto workplaceByDate = ObjectOrEmpty(state, "workplaceByDate");
+    const auto plannedEndTimes = ObjectOrEmpty(state, "plannedEndTimes");
+    std::unordered_map<std::string, std::int64_t> nonworkingDates;
+    for (const auto& date : ArrayOrEmpty(state, "nonWorkingDates")) {
+        if (date.is_string()) nonworkingDates[date.get<std::string>()] = 1;
+    }
+    std::unordered_map<std::string, bool> calendarDates;
+    for (const auto& [date, value] : nonworkingDates) { static_cast<void>(value); calendarDates[date] = true; }
+    for (const auto& [date, value] : workplaceByDate.items()) { static_cast<void>(value); calendarDates[date] = true; }
+    for (const auto& [date, value] : plannedEndTimes.items()) { static_cast<void>(value); calendarDates[date] = true; }
+    Statement calendarStatement(database_, "INSERT INTO calendar_day_settings(calendar_date, is_nonworking, workplace_id, planned_end_time) VALUES(?1, ?2, ?3, ?4) ON CONFLICT(calendar_date) DO UPDATE SET is_nonworking = excluded.is_nonworking, workplace_id = excluded.workplace_id, planned_end_time = excluded.planned_end_time;");
+    for (const auto& [date, included] : calendarDates) {
+        static_cast<void>(included);
+        calendarStatement.BindText(1, date);
+        calendarStatement.BindInteger(2, nonworkingDates.contains(date) ? 1 : 0);
+        const auto workplace = workplaceByDate.find(date);
+        if (workplace == workplaceByDate.end()) calendarStatement.BindNull(3);
+        else BindOptionalForeignKey(calendarStatement, 3, *workplace, workplaceIds);
+        const auto endTime = plannedEndTimes.find(date);
+        if (endTime == plannedEndTimes.end() || !endTime->is_string()) calendarStatement.BindNull(4);
+        else calendarStatement.BindText(4, endTime->get<std::string>());
+        calendarStatement.Run();
+    }
+
+    Execute("UPDATE break_periods SET is_deleted = 1;");
+    Statement breakStatement(database_, "INSERT INTO break_periods(id, name, start_time, end_time, repeats_daily, is_deleted) VALUES(?1, ?2, ?3, ?4, 1, 0) ON CONFLICT(id) DO UPDATE SET name = excluded.name, start_time = excluded.start_time, end_time = excluded.end_time, is_deleted = 0;");
+    for (const auto& period : ArrayOrEmpty(state, "breakPeriods")) {
+        breakStatement.BindInteger(1, IntegerValue(period, "id"));
+        breakStatement.BindText(2, TextValue(period, "name"));
+        breakStatement.BindText(3, TextValue(period, "startTime"));
+        breakStatement.BindText(4, TextValue(period, "endTime"));
+        breakStatement.Run();
+    }
+
+    const auto defaultWorkplace = TextValue(state, "defaultWorkplace");
+    const auto defaultWorkplaceId = workplaceIds.find(defaultWorkplace);
+    Statement preferenceStatement(database_, "INSERT INTO app_preferences(id, default_planned_end_time, default_task_estimate_minutes, default_workplace_id, default_priority_id) VALUES(1, ?1, ?2, ?3, ?4) ON CONFLICT(id) DO UPDATE SET default_planned_end_time = excluded.default_planned_end_time, default_task_estimate_minutes = excluded.default_task_estimate_minutes, default_workplace_id = excluded.default_workplace_id, default_priority_id = excluded.default_priority_id;");
+    preferenceStatement.BindText(1, TextValue(state, "defaultPlannedEndTime", "17:30"));
+    preferenceStatement.BindInteger(2, IntegerValue(state, "defaultTaskEstimateMinutes", 30));
+    if (defaultWorkplaceId == workplaceIds.end()) preferenceStatement.BindNull(3);
+    else preferenceStatement.BindInteger(3, defaultWorkplaceId->second);
+    preferenceStatement.BindInteger(4, IntegerValue(state, "defaultPriorityId", 2));
+    preferenceStatement.Run();
+}
+
+void AppStore::Vacuum() {
+    Execute("VACUUM;");
+}

@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import type { BreakPeriod, PriorityEntry, SettingsEntry } from "./appSettings";
+import { vacuumDatabase } from "./api";
 
 type ManagedNameListProps = {
   title: string;
@@ -322,14 +323,14 @@ type AppSettingsViewProps = {
   onDeleteTag: (id: number) => void;
   onRestoreTag: (id: number) => void;
   databasePath: string;
-  onDatabasePathChange: (path: string) => void;
+  onDatabasePathChange?: (path: string) => void;
+  isPersistentApplication?: boolean;
 };
 
-export function AppSettingsView({ defaultPlannedEndTime, onDefaultPlannedEndTimeChange, defaultTaskEstimateMinutes, onDefaultTaskEstimateMinutesChange, priorities, defaultPriorityId, onDefaultPriorityChange, onAddPriority, onUpdatePriority, onDeletePriority, onRestorePriority, onMovePriority, breakPeriods, onAddBreakPeriod, onUpdateBreakPeriod, onDeleteBreakPeriod, workplaces, defaultWorkplace, onDefaultWorkplaceChange, onAddWorkplace, onRenameWorkplace, onDeleteWorkplace, onRestoreWorkplace, tags, onAddTag, onRenameTag, onDeleteTag, onRestoreTag, databasePath, onDatabasePathChange }: AppSettingsViewProps) {
-  const [databasePathDraft, setDatabasePathDraft] = useState(databasePath);
-  const [databasePathSaved, setDatabasePathSaved] = useState(true);
+export function AppSettingsView({ defaultPlannedEndTime, onDefaultPlannedEndTimeChange, defaultTaskEstimateMinutes, onDefaultTaskEstimateMinutesChange, priorities, defaultPriorityId, onDefaultPriorityChange, onAddPriority, onUpdatePriority, onDeletePriority, onRestorePriority, onMovePriority, breakPeriods, onAddBreakPeriod, onUpdateBreakPeriod, onDeleteBreakPeriod, workplaces, defaultWorkplace, onDefaultWorkplaceChange, onAddWorkplace, onRenameWorkplace, onDeleteWorkplace, onRestoreWorkplace, tags, onAddTag, onRenameTag, onDeleteTag, onRestoreTag, databasePath, isPersistentApplication = new URLSearchParams(window.location.search).has("session") }: AppSettingsViewProps) {
   const [taskEstimateDraft, setTaskEstimateDraft] = useState(String(defaultTaskEstimateMinutes));
   const [vacuumMessage, setVacuumMessage] = useState("");
+  const [isVacuuming, setIsVacuuming] = useState(false);
   const activeWorkplaces = workplaces.filter((workplace) => !workplace.isDeleted);
   useEffect(() => setTaskEstimateDraft(String(defaultTaskEstimateMinutes)), [defaultTaskEstimateMinutes]);
 
@@ -343,9 +344,21 @@ export function AppSettingsView({ defaultPlannedEndTime, onDefaultPlannedEndTime
     }
   };
 
-  const updateDatabasePathDraft = (value: string) => {
-    setDatabasePathDraft(value);
-    setDatabasePathSaved(value === databasePath);
+  const runVacuum = async () => {
+    setVacuumMessage("");
+    if (!isPersistentApplication) {
+      setVacuumMessage("モックではデータベース操作を行いません。");
+      return;
+    }
+    setIsVacuuming(true);
+    try {
+      await vacuumDatabase();
+      setVacuumMessage("データベースの掃除が完了しました。");
+    } catch {
+      setVacuumMessage("データベースの掃除に失敗しました。");
+    } finally {
+      setIsVacuuming(false);
+    }
   };
 
   return <section className="admin-page settings-page">
@@ -372,16 +385,15 @@ export function AppSettingsView({ defaultPlannedEndTime, onDefaultPlannedEndTime
       <ManagedNameList title="タグ一覧" description="タスクやルーチンタスクに付けるタグを管理します。既存のタグを変更すると、関連する項目にも反映されます。" entries={tags} addLabel="タグを追加" onAdd={onAddTag} onRename={onRenameTag} onDelete={onDeleteTag} onRestore={onRestoreTag} />
 
       <section className="admin-card settings-card database-settings-card">
-        <div className="admin-card-heading settings-card-heading"><div><h2>データベース設定</h2><p>Mockでは実際のデータ保存やデータベース操作は行いません。</p></div><span className="settings-mock-badge">MOCK</span></div>
-        <form className="settings-database-form" onSubmit={(event) => { event.preventDefault(); onDatabasePathChange(databasePathDraft.trim()); setDatabasePathDraft(databasePathDraft.trim()); setDatabasePathSaved(true); }}>
-          <label className="settings-field"><span>保存先パス</span><input value={databasePathDraft} onChange={(event) => updateDatabasePathDraft(event.target.value)} spellCheck={false} /></label>
-          <button type="submit" className="primary-button" disabled={!databasePathDraft.trim() || databasePathSaved}>保存</button>
-        </form>
-        <p className="settings-help-text">デフォルト: ~/.config/mytasks/data.sqlite3</p>
-        <div className="settings-vacuum-row"><div><strong>データベースファイルの掃除</strong><p>不要領域を整理してデータベースを最適化します。</p></div><button type="button" className="secondary-button" onClick={() => setVacuumMessage("Mock操作を完了しました。データベースには変更を加えていません。")}>掃除を実行</button></div>
+        <div className="admin-card-heading settings-card-heading"><div><h2>データベース設定</h2><p>{isPersistentApplication ? "データベースの保存先と保守操作を確認できます。" : "Mockでは実際のデータ保存やデータベース操作は行いません。"}</p></div>{!isPersistentApplication && <span className="settings-mock-badge">MOCK</span>}</div>
+        <div className="settings-database-form">
+          <label className="settings-field"><span>保存先パス</span><input value={databasePath} readOnly aria-readonly="true" spellCheck={false} /></label>
+        </div>
+        <p className="settings-help-text">保存先は `%USERPROFILE%\.config\mytasks\data.sqlite3` です。</p>
+        <div className="settings-vacuum-row"><div><strong>データベースファイルの掃除</strong><p>不要領域を整理してデータベースを最適化します。</p></div><button type="button" className="secondary-button" disabled={isVacuuming || !isPersistentApplication} onClick={() => void runVacuum()}>{isVacuuming ? "実行中…" : "掃除を実行"}</button></div>
         {vacuumMessage && <p className="settings-status" role="status">{vacuumMessage}</p>}
       </section>
     </div>
-    <footer className="page-footer"><span>mytasks <b>·</b> 自分のペースで進めよう</span><span>モック画面 <b>·</b> 設定はブラウザー内の仮データです</span></footer>
+    <footer className="page-footer"><span>mytasks <b>·</b> 自分のペースで進めよう</span><span>{isPersistentApplication ? "設定はSQLiteデータベースに保存" : "モック画面 · 設定はブラウザー内の仮データです"}</span></footer>
   </section>;
 }
