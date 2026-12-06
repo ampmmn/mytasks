@@ -18,6 +18,14 @@ WebView2 RuntimeがインストールされたWindows環境で `mytasks.exe` を
 
 SQLiteデータベースは `%USERPROFILE%\.config\mytasks\data.sqlite3` に作成されます。ウィンドウを閉じるとローカルサーバーも終了します。
 
+Debugビルドでは、起動引数 `--database-path` で使用するSQLiteファイルを指定できます。パスは絶対パスで指定してください。ファイルが存在しない場合は新規作成し、親ディレクトリも作成します。既存のDBファイルを指定した場合は、そのDBを開きます。
+
+```powershell
+.\dist\Debug\mytasks.exe --database-path "C:\Temp\mytasks-issue2\data.sqlite3"
+```
+
+このオプションはDebugビルド専用です。Releaseビルドで指定すると起動エラーになります。別のDBで起動する場合は、既に起動しているmytasksを先に終了してください。オプションを指定しない場合の保存先は従来どおりです。
+
 ## 永続化テスト
 
 リポジトリルートでテスト用プロジェクトをビルドし、AppStoreの保存・再オープン後の読み戻し、正規化テーブルの同期、HTTP状態APIの保存・取得・セッション検証を確認できます。

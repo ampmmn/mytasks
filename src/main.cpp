@@ -1,13 +1,16 @@
 #include <winsock2.h>
 #include <windows.h>
+#include <shellapi.h>
 #include <shlobj.h>
 
 #include <algorithm>
 #include <chrono>
 #include <filesystem>
 #include <memory>
+#include <optional>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <thread>
 
 #include <wrl.h>
@@ -30,6 +33,47 @@ std::filesystem::path KnownFolderPath(REFKNOWNFOLDERID folderId) {
     const std::filesystem::path resultPath(path);
     CoTaskMemFree(path);
     return resultPath;
+}
+
+std::optional<std::filesystem::path> DatabasePathOverrideFromCommandLine() {
+    int argumentCount = 0;
+    LPWSTR* arguments = CommandLineToArgvW(GetCommandLineW(), &argumentCount);
+    if (!arguments) throw std::runtime_error("起動引数を解析できませんでした。");
+
+    std::optional<std::filesystem::path> databasePathOverride;
+    try {
+        for (int index = 1; index < argumentCount; ++index) {
+            if (std::wstring_view(arguments[index]) != L"--database-path") {
+                throw std::runtime_error("未対応の起動オプションです。");
+            }
+            if (databasePathOverride) throw std::runtime_error("--database-path は一度だけ指定できます。");
+            if (index + 1 >= argumentCount) throw std::runtime_error("--database-path の後にDBファイルの絶対パスを指定してください。");
+
+            std::filesystem::path candidate(arguments[++index]);
+            if (candidate.empty() || !candidate.is_absolute()) {
+                throw std::runtime_error("--database-path にはDBファイルの絶対パスを指定してください。");
+            }
+            databasePathOverride = candidate.lexically_normal();
+        }
+    } catch (...) {
+        LocalFree(arguments);
+        throw;
+    }
+    LocalFree(arguments);
+
+#ifdef MYTASKS_ENABLE_DEBUG_OPTIONS
+    return databasePathOverride;
+#else
+    if (databasePathOverride) throw std::runtime_error("--database-path はDebugビルドでのみ使用できます。");
+    return std::nullopt;
+#endif
+}
+
+void ShowStartupError(const std::string& error) {
+    const int length = MultiByteToWideChar(CP_UTF8, 0, error.c_str(), -1, nullptr, 0);
+    std::wstring message(static_cast<std::size_t>(std::max(length, 1)), L'\0');
+    if (length > 1) MultiByteToWideChar(CP_UTF8, 0, error.c_str(), -1, message.data(), length);
+    MessageBoxW(nullptr, message.c_str(), kWindowTitle, MB_OK | MB_ICONERROR);
 }
 
 void BringExistingWindowToFront() {
@@ -193,12 +237,25 @@ HWND CreateMainWindow(HINSTANCE instance, Application& application) {
 } 
 
 int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int showCommand) {
+    std::optional<std::filesystem::path> databasePathOverride;
+    try {
+        databasePathOverride = DatabasePathOverrideFromCommandLine();
+    } catch (const std::exception& error) {
+        ShowStartupError(error.what());
+        return 1;
+    }
+
     HANDLE singleInstance = CreateMutexW(nullptr, TRUE, kSingleInstanceName);
     if (!singleInstance) {
         MessageBoxW(nullptr, L"多重起動を確認できませんでした。", kWindowTitle, MB_OK | MB_ICONERROR);
         return 1;
     }
     if (GetLastError() == ERROR_ALREADY_EXISTS) {
+        if (databasePathOverride) {
+            MessageBoxW(nullptr, L"mytasksが既に起動しています。指定したDBで起動するには、先に既存のウィンドウを閉じてください。", kWindowTitle, MB_OK | MB_ICONERROR);
+            CloseHandle(singleInstance);
+            return 1;
+        }
         BringExistingWindowToFront();
         CloseHandle(singleInstance);
         return 0;
@@ -220,9 +277,10 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int showCommand) {
 
     int exitCode = 0;
     try {
-        const auto databaseDirectory = KnownFolderPath(FOLDERID_Profile) / L".config" / L"mytasks";
-        std::filesystem::create_directories(databaseDirectory);
-        const auto databasePath = databaseDirectory / L"data.sqlite3";
+        const std::filesystem::path databasePath = databasePathOverride
+            ? *databasePathOverride
+            : KnownFolderPath(FOLDERID_Profile) / L".config" / L"mytasks" / L"data.sqlite3";
+        std::filesystem::create_directories(databasePath.parent_path());
         const auto webViewDataPath = KnownFolderPath(FOLDERID_LocalAppData) / L"mytasks" / L"webview2";
         std::filesystem::create_directories(webViewDataPath);
 
@@ -245,10 +303,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int showCommand) {
         exitCode = static_cast<int>(message.wParam);
         server.Stop();
     } catch (const std::exception& error) {
-        const int length = MultiByteToWideChar(CP_UTF8, 0, error.what(), -1, nullptr, 0);
-        std::wstring message(static_cast<std::size_t>(std::max(length, 1)), L'\0');
-        if (length > 1) MultiByteToWideChar(CP_UTF8, 0, error.what(), -1, message.data(), length);
-        MessageBoxW(nullptr, message.c_str(), kWindowTitle, MB_OK | MB_ICONERROR);
+        ShowStartupError(error.what());
         exitCode = 1;
     }
 
