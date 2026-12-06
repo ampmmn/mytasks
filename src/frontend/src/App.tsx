@@ -690,12 +690,29 @@ function App() {
         return;
       }
 
-      if (isHelpOpen || isTagManagerOpen || isProjectManagerOpen || isRoutineLoadOpen || editingTask || isCreating || isTextEntry || event.ctrlKey || event.metaKey || (event.altKey && !isAltL)) {
+      if (isHelpOpen || isTagManagerOpen || isProjectManagerOpen || isRoutineLoadOpen || editingTask || isCreating || (isTextEntry && !(isSearchFocused && event.key === "/")) || event.ctrlKey || event.metaKey || (event.altKey && !isAltL)) {
         clearPendingShortcut();
         return;
       }
 
       const key = event.key.toLowerCase();
+      if (key === "?") {
+        setIsHelpOpen(true);
+        event.preventDefault();
+        return;
+      }
+
+      if (key === "/" && activeView === "今日のタスク") {
+        searchInputRef.current?.focus();
+        event.preventDefault();
+        return;
+      }
+
+      if (activeView !== "今日のタスク") {
+        clearPendingShortcut();
+        return;
+      }
+
       const isShiftG = key === "g" && event.shiftKey;
       const taskIndex = selectedTask ? visibleTasks.findIndex((task) => task.id === selectedTask.id) : -1;
 
@@ -716,20 +733,6 @@ function App() {
           if (pendingShortcut.key === "d" && !pendingShortcut.suppressDouble && selectedTask && !selectedTask.isDeferred && selectedTask.status !== "作業中" && !isReadOnly) deleteTask(selectedTask);
           return;
         }
-      }
-
-      if (isSearchFocused && key !== "/") return;
-
-      if (key === "?" ) {
-        setIsHelpOpen(true);
-        event.preventDefault();
-        return;
-      }
-
-      if (key === "/") {
-        searchInputRef.current?.focus();
-        event.preventDefault();
-        return;
       }
 
       if (key === "g" && !event.shiftKey) {
