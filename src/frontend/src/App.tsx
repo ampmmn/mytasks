@@ -671,6 +671,11 @@ function App() {
         return;
       }
 
+      if (isTextEntry) {
+        clearPendingShortcut();
+        return;
+      }
+
       const isCtrlE = event.ctrlKey && !event.altKey && !event.metaKey && !event.shiftKey && event.key.toLowerCase() === "e";
       if (isCtrlE) {
         if (activeView === "今日のタスク" && !isReadOnly && !isHelpOpen && !isTagManagerOpen && !isProjectManagerOpen && !isRoutineLoadOpen && !editingTask && !isCreating) {
@@ -690,7 +695,7 @@ function App() {
         return;
       }
 
-      if (isHelpOpen || isTagManagerOpen || isProjectManagerOpen || isRoutineLoadOpen || editingTask || isCreating || (isTextEntry && !(isSearchFocused && event.key === "/")) || event.ctrlKey || event.metaKey || (event.altKey && !isAltL)) {
+      if (isHelpOpen || isTagManagerOpen || isProjectManagerOpen || isRoutineLoadOpen || editingTask || isCreating || event.ctrlKey || event.metaKey || (event.altKey && !isAltL)) {
         clearPendingShortcut();
         return;
       }
@@ -703,8 +708,10 @@ function App() {
       }
 
       if (key === "/" && activeView === "今日のタスク") {
-        searchInputRef.current?.focus();
-        event.preventDefault();
+        if (!isSearchFocused) {
+          searchInputRef.current?.focus();
+          event.preventDefault();
+        }
         return;
       }
 
