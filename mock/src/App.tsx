@@ -1,6 +1,8 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent } from "react";
-import { CalendarAdminView, RoutineManagementView, defaultWorkplace, initialProjects, initialRoutineTemplates, initialWorkplaces, type Project, type RoutineTemplate } from "./AdminViews";
-import { appSettings } from "./appSettings";
+import { CalendarAdminView, RoutineManagementView, defaultWorkplace as initialDefaultWorkplace, initialProjects, initialRoutineTemplates, initialWorkplaces, type Project, type RoutineTemplate } from "./AdminViews";
+import { appSettings, defaultDatabasePath, type SettingsEntry } from "./appSettings";
+import { AppSettingsView } from "./AppSettingsView";
+import "./appSettings.css";
 import { getRoutineOccurrencesForDate, type RoutineOccurrence } from "./routineSchedule";
 
 type Status = "未着手" | "作業中" | "中断" | "完了";
@@ -57,6 +59,13 @@ const initialTasks: Task[] = [
   { id: 4, name: "メールを確認して返信する", projectId: 2, tags: ["ルーティン"], priority: "低", estimate: 20, note: "" },
   { id: 5, name: "参考資料をフォルダーに整理する", projectId: 3, tags: ["整理"], priority: "低", estimate: 25, note: "" },
 ];
+
+const initialTagSettings: SettingsEntry[] = Array.from(new Set([
+  ...initialTasks.flatMap((task) => task.tags),
+  ...initialRoutineTemplates.flatMap((routine) => routine.tags),
+])).map((name, index) => ({ id: index + 1, name, isDeleted: false }));
+
+const initialWorkplaceSettings: SettingsEntry[] = initialWorkplaces.map((name, index) => ({ id: index + 1, name, isDeleted: false }));
 
 const projectColors: Record<string, string> = {
   "mytasks 開発": "violet",
@@ -159,12 +168,18 @@ function App() {
   const [taskExecutions, setTaskExecutions] = useState<TaskExecution[]>(initialTaskExecutions);
   const [taskDeferrals, setTaskDeferrals] = useState<TaskDeferral[]>([]);
   const [plannedEndTimes, setPlannedEndTimes] = useState<Record<string, string>>({});
+  const [defaultPlannedEndTime, setDefaultPlannedEndTime] = useState<string>(appSettings.defaultPlannedEndTime);
+  const [defaultTaskEstimateMinutes, setDefaultTaskEstimateMinutes] = useState<number>(appSettings.defaultTaskEstimateMinutes);
   const [query, setQuery] = useState("");
   const [hideCompleted, setHideCompleted] = useState(true);
   const [selectedProjectId, setSelectedProjectId] = useState<number | null>(null);
   const [selectedTag, setSelectedTag] = useState<string | null>(null);
   const [sidebarTags, setSidebarTags] = useState<string[]>([]);
   const [activeView, setActiveView] = useState("今日のタスク");
+  const [workplaceSettings, setWorkplaceSettings] = useState<SettingsEntry[]>(initialWorkplaceSettings);
+  const [defaultWorkplace, setDefaultWorkplace] = useState(initialDefaultWorkplace);
+  const [tagSettings, setTagSettings] = useState<SettingsEntry[]>(initialTagSettings);
+  const [databasePath, setDatabasePath] = useState(defaultDatabasePath);
   const [calendarYear, setCalendarYear] = useState(today.getFullYear());
   const [calendarSelectedDate, setCalendarSelectedDate] = useState(localDate(today));
   const [nonWorkingDates, setNonWorkingDates] = useState<Set<string>>(new Set());
@@ -185,6 +200,17 @@ function App() {
   const scrollModeRef = useRef<"page-top" | null>(null);
   const pendingShortcutRef = useRef<{ key: "g" | "d"; timeout: number; suppressDouble?: boolean } | null>(null);
   const activeProjects = projects.filter((project) => !project.isEnded);
+  const activeWorkplaceSettings = workplaceSettings.filter((workplace) => !workplace.isDeleted).sort((left, right) => {
+    if (left.name === defaultWorkplace) return -1;
+    if (right.name === defaultWorkplace) return 1;
+    return left.name.localeCompare(right.name, "ja");
+  });
+  const sortedWorkplaceSettings = [...activeWorkplaceSettings, ...workplaceSettings.filter((workplace) => workplace.isDeleted).sort((left, right) => left.name.localeCompare(right.name, "ja"))];
+  const activeWorkplaces = activeWorkplaceSettings.map((workplace) => workplace.name);
+  const deletedWorkplaceNames = workplaceSettings.filter((workplace) => workplace.isDeleted).map((workplace) => workplace.name);
+  const deletedTagNames = tagSettings.filter((tag) => tag.isDeleted).map((tag) => tag.name);
+  const isDeletedTag = (tag: string) => deletedTagNames.includes(tag);
+  const getTagLabel = (tag: string) => `${tag}${isDeletedTag(tag) ? "（削除済み）" : ""}`;
   const getProject = (projectId: number) => projects.find((project) => project.id === projectId);
   const getProjectLabel = (projectId: number) => getProjectLabelForId(projects, projectId);
   const isReadOnly = selectedDate < localDate(today);
@@ -199,8 +225,8 @@ function App() {
       return task ? [{ ...getTaskEntry(task, selectedDate, taskExecutions), isDeferred: true as const, deferredToDate: deferral.toDate }] : [];
     });
   const displayedTasks = hideCompleted ? tasks.filter((task) => task.status !== "完了") : [...tasks, ...deferredTasks];
-  const plannedEndTime = plannedEndTimes[selectedDate] ?? appSettings.defaultPlannedEndTime;
-  const parsedPlannedEndTime = parseClockTime(plannedEndTime) ?? parseClockTime(appSettings.defaultPlannedEndTime)!;
+  const plannedEndTime = plannedEndTimes[selectedDate] ?? defaultPlannedEndTime;
+  const parsedPlannedEndTime = parseClockTime(plannedEndTime) ?? parseClockTime(defaultPlannedEndTime)!;
   const plannedEndDateTime = new Date(currentTime);
   plannedEndDateTime.setHours(parsedPlannedEndTime.hours, parsedPlannedEndTime.minutes, 0, 0);
   const timeUntilPlannedEnd = plannedEndDateTime.getTime() - currentTime.getTime();
@@ -360,8 +386,23 @@ function App() {
     });
   };
 
+  const registerTags = (names: string[]) => {
+    setTagSettings((current) => {
+      let nextId = current.reduce((maximum, tag) => Math.max(maximum, tag.id), 0);
+      const next = [...current];
+      names.forEach((name) => {
+        if (!next.some((tag) => tag.name.toLocaleLowerCase("ja") === name.toLocaleLowerCase("ja"))) {
+          nextId += 1;
+          next.push({ id: nextId, name, isDeleted: false });
+        }
+      });
+      return next;
+    });
+  };
+
   const saveTask = (task: Task) => {
     setTaskEntities((current) => ({ ...current, [task.id]: task }));
+    registerTags(task.tags);
     if (isCreating) {
       setTaskIdsByDate((current) => {
         const currentIds = current[selectedDate] ?? [];
@@ -450,7 +491,7 @@ function App() {
   const openNewTask = () => {
     const defaultProject = activeProjects[0];
     if (!defaultProject) return;
-    setEditingTask({ id: Date.now(), name: "", projectId: defaultProject.id, tags: [], priority: "中", estimate: 30, note: "" });
+    setEditingTask({ id: Date.now(), name: "", projectId: defaultProject.id, tags: [], priority: "中", estimate: defaultTaskEstimateMinutes, note: "" });
     setIsCreating(true);
     setInsertPosition(null);
     setDialogFocus("name");
@@ -460,7 +501,7 @@ function App() {
     if (!selectedTask || selectedTask.isDeferred || isReadOnly || activeProjects.length === 0) return;
     const selectedProject = getProject(selectedTask.projectId);
     const projectId = selectedProject && !selectedProject.isEnded ? selectedProject.id : activeProjects[0].id;
-    setEditingTask({ id: Date.now(), name: "", projectId, tags: [], priority: "中", estimate: 30, note: "" });
+    setEditingTask({ id: Date.now(), name: "", projectId, tags: [], priority: "中", estimate: defaultTaskEstimateMinutes, note: "" });
     setIsCreating(true);
     setInsertPosition({ taskId: selectedTask.id, position });
     setDialogFocus("name");
@@ -693,8 +734,10 @@ function App() {
   const allTags = Array.from(new Set([
     ...Object.values(taskEntities).flatMap((task) => task.tags),
     ...routines.flatMap((routine) => routine.tags),
+    ...tagSettings.filter((tag) => !tag.isDeleted).map((tag) => tag.name),
   ])).sort((left, right) => left.localeCompare(right, "ja"));
-  const displayedTags = sidebarTags.filter((tag) => allTags.includes(tag));
+  const activeTags = allTags.filter((tag) => !isDeletedTag(tag));
+  const displayedTags = sidebarTags.filter((tag) => activeTags.includes(tag));
   const toggleSidebarTag = (tag: string) => {
     const isDisplayed = sidebarTags.includes(tag);
     setSidebarTags((current) => isDisplayed ? current.filter((item) => item !== tag) : [...current, tag]);
@@ -713,6 +756,51 @@ function App() {
   const restoreProject = (projectId: number) => {
     setProjects((current) => current.map((project) => project.id === projectId ? { ...project, isEnded: false } : project));
   };
+  const addWorkplace = (name: string) => {
+    setWorkplaceSettings((current) => [...current, { id: Math.max(0, ...current.map((workplace) => workplace.id)) + 1, name, isDeleted: false }]);
+  };
+  const renameWorkplace = (workplaceId: number, name: string) => {
+    const workplace = workplaceSettings.find((item) => item.id === workplaceId);
+    if (!workplace) return;
+    setWorkplaceSettings((current) => current.map((item) => item.id === workplaceId ? { ...item, name } : item));
+    setWorkplaceByDate((current) => Object.fromEntries(Object.entries(current).map(([date, value]) => [date, value === workplace.name ? name : value])));
+    setRoutines((current) => current.map((routine) => routine.workplaceId === workplace.name ? { ...routine, workplaceId: name } : routine));
+    if (defaultWorkplace === workplace.name) setDefaultWorkplace(name);
+  };
+  const deleteWorkplace = (workplaceId: number) => {
+    if (activeWorkplaceSettings.length <= 1) return;
+    const workplace = workplaceSettings.find((item) => item.id === workplaceId);
+    if (!workplace) return;
+    setWorkplaceSettings((current) => current.map((item) => item.id === workplaceId ? { ...item, isDeleted: true } : item));
+    if (defaultWorkplace === workplace.name) {
+      setDefaultWorkplace(activeWorkplaceSettings.find((item) => item.id !== workplaceId)?.name ?? "");
+    }
+  };
+  const restoreWorkplace = (workplaceId: number) => {
+    setWorkplaceSettings((current) => current.map((item) => item.id === workplaceId ? { ...item, isDeleted: false } : item));
+  };
+  const addTag = (name: string) => {
+    setTagSettings((current) => [...current, { id: Math.max(0, ...current.map((tag) => tag.id)) + 1, name, isDeleted: false }]);
+  };
+  const renameTag = (tagId: number, name: string) => {
+    const tag = tagSettings.find((item) => item.id === tagId);
+    if (!tag) return;
+    setTagSettings((current) => current.map((item) => item.id === tagId ? { ...item, name } : item));
+    setTaskEntities((current) => Object.fromEntries(Object.entries(current).map(([id, task]) => [id, { ...task, tags: task.tags.map((item) => item === tag.name ? name : item) }])));
+    setRoutines((current) => current.map((routine) => ({ ...routine, tags: routine.tags.map((item) => item === tag.name ? name : item) })));
+    setSidebarTags((current) => current.map((item) => item === tag.name ? name : item));
+    if (selectedTag === tag.name) setSelectedTag(name);
+  };
+  const deleteTag = (tagId: number) => {
+    const tag = tagSettings.find((item) => item.id === tagId);
+    if (!tag) return;
+    setTagSettings((current) => current.map((item) => item.id === tagId ? { ...item, isDeleted: true } : item));
+    setSidebarTags((current) => current.filter((item) => item !== tag.name));
+    if (selectedTag === tag.name) setSelectedTag(null);
+  };
+  const restoreTag = (tagId: number) => {
+    setTagSettings((current) => current.map((item) => item.id === tagId ? { ...item, isDeleted: false } : item));
+  };
 
   return (
     <div className="app-shell">
@@ -724,6 +812,7 @@ function App() {
           <button className={`nav-item ${activeView === "レポート" ? "active" : ""}`} onClick={() => setActiveView("レポート")}><span className="nav-icon">▥</span><span>レポート</span></button>
           <button className={`nav-item ${activeView === "カレンダー" ? "active" : ""}`} onClick={() => setActiveView("カレンダー")}><span className="nav-icon">▦</span><span>カレンダー</span></button>
           <button className={`nav-item ${activeView === "ルーチンタスク" ? "active" : ""}`} onClick={() => setActiveView("ルーチンタスク")}><span className="nav-icon">↻</span><span>ルーチンタスク</span><span className="nav-count">{routines.length}</span></button>
+          <button className={`nav-item ${activeView === "アプリ設定" ? "active" : ""}`} onClick={() => setActiveView("アプリ設定")}><span className="nav-icon">⚙</span><span>アプリ設定</span></button>
         </nav>
         <div className="sidebar-section-heading"><span>プロジェクト</span><button aria-label="プロジェクトを管理" title="プロジェクトを管理" onClick={() => setIsProjectManagerOpen(true)}>···</button></div>
         <div className="project-nav">
@@ -783,7 +872,7 @@ function App() {
             <div className="task-table-wrap"><table className="task-table"><thead><tr><th className="drag-column" aria-label="並べ替え" /><th>タスク</th><th>プロジェクト</th><th>優先度</th><th>見積もり</th><th title="現在時刻から見積もり作業時間を順に加算">見込開始</th><th title="現在時刻から見積もり作業時間を順に加算">見込終了</th><th>開始</th><th>終了</th><th>状態</th><th aria-label="操作" /></tr></thead><tbody>
               {visibleTasks.map((task, index) => <tr key={`${task.id}:${task.isDeferred ? "deferred" : "scheduled"}`} ref={selectedTask?.id === task.id ? selectedRowRef : null} aria-selected={selectedTask?.id === task.id} className={`${task.status === "完了" ? "is-complete" : ""} ${task.status === "作業中" ? "is-working" : ""} ${task.isDeferred ? "is-deferred" : ""} ${forecastTimes.get(task.id)?.exceedsPlannedEnd ? "is-after-planned-end" : ""} ${selectedTask?.id === task.id ? "is-selected" : ""}`} onClick={() => setSelectedTaskId(task.id)}>
                 <td className="drag-cell">{task.isDeferred ? <span className="deferred-row-mark">↪</span> : <button aria-label={`${task.name}の順序を変更`} title="順序変更はShift+J/Kを使用">⠿</button>}<span className="row-number">{String(index + 1).padStart(2, "0")}</span></td>
-                <td className="task-name-cell"><div className={`task-check ${task.status === "完了" ? "checked" : ""}`}>{task.status === "完了" ? "✓" : task.status === "作業中" ? <span /> : ""}</div><div className="task-title-wrap"><button className="task-title" title={task.name} onClick={() => !isReadOnly && openTaskEditor(task)}>{task.name}</button><div className="tag-list">{task.tags.map((tag) => <span className="tag" key={tag}>{tag}</span>)}{task.isDeferred && <span className="task-deferred-badge">{task.deferredToDate ? `${formatShortDate(task.deferredToDate)}へ延期` : "延期済み"}</span>}</div></div></td>
+                <td className="task-name-cell"><div className={`task-check ${task.status === "完了" ? "checked" : ""}`}>{task.status === "完了" ? "✓" : task.status === "作業中" ? <span /> : ""}</div><div className="task-title-wrap"><button className="task-title" title={task.name} onClick={() => !isReadOnly && openTaskEditor(task)}>{task.name}</button><div className="tag-list">{task.tags.map((tag) => <span className={`tag ${isDeletedTag(tag) ? "is-deleted" : ""}`} key={tag}>{getTagLabel(tag)}</span>)}{task.isDeferred && <span className="task-deferred-badge">{task.deferredToDate ? `${formatShortDate(task.deferredToDate)}へ延期` : "延期済み"}</span>}</div></div></td>
                 <td><span className="project-cell" title={getProjectLabel(task.projectId)}><span className={`project-dot ${projectColors[getProject(task.projectId)?.name ?? ""] ?? "gray"}`} />{getProjectLabel(task.projectId)}</span></td>
                 <td><span className={`priority priority-${task.priority}`}>{task.priority === "高" ? "↑" : task.priority === "低" ? "↓" : "–"}<span>{task.priority}</span></span></td>
                 <td className="estimate-cell">◷ <span>{task.estimate}分</span></td><td className="time-cell forecast-time-cell">{forecastTimes.get(task.id)?.start ?? "—"}</td><td className="time-cell forecast-time-cell">{forecastTimes.get(task.id)?.end ?? "—"}</td><td className="time-cell">{task.start || "—"}</td><td className="time-cell">{task.end || "—"}</td>
@@ -797,12 +886,12 @@ function App() {
             <div className="task-panel-footer"><span><span className="footer-dot" /> 見込時刻は作業中タスクを先頭に、現在時刻から見積もり時間を加算</span><span>変更はブラウザー内の仮データに反映</span></div>
           </section>
           <footer className="page-footer"><span>mytasks <b>·</b> 自分のペースで進めよう</span><span>モック画面 <b>·</b> データは保存されません</span></footer>
-        </> : activeView === "カレンダー" ? <CalendarAdminView year={calendarYear} currentYear={currentTime.getFullYear()} onYearChange={setCalendarYear} selectedDate={calendarSelectedDate} onSelectedDateChange={setCalendarSelectedDate} nonWorkingDates={nonWorkingDates} setNonWorkingDates={setNonWorkingDates} workplaceByDate={workplaceByDate} setWorkplaceByDate={setWorkplaceByDate} workplaces={initialWorkplaces} defaultPlace={defaultWorkplace} /> : activeView === "ルーチンタスク" ? <RoutineManagementView routines={routines} setRoutines={setRoutines} workplaces={initialWorkplaces} projects={projects} /> : <section className="placeholder-view"><div className="placeholder-icon">▥</div><div className="eyebrow">COMING SOON</div><h1>レポート</h1><p>タスクの実施状況を振り返る画面を、これから一緒に考えていきましょう。</p><button className="secondary-button" onClick={() => setActiveView("今日のタスク")}>今日のタスクに戻る</button></section>}
+        </> : activeView === "カレンダー" ? <CalendarAdminView year={calendarYear} currentYear={currentTime.getFullYear()} onYearChange={setCalendarYear} selectedDate={calendarSelectedDate} onSelectedDateChange={setCalendarSelectedDate} nonWorkingDates={nonWorkingDates} setNonWorkingDates={setNonWorkingDates} workplaceByDate={workplaceByDate} setWorkplaceByDate={setWorkplaceByDate} workplaces={activeWorkplaces} deletedWorkplaces={deletedWorkplaceNames} defaultPlace={defaultWorkplace} /> : activeView === "ルーチンタスク" ? <RoutineManagementView routines={routines} setRoutines={setRoutines} workplaces={activeWorkplaces} deletedWorkplaces={deletedWorkplaceNames} deletedTags={deletedTagNames} projects={projects} onTagsChanged={registerTags} defaultTaskEstimateMinutes={defaultTaskEstimateMinutes} /> : activeView === "アプリ設定" ? <AppSettingsView defaultPlannedEndTime={defaultPlannedEndTime} onDefaultPlannedEndTimeChange={setDefaultPlannedEndTime} defaultTaskEstimateMinutes={defaultTaskEstimateMinutes} onDefaultTaskEstimateMinutesChange={setDefaultTaskEstimateMinutes} workplaces={sortedWorkplaceSettings} defaultWorkplace={defaultWorkplace} onDefaultWorkplaceChange={setDefaultWorkplace} onAddWorkplace={addWorkplace} onRenameWorkplace={renameWorkplace} onDeleteWorkplace={deleteWorkplace} onRestoreWorkplace={restoreWorkplace} tags={tagSettings} onAddTag={addTag} onRenameTag={renameTag} onDeleteTag={deleteTag} onRestoreTag={restoreTag} databasePath={databasePath} onDatabasePathChange={setDatabasePath} /> : <section className="placeholder-view"><div className="placeholder-icon">▥</div><div className="eyebrow">COMING SOON</div><h1>レポート</h1><p>タスクの実施状況を振り返る画面を、これから一緒に考えていきましょう。</p><button className="secondary-button" onClick={() => setActiveView("今日のタスク")}>今日のタスクに戻る</button></section>}
       </main>
 
       {(editingTask || isCreating) && editingTask && <TaskDialog key={editingTask.id} task={editingTask} status={getTaskEntry(editingTask, selectedDate, taskExecutions).status} executions={taskExecutions.filter((execution) => execution.taskId === editingTask.id)} isCreating={isCreating} initialFocus={dialogFocus} projects={projects} onSave={saveTask} onDelete={isCreating ? undefined : deleteTask} onClose={() => { setEditingTask(null); setIsCreating(false); setInsertPosition(null); }} />}
       {isHelpOpen && <ShortcutHelpDialog onClose={() => setIsHelpOpen(false)} />}
-      {isTagManagerOpen && <TagVisibilityDialog tags={allTags} visibleTags={sidebarTags} onToggle={toggleSidebarTag} onClose={() => setIsTagManagerOpen(false)} />}
+      {isTagManagerOpen && <TagVisibilityDialog tags={activeTags} visibleTags={sidebarTags} onToggle={toggleSidebarTag} onClose={() => setIsTagManagerOpen(false)} />}
       {isProjectManagerOpen && <ProjectManagerDialog projects={projects} onAdd={addProject} onRename={renameProject} onEnd={endProject} onRestore={restoreProject} onClose={() => setIsProjectManagerOpen(false)} />}
       {isRoutineLoadOpen && <RoutineLoadDialog targetDate={selectedDate} occurrences={routineLoadOccurrences} projects={projects} onConfirm={confirmRoutineLoad} onClose={() => setIsRoutineLoadOpen(false)} />}
     </div>

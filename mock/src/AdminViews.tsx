@@ -98,10 +98,11 @@ type CalendarAdminViewProps = {
   workplaceByDate: Record<string, string>;
   setWorkplaceByDate: Dispatch<SetStateAction<Record<string, string>>>;
   workplaces: string[];
+  deletedWorkplaces: string[];
   defaultPlace: string;
 };
 
-export function CalendarAdminView({ year, currentYear, onYearChange, selectedDate, onSelectedDateChange, nonWorkingDates, setNonWorkingDates, workplaceByDate, setWorkplaceByDate, workplaces, defaultPlace }: CalendarAdminViewProps) {
+export function CalendarAdminView({ year, currentYear, onYearChange, selectedDate, onSelectedDateChange, nonWorkingDates, setNonWorkingDates, workplaceByDate, setWorkplaceByDate, workplaces, deletedWorkplaces, defaultPlace }: CalendarAdminViewProps) {
   const [yearDraft, setYearDraft] = useState(String(year));
   const [selectedWeekdays, setSelectedWeekdays] = useState<number[]>([]);
   const [weekdayAction, setWeekdayAction] = useState<"nonworking" | "working" | "workplace">("nonworking");
@@ -109,11 +110,13 @@ export function CalendarAdminView({ year, currentYear, onYearChange, selectedDat
   const [isBulkOpen, setIsBulkOpen] = useState(false);
 
   const selectedLocation = workplaceByDate[selectedDate] ?? "";
+  const selectedLocationIsDeleted = deletedWorkplaces.includes(selectedLocation);
   const selectedIsNonWorking = nonWorkingDates.has(selectedDate);
   const isReadOnlyYear = year < currentYear;
   const maxEditableYear = currentYear + 1;
 
   useEffect(() => setYearDraft(String(year)), [year]);
+  useEffect(() => setWeekdayWorkplace(defaultPlace), [defaultPlace]);
 
   const changeYear = (nextYear: number) => {
     if (!Number.isInteger(nextYear) || nextYear < 1900 || nextYear > maxEditableYear) return;
@@ -250,25 +253,26 @@ export function CalendarAdminView({ year, currentYear, onYearChange, selectedDat
         <aside className="admin-card selected-date-card">
           <div className="admin-card-heading"><div><span className="eyebrow">日付の設定</span><h2>{new Date(`${selectedDate}T00:00:00`).toLocaleDateString("ja-JP", { year: "numeric", month: "long", day: "numeric", weekday: "short" })}</h2></div></div>
           <div className="selected-date-field"><span>稼働状況</span><strong className={selectedIsNonWorking ? "status-nonworking" : "status-working"}>{selectedIsNonWorking ? "非稼働日" : "稼働日"}</strong><button type="button" className="secondary-button" disabled={isReadOnlyYear} onClick={() => setSelectedDateWorkStatus(selectedIsNonWorking)}> {selectedIsNonWorking ? "稼働日にする" : "非稼働日にする"}</button></div>
-          <label className="selected-date-field"><span>作業場所</span><select value={selectedLocation} disabled={isReadOnlyYear} onChange={(event) => setSelectedDateWorkplace(event.target.value)}><option value="">未設定（既定：{defaultPlace}）</option>{workplaces.map((place) => <option key={place}>{place}</option>)}</select></label>
+          <label className="selected-date-field"><span>作業場所</span><select value={selectedLocation} disabled={isReadOnlyYear} onChange={(event) => setSelectedDateWorkplace(event.target.value)}><option value="">未設定（既定：{defaultPlace}）</option>{selectedLocationIsDeleted && <option value={selectedLocation} disabled>{selectedLocation}（削除済み）</option>}{workplaces.map((place) => <option key={place}>{place}</option>)}</select></label>
           <div className="selected-date-note"><span>i</span><p>作業場所を未設定にすると、既定の「{defaultPlace}」が適用されます。</p></div>
         </aside>
       </section>
     </section>
-    {isBulkOpen && <BulkDateDialog year={year} workplaces={workplaces} onApply={applyBulkDates} onClose={() => setIsBulkOpen(false)} />}
+    {isBulkOpen && <BulkDateDialog year={year} workplaces={workplaces} defaultPlace={defaultPlace} onApply={applyBulkDates} onClose={() => setIsBulkOpen(false)} />}
   </>;
 }
 
 type BulkDateDialogProps = {
   year: number;
   workplaces: string[];
+  defaultPlace: string;
   onApply: (mode: "nonworking" | "workplace", dates: string[], workplace: string) => void;
   onClose: () => void;
 };
 
-function BulkDateDialog({ year, workplaces, onApply, onClose }: BulkDateDialogProps) {
+function BulkDateDialog({ year, workplaces, defaultPlace, onApply, onClose }: BulkDateDialogProps) {
   const [mode, setMode] = useState<"nonworking" | "workplace">("nonworking");
-  const [workplace, setWorkplace] = useState(defaultWorkplace);
+  const [workplace, setWorkplace] = useState(defaultPlace);
   const [input, setInput] = useState("");
   const [error, setError] = useState("");
 
@@ -314,10 +318,14 @@ type RoutineManagementViewProps = {
   routines: RoutineTemplate[];
   setRoutines: Dispatch<SetStateAction<RoutineTemplate[]>>;
   workplaces: string[];
+  deletedWorkplaces: string[];
+  deletedTags: string[];
   projects: Project[];
+  onTagsChanged: (tags: string[]) => void;
+  defaultTaskEstimateMinutes: number;
 };
 
-export function RoutineManagementView({ routines, setRoutines, workplaces, projects }: RoutineManagementViewProps) {
+export function RoutineManagementView({ routines, setRoutines, workplaces, deletedWorkplaces, deletedTags, projects, onTagsChanged, defaultTaskEstimateMinutes }: RoutineManagementViewProps) {
   const [query, setQuery] = useState("");
   const [dateFilter, setDateFilter] = useState("all");
   const [workplaceFilter, setWorkplaceFilter] = useState("all");
@@ -341,11 +349,12 @@ export function RoutineManagementView({ routines, setRoutines, workplaces, proje
   const openNewRoutine = () => {
     const defaultProject = projects.find((project) => !project.isEnded);
     if (!defaultProject) return;
-    setEditingRoutine({ id: Date.now(), name: "", projectId: defaultProject.id, tags: [], priority: "中", estimate: 30, note: "", dateRule: { type: "daily" }, workplaceId: null, nonWorkingPolicy: "skip" });
+    setEditingRoutine({ id: Date.now(), name: "", projectId: defaultProject.id, tags: [], priority: "中", estimate: defaultTaskEstimateMinutes, note: "", dateRule: { type: "daily" }, workplaceId: null, nonWorkingPolicy: "skip" });
     setIsCreating(true);
   };
 
   const saveRoutine = (routine: RoutineTemplate) => {
+    onTagsChanged(routine.tags);
     setRoutines((current) => isCreating || !current.some((item) => item.id === routine.id)
       ? [...current, routine]
       : current.map((item) => item.id === routine.id ? routine : item));
@@ -373,9 +382,9 @@ export function RoutineManagementView({ routines, setRoutines, workplaces, proje
       </div>
       <div className="routine-table-wrap"><table className="routine-table"><thead><tr><th>タスクテンプレート</th><th>日付条件</th><th>作業場所</th><th>非稼働日の扱い</th><th>優先度</th><th>操作</th></tr></thead><tbody>
         {filteredRoutines.map((routine) => <tr key={routine.id}>
-          <td><div className="routine-task-name">{routine.name}</div><div className="routine-task-meta">{getProjectLabel(projects, routine.projectId)} ・ {routine.estimate}分{routine.tags.length > 0 ? ` ・ ${routine.tags.join("、")}` : ""}</div></td>
+          <td><div className="routine-task-name">{routine.name}</div><div className="routine-task-meta">{getProjectLabel(projects, routine.projectId)} ・ {routine.estimate}分{routine.tags.length > 0 ? ` ・ ${routine.tags.map((tag) => `${tag}${deletedTags.includes(tag) ? "（削除済み）" : ""}`).join("、")}` : ""}</div></td>
           <td><span className="routine-condition-pill">{dateRuleDescription(routine.dateRule)}</span></td>
-          <td>{routine.workplaceId ?? <span className="muted-text">場所を問わない</span>}</td>
+          <td>{routine.workplaceId ? `${routine.workplaceId}${deletedWorkplaces.includes(routine.workplaceId) ? "（削除済み）" : ""}` : <span className="muted-text">場所を問わない</span>}</td>
           <td>{nonWorkingPolicyLabels[routine.nonWorkingPolicy]}</td>
           <td><span className={`priority priority-${routine.priority}`}>{routine.priority}</span></td>
           <td><div className="routine-actions"><button type="button" onClick={() => { setEditingRoutine(routine); setIsCreating(false); }}>編集</button><button type="button" className="routine-delete" onClick={() => deleteRoutine(routine)}>削除</button></div></td>
@@ -385,7 +394,7 @@ export function RoutineManagementView({ routines, setRoutines, workplaces, proje
       </div>
       <div className="routine-panel-footer"><span>{filteredRoutines.length} 件を表示</span><span>テンプレートの状態と時刻は、ロード時に未着手・未設定で作成されます。</span></div>
     </section>
-    {editingRoutine && <RoutineDialog routine={editingRoutine} isCreating={isCreating} projects={projects} workplaces={workplaces} onSave={saveRoutine} onDelete={isCreating ? undefined : deleteRoutine} onClose={() => { setEditingRoutine(null); setIsCreating(false); }} />}
+    {editingRoutine && <RoutineDialog routine={editingRoutine} isCreating={isCreating} projects={projects} workplaces={workplaces} deletedWorkplaces={deletedWorkplaces} onSave={saveRoutine} onDelete={isCreating ? undefined : deleteRoutine} onClose={() => { setEditingRoutine(null); setIsCreating(false); }} />}
   </section>;
 }
 
@@ -400,6 +409,7 @@ type RoutineDialogProps = {
   isCreating: boolean;
   projects: Project[];
   workplaces: string[];
+  deletedWorkplaces: string[];
   onSave: (routine: RoutineTemplate) => void;
   onDelete?: (routine: RoutineTemplate) => void;
   onClose: () => void;
@@ -412,7 +422,7 @@ function emptyDateRule(type: RoutineDateRule["type"]): RoutineDateRule {
   return { type } as RoutineDateRule;
 }
 
-function RoutineDialog({ routine, isCreating, projects, workplaces, onSave, onDelete, onClose }: RoutineDialogProps) {
+function RoutineDialog({ routine, isCreating, projects, workplaces, deletedWorkplaces, onSave, onDelete, onClose }: RoutineDialogProps) {
   const [draft, setDraft] = useState(routine);
   const [tagInput, setTagInput] = useState(routine.tags.join(", "));
   const availableProjects = projects.filter((project) => !project.isEnded || project.id === routine.projectId);
@@ -438,7 +448,7 @@ function RoutineDialog({ routine, isCreating, projects, workplaces, onSave, onDe
     {dateRule.type === "weekday" && <label className="form-field"><span>曜日</span><select value={dateRule.weekday} onChange={(event) => updateDateRule({ ...dateRule, weekday: Number(event.target.value) })}>{weekdayNames.map((day, index) => <option value={index} key={day}>{day}曜日</option>)}</select></label>}
     {dateRule.type === "month-day" && <label className="form-field"><span>毎月の日</span><select value={dateRule.day} onChange={(event) => updateDateRule({ ...dateRule, day: Number(event.target.value) })}>{Array.from({ length: 31 }, (_, index) => <option value={index + 1} key={index}>{index + 1}日</option>)}</select></label>}
     {dateRule.type === "year-date" && <div className="form-row"><label className="form-field"><span>月</span><select value={dateRule.month} onChange={(event) => updateDateRule({ ...dateRule, month: Number(event.target.value) })}>{Array.from({ length: 12 }, (_, index) => <option value={index + 1} key={index}>{index + 1}月</option>)}</select></label><label className="form-field"><span>日</span><select value={dateRule.day} onChange={(event) => updateDateRule({ ...dateRule, day: Number(event.target.value) })}>{Array.from({ length: 31 }, (_, index) => <option value={index + 1} key={index}>{index + 1}日</option>)}</select></label></div>}
-    <label className="form-field"><span>作業場所</span><select value={draft.workplaceId ?? "any"} onChange={(event) => setDraft({ ...draft, workplaceId: event.target.value === "any" ? null : event.target.value })}><option value="any">場所を問わない</option>{workplaces.map((place) => <option value={place} key={place}>{place}のみ</option>)}</select></label>
+    <label className="form-field"><span>作業場所</span><select value={draft.workplaceId ?? "any"} onChange={(event) => setDraft({ ...draft, workplaceId: event.target.value === "any" ? null : event.target.value })}><option value="any">場所を問わない</option>{draft.workplaceId && deletedWorkplaces.includes(draft.workplaceId) && <option value={draft.workplaceId} disabled>{draft.workplaceId}（削除済み）</option>}{workplaces.map((place) => <option value={place} key={place}>{place}のみ</option>)}</select></label>
     <label className="form-field"><span>該当日が非稼働日の場合</span><select value={draft.nonWorkingPolicy} onChange={(event) => setDraft({ ...draft, nonWorkingPolicy: event.target.value as RoutineTemplate["nonWorkingPolicy"] })}><option value="skip">タスクを追加しない</option><option value="previous">前稼働日に前倒し</option><option value="next">翌稼働日に延期</option></select></label>
     <div className="dialog-footer">{onDelete ? <button type="button" className="delete-button" onClick={() => onDelete(routine)}>削除</button> : <span className="required-note"><i>*</i> 必須項目</span>}<div><button type="button" className="cancel-button" onClick={onClose}>キャンセル</button><button type="submit" className="primary-button">{isCreating ? "追加する" : "変更を保存"}</button></div></div>
   </form></div>;
