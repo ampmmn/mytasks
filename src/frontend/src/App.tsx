@@ -814,8 +814,9 @@ function App() {
         return;
       }
 
-      if (key === "j" || key === "k") {
-        if (event.shiftKey) {
+      const isArrowNavigation = key === "arrowup" || key === "arrowdown" || key === "arrowleft" || key === "arrowright";
+      if (key === "j" || key === "k" || isArrowNavigation) {
+        if (event.shiftKey && (key === "j" || key === "k")) {
           if (selectedTask && !selectedTask.isDeferred && !isReadOnly && taskIndex >= 0) {
             const adjacentIndex = taskIndex + (key === "j" ? 1 : -1);
             const adjacentTask = visibleTasks[adjacentIndex];
@@ -834,14 +835,30 @@ function App() {
           return;
         }
         if (visibleTasks.length === 0) return;
-        const nextIndex = Math.max(0, Math.min(visibleTasks.length - 1, taskIndex + (key === "j" ? 1 : -1)));
+        const movesDown = key === "j" || key === "arrowdown" || key === "arrowright";
+        const nextIndex = Math.max(0, Math.min(visibleTasks.length - 1, taskIndex + (movesDown ? 1 : -1)));
         setSelectedTaskId(visibleTasks[nextIndex].id);
+        event.preventDefault();
+        return;
+      }
+
+      if (key === "home" || key === "end") {
+        if (visibleTasks.length > 0) {
+          const targetTask = key === "home" ? visibleTasks[0] : visibleTasks[visibleTasks.length - 1];
+          setSelectedTaskId(targetTask.id);
+        }
         event.preventDefault();
         return;
       }
 
       if (isShiftG) {
         if (visibleTasks.length > 0) setSelectedTaskId(visibleTasks[visibleTasks.length - 1].id);
+        event.preventDefault();
+        return;
+      }
+
+      if (key === "delete") {
+        if (selectedTask && !selectedTask.isDeferred && selectedTask.status !== "作業中" && !isReadOnly) deleteTask(selectedTask);
         event.preventDefault();
         return;
       }
@@ -1302,6 +1319,38 @@ function RoutineLoadDialog({ targetDate, occurrences, taskSets, projects, priori
     return rank < 0 ? "priority-rank-deleted" : `priority-rank-${Math.min(rank, 2)}`;
   };
 
+  useEffect(() => {
+    const handleKeyDown = (event: KeyboardEvent) => {
+      const target = event.target as HTMLElement | null;
+      if (target?.closest("input, textarea, select, [contenteditable='true']") || event.ctrlKey || event.metaKey || event.altKey) return;
+
+      const key = event.key.toLowerCase();
+      if (key === "arrowleft" || key === "h") {
+        setActiveTab("routines");
+        event.preventDefault();
+        return;
+      }
+      if (key === "arrowright" || key === "l") {
+        setActiveTab("taskSets");
+        event.preventDefault();
+        return;
+      }
+      if (activeTab !== "taskSets" || (key !== "arrowup" && key !== "arrowdown" && key !== "j" && key !== "k")) return;
+
+      if (taskSets.length > 0) {
+        const selectedIndex = taskSets.findIndex((taskSet) => taskSet.id === selectedTaskSetId);
+        const currentIndex = selectedIndex < 0 ? 0 : selectedIndex;
+        const movesDown = key === "arrowdown" || key === "j";
+        const nextIndex = Math.max(0, Math.min(taskSets.length - 1, currentIndex + (movesDown ? 1 : -1)));
+        setSelectedTaskSetId(taskSets[nextIndex].id);
+      }
+      event.preventDefault();
+    };
+
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [activeTab, selectedTaskSetId, taskSets]);
+
   return <div className="modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}><section className="task-dialog routine-load-dialog" role="dialog" aria-modal="true" aria-labelledby="routine-load-title">
     <div className="dialog-heading"><div><span className="dialog-kicker">LOAD TASKS</span><h2 id="routine-load-title">タスクをロード</h2></div><button type="button" className="dialog-close" onClick={onClose} aria-label="閉じる">×</button></div>
     <p className="routine-load-date">{dateLabel(targetDate)}に追加するタスク</p>
@@ -1316,7 +1365,7 @@ function RoutineLoadDialog({ targetDate, occurrences, taskSets, projects, priori
         {routine.note && <p className="routine-load-item-note">{routine.note}</p>}
         {scheduledDate !== targetDate && <span className="routine-shift-note">{dateLabel(scheduledDate)}分を{scheduledDate < targetDate ? "延期" : "前倒し"}</span>}
       </article>)}</div> : <div className="routine-load-empty"><strong>追加できるルーチンタスクはありません</strong><p>日付条件、作業場所、非稼働日の設定をご確認ください。</p></div>}
-      <div className="dialog-footer"><span className="required-note">新規追加 {availableCount} 件 / ロード済み {loadedCount} 件 ・ Escでキャンセル</span><div><button type="button" className="cancel-button" onClick={onClose}>キャンセル</button><button type="button" className="primary-button" onClick={onConfirm} disabled={availableCount === 0}>追加する</button></div></div>
+      <div className="dialog-footer"><span className="required-note">新規追加 {availableCount} 件 / ロード済み {loadedCount} 件 ・ ←/H・→/Lで切替 ・ Escでキャンセル</span><div><button type="button" className="cancel-button" onClick={onClose}>キャンセル</button><button type="button" className="primary-button" onClick={onConfirm} disabled={availableCount === 0}>追加する</button></div></div>
     </> : <>
       {taskSets.length > 0 ? <div className="task-set-load-layout">
         <div className="task-set-load-options" aria-label="タスクセット一覧">{taskSets.map((taskSet) => <button type="button" aria-pressed={selectedTaskSetId === taskSet.id} key={taskSet.id} className={selectedTaskSetId === taskSet.id ? "selected" : ""} onClick={() => setSelectedTaskSetId(taskSet.id)}><strong>{taskSet.name}</strong><span>{taskSet.tasks.length} 件</span></button>)}</div>
@@ -1326,20 +1375,23 @@ function RoutineLoadDialog({ targetDate, occurrences, taskSets, projects, priori
           {task.note && <p className="routine-load-item-note">{task.note}</p>}
         </article>)}</div> : <div className="routine-load-empty"><strong>このセットにタスクがありません</strong><p>タスクセット管理画面でタスクを追加してください。</p></div>}</div> : null}
       </div> : <div className="routine-load-empty"><strong>タスクセットがありません</strong><p>左ペインの「タスクセット」からセットを登録してください。</p></div>}
-      <div className="dialog-footer"><span className="required-note">セット内の {selectedTaskSet?.tasks.length ?? 0} 件を追加します ・ 繰り返しロードできます</span><div><button type="button" className="cancel-button" onClick={onClose}>キャンセル</button><button type="button" className="primary-button" onClick={() => selectedTaskSet && onConfirmTaskSet(selectedTaskSet.id)} disabled={!selectedTaskSet || selectedTaskSet.tasks.length === 0}>追加する</button></div></div>
+      <div className="dialog-footer"><span className="required-note">セット内の {selectedTaskSet?.tasks.length ?? 0} 件を追加します ・ ↑/K・↓/Jで選択 ・ ←/H・→/Lで切替</span><div><button type="button" className="cancel-button" onClick={onClose}>キャンセル</button><button type="button" className="primary-button" onClick={() => selectedTaskSet && onConfirmTaskSet(selectedTaskSet.id)} disabled={!selectedTaskSet || selectedTaskSet.tasks.length === 0}>追加する</button></div></div>
     </>}
   </section></div>;
 }
 
 function ShortcutHelpDialog({ routineLoadShortcut, onClose }: { routineLoadShortcut: string; onClose: () => void }) {
   const shortcuts = [
-    ["j", "次のタスクを選択"],
-    ["k", "前のタスクを選択"],
+    ["↓ / → / j", "次のタスクを選択"],
+    ["↑ / ← / k", "前のタスクを選択"],
     ["Shift+J", "選択タスクを一つ下へ移動"],
     ["Shift+K", "選択タスクを一つ上へ移動"],
     ["p", "今日の未着手・中断タスクを翌日に延期"],
     ["gg", "先頭のタスクを選択"],
     ["Shift+G", "末尾のタスクを選択"],
+    ["Home", "先頭のタスクを選択"],
+    ["End", "末尾のタスクを選択"],
+    ["Delete", "選択中のタスクを削除（作業中を除く）"],
     [routineLoadShortcut, "選択日のルーチンタスク／タスクセットをロード"],
     ["Ctrl+E", "予定終業時刻欄にフォーカス"],
     ["s", "タスクを開始／再開"],
