@@ -216,9 +216,12 @@ void RunPersistenceTest() {
     std::filesystem::remove(databasePath, ignored);
 
     Json expected = CreateState();
+    const AppStore::WindowPlacement expectedPlacement{120, 80, 1320, 900, false};
     {
         AppStore store(databasePath);
         store.SaveState(expected);
+        Expect(!store.LoadWindowPlacement().has_value(), "初回起動で保存済みウィンドウ配置が見つかりました。");
+        store.SaveWindowPlacement(expectedPlacement);
     }
 
     {
@@ -226,6 +229,7 @@ void RunPersistenceTest() {
         const auto loaded = store.LoadState();
         Expect(loaded.has_value(), "保存した状態が再起動相当の再オープン後に見つかりません。");
         Expect(*loaded == expected, "再オープン後の状態が保存内容と一致しません。");
+        Expect(store.LoadWindowPlacement() == expectedPlacement, "再オープン後のウィンドウ配置が保存内容と一致しません。");
 
         Json invalid = expected;
         invalid["taskEntities"]["101"]["projectId"] = 999;
@@ -249,6 +253,7 @@ void RunPersistenceTest() {
         expected["nonWorkingDates"] = Json::array();
         expected["breakPeriods"] = Json::array();
         store.SaveState(expected);
+        store.SaveWindowPlacement(AppStore::WindowPlacement{140, 90, 1440, 990, true});
     }
 
     {
@@ -256,6 +261,7 @@ void RunPersistenceTest() {
         const auto loaded = store.LoadState();
         Expect(loaded.has_value(), "更新状態が再オープン後に見つかりません。");
         Expect(*loaded == expected, "更新状態が再オープン後に一致しません。");
+        Expect(store.LoadWindowPlacement() == AppStore::WindowPlacement{140, 90, 1440, 990, true}, "更新したウィンドウ配置が再オープン後に一致しません。");
     }
 
     sqlite3* database = nullptr;
@@ -288,9 +294,11 @@ void RunPersistenceTest() {
 void RunSchemaVersionTest() {
     const auto uniqueSuffix = std::chrono::steady_clock::now().time_since_epoch().count();
     const auto initialDatabasePath = std::filesystem::temp_directory_path() / (L"mytasks-schema-v0-test-" + std::to_wstring(uniqueSuffix) + L".sqlite3");
-    const auto newerDatabasePath = std::filesystem::temp_directory_path() / (L"mytasks-schema-v2-test-" + std::to_wstring(uniqueSuffix) + L".sqlite3");
+    const auto existingDatabasePath = std::filesystem::temp_directory_path() / (L"mytasks-schema-v1-test-" + std::to_wstring(uniqueSuffix) + L".sqlite3");
+    const auto newerDatabasePath = std::filesystem::temp_directory_path() / (L"mytasks-schema-v3-test-" + std::to_wstring(uniqueSuffix) + L".sqlite3");
     std::error_code ignored;
     std::filesystem::remove(initialDatabasePath, ignored);
+    std::filesystem::remove(existingDatabasePath, ignored);
     std::filesystem::remove(newerDatabasePath, ignored);
 
     sqlite3* database = nullptr;
@@ -303,13 +311,29 @@ void RunSchemaVersionTest() {
         Expect(!store.LoadState().has_value(), "初期スキーマ移行後に存在しない状態が返されました。");
     }
     if (sqlite3_open16(initialDatabasePath.c_str(), &database) != SQLITE_OK) throw std::runtime_error("初期スキーマ移行後のDBを開けません。");
-    Expect(QueryInteger(database, "PRAGMA user_version;") == 1, "初期スキーマがバージョン1へ移行されていません。");
+    Expect(QueryInteger(database, "PRAGMA user_version;") == 2, "初期スキーマがバージョン2へ移行されていません。");
     Expect(QueryInteger(database, "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'app_state';") == 1, "初期スキーマに状態テーブルがありません。");
+    Expect(QueryInteger(database, "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'window_placement';") == 1, "初期スキーマにウィンドウ配置テーブルがありません。");
+    sqlite3_close(database);
+    database = nullptr;
+
+    if (sqlite3_open16(existingDatabasePath.c_str(), &database) != SQLITE_OK) throw std::runtime_error("既存スキーマテスト用DBを作成できません。");
+    ExecuteSql(database, "CREATE TABLE app_state(id INTEGER PRIMARY KEY CHECK (id = 1), snapshot_json TEXT NOT NULL, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP); INSERT INTO app_state(id, snapshot_json) VALUES(1, '{\"retained\":true}'); PRAGMA user_version = 1;");
+    sqlite3_close(database);
+    database = nullptr;
+    {
+        AppStore store(existingDatabasePath);
+        Expect(store.LoadState() == Json{{"retained", true}}, "スキーマ移行で既存のアプリ状態が保持されていません。");
+        Expect(!store.LoadWindowPlacement().has_value(), "スキーマ移行前のDBにウィンドウ配置が存在しています。");
+    }
+    if (sqlite3_open16(existingDatabasePath.c_str(), &database) != SQLITE_OK) throw std::runtime_error("既存スキーマ移行後のDBを開けません。");
+    Expect(QueryInteger(database, "PRAGMA user_version;") == 2, "既存スキーマがバージョン2へ移行されていません。");
+    Expect(QueryText(database, "SELECT snapshot_json FROM app_state WHERE id = 1;") == "{\"retained\":true}", "移行後に既存の状態JSONが変更されました。");
     sqlite3_close(database);
     database = nullptr;
 
     if (sqlite3_open16(newerDatabasePath.c_str(), &database) != SQLITE_OK) throw std::runtime_error("将来スキーマテスト用DBを作成できません。");
-    ExecuteSql(database, "CREATE TABLE preserved_data(value TEXT NOT NULL); INSERT INTO preserved_data VALUES('preserved'); PRAGMA user_version = 2;");
+    ExecuteSql(database, "CREATE TABLE preserved_data(value TEXT NOT NULL); INSERT INTO preserved_data VALUES('preserved'); PRAGMA user_version = 3;");
     sqlite3_close(database);
     database = nullptr;
     bool newerVersionRejected = false;
@@ -320,11 +344,12 @@ void RunSchemaVersionTest() {
     }
     Expect(newerVersionRejected, "未対応の将来スキーマを拒否していません。");
     if (sqlite3_open16(newerDatabasePath.c_str(), &database) != SQLITE_OK) throw std::runtime_error("将来スキーマのDBを再確認できません。");
-    Expect(QueryInteger(database, "PRAGMA user_version;") == 2, "未対応の将来スキーマのバージョンが書き換わりました。");
+    Expect(QueryInteger(database, "PRAGMA user_version;") == 3, "未対応の将来スキーマのバージョンが書き換わりました。");
     Expect(QueryText(database, "SELECT value FROM preserved_data;") == "preserved", "未対応の将来スキーマのデータが変更されました。");
     sqlite3_close(database);
 
     std::filesystem::remove(initialDatabasePath, ignored);
+    std::filesystem::remove(existingDatabasePath, ignored);
     std::filesystem::remove(newerDatabasePath, ignored);
 }
 

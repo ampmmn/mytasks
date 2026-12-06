@@ -16,7 +16,7 @@ msbuild src/mytasks.vcxproj /p:Configuration=Release /p:Platform=x64
 
 WebView2 RuntimeがインストールされたWindows環境で `mytasks.exe` を起動します。WebView2 Runtimeはexeに含めません。SQLite本体とWebView2の静的ローダーはexeにリンクされ、HTML/CSS/JavaScriptもexeのリソースに含まれます。
 
-SQLiteデータベースは `%USERPROFILE%\.config\mytasks\data.sqlite3` に作成されます。ウィンドウを閉じるとローカルサーバーも終了します。
+SQLiteデータベースは `%USERPROFILE%\.config\mytasks\data.sqlite3` に作成されます。ウィンドウの位置・サイズと最大化状態も同じDBに保存し、次回起動時に復元します。最小化状態は復元しません。ウィンドウを閉じるとローカルサーバーも終了します。
 
 Debugビルドでは、起動引数 `--database-path` で使用するSQLiteファイルを指定できます。パスは絶対パスで指定してください。ファイルが存在しない場合は新規作成し、親ディレクトリも作成します。既存のDBファイルを指定した場合は、そのDBを開きます。
 

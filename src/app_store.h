@@ -9,6 +9,16 @@
 
 class AppStore final {
 public:
+    struct WindowPlacement final {
+        int left = 0;
+        int top = 0;
+        int right = 0;
+        int bottom = 0;
+        bool maximized = false;
+
+        bool operator==(const WindowPlacement&) const = default;
+    };
+
     explicit AppStore(const std::filesystem::path& databasePath);
     ~AppStore();
 
@@ -17,6 +27,8 @@ public:
 
     std::optional<nlohmann::json> LoadState();
     void SaveState(const nlohmann::json& state);
+    std::optional<WindowPlacement> LoadWindowPlacement();
+    void SaveWindowPlacement(const WindowPlacement& placement);
     void Vacuum();
 
 private:

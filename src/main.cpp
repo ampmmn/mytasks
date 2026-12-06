@@ -98,6 +98,10 @@ public:
         window_ = window;
     }
 
+    std::optional<AppStore::WindowPlacement> LastWindowPlacement() const {
+        return lastWindowPlacement_;
+    }
+
     void InitializeWebView() {
         const auto dataPath = webViewDataPath_.wstring();
         const HRESULT result = CreateCoreWebView2EnvironmentWithOptions(
@@ -140,7 +144,11 @@ public:
         case WM_SETFOCUS:
             if (controller_) controller_->MoveFocus(COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC);
             return 0;
+        case WM_CLOSE:
+            CaptureWindowPlacement();
+            return DefWindowProcW(window_, message, wParam, lParam);
         case WM_DESTROY:
+            CaptureWindowPlacement();
             PostQuitMessage(0);
             return 0;
         default:
@@ -149,6 +157,20 @@ public:
     }
 
 private:
+    void CaptureWindowPlacement() {
+        if (lastWindowPlacement_ || !window_) return;
+        WINDOWPLACEMENT placement{};
+        placement.length = sizeof(placement);
+        if (!GetWindowPlacement(window_, &placement)) return;
+        lastWindowPlacement_ = AppStore::WindowPlacement{
+            placement.rcNormalPosition.left,
+            placement.rcNormalPosition.top,
+            placement.rcNormalPosition.right,
+            placement.rcNormalPosition.bottom,
+            placement.showCmd == SW_SHOWMAXIMIZED || (placement.flags & WPF_RESTORETOMAXIMIZED) != 0,
+        };
+    }
+
     void ConfigureWebView() {
         Microsoft::WRL::ComPtr<ICoreWebView2Settings> settings;
         if (SUCCEEDED(webView_->get_Settings(&settings)) && settings) {
@@ -195,6 +217,7 @@ private:
     Microsoft::WRL::ComPtr<ICoreWebView2Controller> controller_;
     Microsoft::WRL::ComPtr<ICoreWebView2> webView_;
     EventRegistrationToken navigationToken_{};
+    std::optional<AppStore::WindowPlacement> lastWindowPlacement_;
 };
 
 LRESULT CALLBACK WindowProcedure(HWND window, UINT message, WPARAM wParam, LPARAM lParam) {
@@ -232,6 +255,37 @@ HWND CreateMainWindow(HINSTANCE instance, Application& application) {
         nullptr,
         instance,
         &application);
+}
+
+WINDOWPLACEMENT NativeWindowPlacement(const AppStore::WindowPlacement& storedPlacement) {
+    WINDOWPLACEMENT placement{};
+    placement.length = sizeof(placement);
+    placement.showCmd = storedPlacement.maximized ? SW_SHOWMAXIMIZED : SW_SHOWNORMAL;
+    placement.rcNormalPosition = RECT{
+        storedPlacement.left,
+        storedPlacement.top,
+        storedPlacement.right,
+        storedPlacement.bottom,
+    };
+
+    HMONITOR monitor = MonitorFromRect(&placement.rcNormalPosition, MONITOR_DEFAULTTONEAREST);
+    MONITORINFO monitorInfo{};
+    monitorInfo.cbSize = sizeof(monitorInfo);
+    if (monitor && GetMonitorInfoW(monitor, &monitorInfo)) {
+        const LONG visibleWidth = std::max<LONG>(0, std::min(placement.rcNormalPosition.right, monitorInfo.rcWork.right) - std::max(placement.rcNormalPosition.left, monitorInfo.rcWork.left));
+        const LONG visibleHeight = std::max<LONG>(0, std::min(placement.rcNormalPosition.bottom, monitorInfo.rcWork.bottom) - std::max(placement.rcNormalPosition.top, monitorInfo.rcWork.top));
+        if (visibleWidth < 64 || visibleHeight < 64) {
+            const LONG width = placement.rcNormalPosition.right - placement.rcNormalPosition.left;
+            const LONG height = placement.rcNormalPosition.bottom - placement.rcNormalPosition.top;
+            const LONG workWidth = monitorInfo.rcWork.right - monitorInfo.rcWork.left;
+            const LONG workHeight = monitorInfo.rcWork.bottom - monitorInfo.rcWork.top;
+            placement.rcNormalPosition.left = monitorInfo.rcWork.left + std::max<LONG>(0, (workWidth - width) / 2);
+            placement.rcNormalPosition.top = monitorInfo.rcWork.top + std::max<LONG>(0, (workHeight - height) / 2);
+            placement.rcNormalPosition.right = placement.rcNormalPosition.left + width;
+            placement.rcNormalPosition.bottom = placement.rcNormalPosition.top + height;
+        }
+    }
+    return placement;
 }
 
 } 
@@ -285,13 +339,20 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int showCommand) {
         std::filesystem::create_directories(webViewDataPath);
 
         AppStore store(databasePath);
+        const auto savedWindowPlacement = store.LoadWindowPlacement();
         HttpServer server(store, databasePath);
         if (!server.Start()) throw std::runtime_error("ループバックHTTPサーバーを開始できませんでした。");
 
         Application application(server, webViewDataPath);
         HWND window = CreateMainWindow(instance, application);
         if (!window) throw std::runtime_error("アプリケーションウィンドウを作成できませんでした。");
-        ShowWindow(window, showCommand);
+        if (savedWindowPlacement) {
+            const auto placement = NativeWindowPlacement(*savedWindowPlacement);
+            SetWindowPlacement(window, &placement);
+            ShowWindow(window, savedWindowPlacement->maximized ? SW_SHOWMAXIMIZED : SW_SHOWNORMAL);
+        } else {
+            ShowWindow(window, showCommand);
+        }
         UpdateWindow(window);
         application.InitializeWebView();
 
@@ -302,6 +363,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int showCommand) {
         }
         exitCode = static_cast<int>(message.wParam);
         server.Stop();
+        if (const auto placement = application.LastWindowPlacement()) store.SaveWindowPlacement(*placement);
     } catch (const std::exception& error) {
         ShowStartupError(error.what());
         exitCode = 1;

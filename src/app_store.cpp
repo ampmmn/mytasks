@@ -150,7 +150,7 @@ void AppStore::InitializeSchema() {
     }
     const int schemaVersion = sqlite3_column_int(versionStatement, 0);
     sqlite3_finalize(versionStatement);
-    if (schemaVersion > 1) {
+    if (schemaVersion > 2) {
         throw std::runtime_error("このデータベースのスキーマバージョンには対応していません。");
     }
 
@@ -259,10 +259,18 @@ void AppStore::InitializeSchema() {
             snapshot_json TEXT NOT NULL,
             updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
         );
+        CREATE TABLE IF NOT EXISTS window_placement (
+            id INTEGER PRIMARY KEY CHECK (id = 1),
+            left INTEGER NOT NULL,
+            top INTEGER NOT NULL,
+            right INTEGER NOT NULL,
+            bottom INTEGER NOT NULL,
+            maximized INTEGER NOT NULL DEFAULT 0 CHECK (maximized IN (0, 1))
+        );
         CREATE INDEX IF NOT EXISTS idx_task_executions_task_date ON task_executions(task_id, work_date);
         CREATE INDEX IF NOT EXISTS idx_task_deferrals_task_dates ON task_deferrals(task_id, from_date, to_date);
     )sql");
-        Execute("PRAGMA user_version = 1;");
+        Execute("PRAGMA user_version = 2;");
         Execute("COMMIT;");
     } catch (...) {
         try { Execute("ROLLBACK;"); } catch (...) {}
@@ -304,6 +312,45 @@ void AppStore::SaveState(const nlohmann::json& state) {
         try { Execute("ROLLBACK;"); } catch (...) {}
         throw;
     }
+}
+
+std::optional<AppStore::WindowPlacement> AppStore::LoadWindowPlacement() {
+    sqlite3_stmt* statement = nullptr;
+    if (sqlite3_prepare_v2(database_, "SELECT left, top, right, bottom, maximized FROM window_placement WHERE id = 1;", -1, &statement, nullptr) != SQLITE_OK) {
+        throw std::runtime_error(sqlite3_errmsg(database_));
+    }
+    const int stepResult = sqlite3_step(statement);
+    if (stepResult == SQLITE_DONE) {
+        sqlite3_finalize(statement);
+        return std::nullopt;
+    }
+    if (stepResult != SQLITE_ROW) {
+        const std::string message = sqlite3_errmsg(database_);
+        sqlite3_finalize(statement);
+        throw std::runtime_error(message);
+    }
+
+    WindowPlacement placement{
+        sqlite3_column_int(statement, 0),
+        sqlite3_column_int(statement, 1),
+        sqlite3_column_int(statement, 2),
+        sqlite3_column_int(statement, 3),
+        sqlite3_column_int(statement, 4) != 0,
+    };
+    sqlite3_finalize(statement);
+    if (placement.right <= placement.left || placement.bottom <= placement.top) return std::nullopt;
+    return placement;
+}
+
+void AppStore::SaveWindowPlacement(const WindowPlacement& placement) {
+    if (placement.right <= placement.left || placement.bottom <= placement.top) return;
+    Statement statement(database_, "INSERT INTO window_placement(id, left, top, right, bottom, maximized) VALUES(1, ?1, ?2, ?3, ?4, ?5) ON CONFLICT(id) DO UPDATE SET left = excluded.left, top = excluded.top, right = excluded.right, bottom = excluded.bottom, maximized = excluded.maximized;");
+    statement.BindInteger(1, placement.left);
+    statement.BindInteger(2, placement.top);
+    statement.BindInteger(3, placement.right);
+    statement.BindInteger(4, placement.bottom);
+    statement.BindInteger(5, placement.maximized ? 1 : 0);
+    statement.Run();
 }
 
 void AppStore::SynchronizeNormalizedTables(const nlohmann::json& state) {
