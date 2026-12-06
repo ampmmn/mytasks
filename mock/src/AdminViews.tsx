@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useState, type Dispatch, type FormEvent, type SetStateAction } from "react";
-
-export type AdminPriority = "高" | "中" | "低";
+import type { PriorityEntry } from "./appSettings";
 
 export type Project = {
   id: number;
@@ -32,7 +31,7 @@ export type RoutineTemplate = {
   name: string;
   projectId: number;
   tags: string[];
-  priority: AdminPriority;
+  priorityId: number;
   estimate: number;
   note: string;
   dateRule: RoutineDateRule;
@@ -44,10 +43,10 @@ export const initialWorkplaces = ["職場", "自宅"];
 export const defaultWorkplace = "職場";
 
 export const initialRoutineTemplates: RoutineTemplate[] = [
-  { id: 101, name: "受信箱を整理する", projectId: 2, tags: ["ルーティン"], priority: "中", estimate: 15, note: "重要なメールにフラグを付ける", dateRule: { type: "daily" }, workplaceId: null, nonWorkingPolicy: "skip" },
-  { id: 102, name: "週次の予定を確認する", projectId: 1, tags: ["確認"], priority: "中", estimate: 20, note: "", dateRule: { type: "week-first" }, workplaceId: "職場", nonWorkingPolicy: "next" },
-  { id: 103, name: "月次の経費をまとめる", projectId: 2, tags: ["月次", "経理"], priority: "高", estimate: 45, note: "領収書を確認する", dateRule: { type: "month-last" }, workplaceId: "職場", nonWorkingPolicy: "previous" },
-  { id: 104, name: "植物に水をあげる", projectId: 3, tags: ["自宅"], priority: "低", estimate: 5, note: "", dateRule: { type: "weekday", weekday: 6 }, workplaceId: "自宅", nonWorkingPolicy: "skip" },
+  { id: 101, name: "受信箱を整理する", projectId: 2, tags: ["ルーティン"], priorityId: 2, estimate: 15, note: "重要なメールにフラグを付ける", dateRule: { type: "daily" }, workplaceId: null, nonWorkingPolicy: "skip" },
+  { id: 102, name: "週次の予定を確認する", projectId: 1, tags: ["確認"], priorityId: 2, estimate: 20, note: "", dateRule: { type: "week-first" }, workplaceId: "職場", nonWorkingPolicy: "next" },
+  { id: 103, name: "月次の経費をまとめる", projectId: 2, tags: ["月次", "経理"], priorityId: 1, estimate: 45, note: "領収書を確認する", dateRule: { type: "month-last" }, workplaceId: "職場", nonWorkingPolicy: "previous" },
+  { id: 104, name: "植物に水をあげる", projectId: 3, tags: ["自宅"], priorityId: 3, estimate: 5, note: "", dateRule: { type: "weekday", weekday: 6 }, workplaceId: "自宅", nonWorkingPolicy: "skip" },
 ];
 
 const weekdayNames = ["日", "月", "火", "水", "木", "金", "土"];
@@ -321,11 +320,13 @@ type RoutineManagementViewProps = {
   deletedWorkplaces: string[];
   deletedTags: string[];
   projects: Project[];
+  priorities: PriorityEntry[];
+  defaultPriorityId: number;
   onTagsChanged: (tags: string[]) => void;
   defaultTaskEstimateMinutes: number;
 };
 
-export function RoutineManagementView({ routines, setRoutines, workplaces, deletedWorkplaces, deletedTags, projects, onTagsChanged, defaultTaskEstimateMinutes }: RoutineManagementViewProps) {
+export function RoutineManagementView({ routines, setRoutines, workplaces, deletedWorkplaces, deletedTags, projects, priorities, defaultPriorityId, onTagsChanged, defaultTaskEstimateMinutes }: RoutineManagementViewProps) {
   const [query, setQuery] = useState("");
   const [dateFilter, setDateFilter] = useState("all");
   const [workplaceFilter, setWorkplaceFilter] = useState("all");
@@ -345,11 +346,17 @@ export function RoutineManagementView({ routines, setRoutines, workplaces, delet
     const matchesWorkplace = workplaceFilter === "all" || (workplaceFilter === "any" ? routine.workplaceId === null : routine.workplaceId === workplaceFilter);
     return matchesQuery && matchesDate && matchesWorkplace;
   }), [routines, query, dateFilter, workplaceFilter, projects]);
+  const activePriorities = [...priorities].filter((priority) => !priority.isDeleted).sort((left, right) => left.sortOrder - right.sortOrder);
+  const priorityById = new Map(priorities.map((priority) => [priority.id, priority]));
+  const priorityRankClass = (priorityId: number) => {
+    const rank = activePriorities.findIndex((priority) => priority.id === priorityId);
+    return rank < 0 ? "priority-rank-deleted" : `priority-rank-${Math.min(rank, 2)}`;
+  };
 
   const openNewRoutine = () => {
     const defaultProject = projects.find((project) => !project.isEnded);
     if (!defaultProject) return;
-    setEditingRoutine({ id: Date.now(), name: "", projectId: defaultProject.id, tags: [], priority: "中", estimate: defaultTaskEstimateMinutes, note: "", dateRule: { type: "daily" }, workplaceId: null, nonWorkingPolicy: "skip" });
+    setEditingRoutine({ id: Date.now(), name: "", projectId: defaultProject.id, tags: [], priorityId: defaultPriorityId, estimate: defaultTaskEstimateMinutes, note: "", dateRule: { type: "daily" }, workplaceId: null, nonWorkingPolicy: "skip" });
     setIsCreating(true);
   };
 
@@ -386,7 +393,7 @@ export function RoutineManagementView({ routines, setRoutines, workplaces, delet
           <td><span className="routine-condition-pill">{dateRuleDescription(routine.dateRule)}</span></td>
           <td>{routine.workplaceId ? `${routine.workplaceId}${deletedWorkplaces.includes(routine.workplaceId) ? "（削除済み）" : ""}` : <span className="muted-text">場所を問わない</span>}</td>
           <td>{nonWorkingPolicyLabels[routine.nonWorkingPolicy]}</td>
-          <td><span className={`priority priority-${routine.priority}`}>{routine.priority}</span></td>
+          <td><span className={`priority ${priorityRankClass(routine.priorityId)}`}>{priorityById.get(routine.priorityId)?.name ?? "不明"}{priorityById.get(routine.priorityId)?.isDeleted ? "（削除済み）" : ""}</span></td>
           <td><div className="routine-actions"><button type="button" onClick={() => { setEditingRoutine(routine); setIsCreating(false); }}>編集</button><button type="button" className="routine-delete" onClick={() => deleteRoutine(routine)}>削除</button></div></td>
         </tr>)}
       </tbody></table>
@@ -394,7 +401,7 @@ export function RoutineManagementView({ routines, setRoutines, workplaces, delet
       </div>
       <div className="routine-panel-footer"><span>{filteredRoutines.length} 件を表示</span><span>テンプレートの状態と時刻は、ロード時に未着手・未設定で作成されます。</span></div>
     </section>
-    {editingRoutine && <RoutineDialog routine={editingRoutine} isCreating={isCreating} projects={projects} workplaces={workplaces} deletedWorkplaces={deletedWorkplaces} onSave={saveRoutine} onDelete={isCreating ? undefined : deleteRoutine} onClose={() => { setEditingRoutine(null); setIsCreating(false); }} />}
+    {editingRoutine && <RoutineDialog routine={editingRoutine} isCreating={isCreating} projects={projects} priorities={priorities} workplaces={workplaces} deletedWorkplaces={deletedWorkplaces} onSave={saveRoutine} onDelete={isCreating ? undefined : deleteRoutine} onClose={() => { setEditingRoutine(null); setIsCreating(false); }} />}
   </section>;
 }
 
@@ -408,6 +415,7 @@ type RoutineDialogProps = {
   routine: RoutineTemplate;
   isCreating: boolean;
   projects: Project[];
+  priorities: PriorityEntry[];
   workplaces: string[];
   deletedWorkplaces: string[];
   onSave: (routine: RoutineTemplate) => void;
@@ -422,10 +430,11 @@ function emptyDateRule(type: RoutineDateRule["type"]): RoutineDateRule {
   return { type } as RoutineDateRule;
 }
 
-function RoutineDialog({ routine, isCreating, projects, workplaces, deletedWorkplaces, onSave, onDelete, onClose }: RoutineDialogProps) {
+function RoutineDialog({ routine, isCreating, projects, priorities, workplaces, deletedWorkplaces, onSave, onDelete, onClose }: RoutineDialogProps) {
   const [draft, setDraft] = useState(routine);
   const [tagInput, setTagInput] = useState(routine.tags.join(", "));
   const availableProjects = projects.filter((project) => !project.isEnded || project.id === routine.projectId);
+  const availablePriorities = [...priorities].filter((priority) => !priority.isDeleted || priority.id === routine.priorityId).sort((left, right) => left.sortOrder - right.sortOrder);
 
   const updateDateRule = (dateRule: RoutineDateRule) => setDraft((current) => ({ ...current, dateRule }));
   const setDateRuleType = (type: RoutineDateRule["type"]) => updateDateRule(emptyDateRule(type));
@@ -440,7 +449,7 @@ function RoutineDialog({ routine, isCreating, projects, workplaces, deletedWorkp
   return <div className="modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}><form className="task-dialog routine-dialog" onSubmit={submit}>
     <div className="dialog-heading"><div><span className="dialog-kicker">ROUTINE TEMPLATE</span><h2>{isCreating ? "ルーチンタスクを追加" : "ルーチンタスクを編集"}</h2></div><button type="button" className="dialog-close" onClick={onClose} aria-label="閉じる">×</button></div>
     <label className="form-field"><span>タスク名 <i>*</i></span><input required autoFocus value={draft.name} onChange={(event) => setDraft({ ...draft, name: event.target.value })} placeholder="例：週次の予定を確認する" /></label>
-    <div className="form-row"><label className="form-field"><span>プロジェクト</span><select value={draft.projectId} onChange={(event) => setDraft({ ...draft, projectId: Number(event.target.value) })}>{availableProjects.map((project) => <option key={project.id} value={project.id}>{project.name}{project.isEnded ? "（終了）" : ""}</option>)}</select></label><label className="form-field"><span>優先度</span><select value={draft.priority} onChange={(event) => setDraft({ ...draft, priority: event.target.value as AdminPriority })}><option>高</option><option>中</option><option>低</option></select></label></div>
+    <div className="form-row"><label className="form-field"><span>プロジェクト</span><select value={draft.projectId} onChange={(event) => setDraft({ ...draft, projectId: Number(event.target.value) })}>{availableProjects.map((project) => <option key={project.id} value={project.id}>{project.name}{project.isEnded ? "（終了）" : ""}</option>)}</select></label><label className="form-field"><span>優先度</span><select value={draft.priorityId} onChange={(event) => setDraft({ ...draft, priorityId: Number(event.target.value) })}>{availablePriorities.map((priority) => <option key={priority.id} value={priority.id}>{priority.name}{priority.isDeleted ? "（削除済み）" : ""}</option>)}</select></label></div>
     <div className="form-row"><label className="form-field"><span>見積もり（分）</span><input type="number" min="1" value={draft.estimate} onChange={(event) => setDraft({ ...draft, estimate: Math.max(1, Number(event.target.value)) })} /></label><label className="form-field"><span>タグ <small>カンマ区切り</small></span><input value={tagInput} onChange={(event) => setTagInput(event.target.value)} placeholder="確認, 月次" /></label></div>
     <label className="form-field"><span>備考（メモ）</span><textarea rows={2} value={draft.note} onChange={(event) => setDraft({ ...draft, note: event.target.value })} placeholder="タスクに引き継ぐメモ" /></label>
     <div className="form-section-title"><h3>適用条件</h3><span>日付条件は1つ設定できます</span></div>
