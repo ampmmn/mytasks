@@ -20,7 +20,7 @@ SQLiteデータベースは `%USERPROFILE%\.config\mytasks\data.sqlite3` に作�
 
 ## 永続化テスト
 
-リポジトリルートでテスト用プロジェクトをビルドし、AppStoreの保存・再オープン後の読み戻しと正規化テーブルの同期を確認できます。
+リポジトリルートでテスト用プロジェクトをビルドし、AppStoreの保存・再オープン後の読み戻し、正規化テーブルの同期、HTTP状態APIの保存・取得・セッション検証を確認できます。
 
 ```powershell
 msbuild tests/app_store_tests.vcxproj /p:Configuration=Debug /p:Platform=x64

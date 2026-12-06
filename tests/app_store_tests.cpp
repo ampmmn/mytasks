@@ -1,14 +1,34 @@
 #include "app_store.h"
+#include "http_server.h"
 
+#include <array>
 #include <chrono>
 #include <filesystem>
 #include <iostream>
+#include <sstream>
 #include <stdexcept>
 #include <string>
 
 namespace {
 
 using Json = nlohmann::json;
+
+struct HttpResponse {
+    int status = 0;
+    std::string body;
+};
+
+class WinsockSession final {
+public:
+    WinsockSession() {
+        WSADATA data{};
+        if (WSAStartup(MAKEWORD(2, 2), &data) != 0) throw std::runtime_error("Winsockを初期化できませんでした。");
+    }
+
+    ~WinsockSession() {
+        WSACleanup();
+    }
+};
 
 void Expect(bool condition, const char* message) {
     if (!condition) throw std::runtime_error(message);
@@ -45,6 +65,93 @@ std::string QueryText(sqlite3* database, const char* sql) {
     const std::string value = text ? text : "";
     sqlite3_finalize(statement);
     return value;
+}
+
+std::string NarrowAscii(const std::wstring& value) {
+    std::string result;
+    result.reserve(value.size());
+    for (const wchar_t character : value) {
+        if (character < 0 || character > 0x7f) throw std::runtime_error("URLにASCII以外の文字が含まれています。");
+        result.push_back(static_cast<char>(character));
+    }
+    return result;
+}
+
+unsigned short PortFromOrigin(const std::string& origin) {
+    const auto separator = origin.rfind(':');
+    if (separator == std::string::npos) throw std::runtime_error("サーバーURLからポートを取得できません。");
+    return static_cast<unsigned short>(std::stoul(origin.substr(separator + 1)));
+}
+
+std::string SessionFromStartUrl(const std::string& startUrl) {
+    const std::string marker = "?session=";
+    const auto position = startUrl.find(marker);
+    if (position == std::string::npos) throw std::runtime_error("サーバーURLからセッションを取得できません。");
+    return startUrl.substr(position + marker.size());
+}
+
+HttpResponse SendRequest(unsigned short port, const std::string& origin, const std::string& method, const std::string& path, const std::string& session, const std::string& body = {}) {
+    const SOCKET client = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+    if (client == INVALID_SOCKET) throw std::runtime_error("テスト用接続ソケットを作成できません。");
+
+    sockaddr_in address{};
+    address.sin_family = AF_INET;
+    address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    address.sin_port = htons(port);
+    if (connect(client, reinterpret_cast<const sockaddr*>(&address), sizeof(address)) == SOCKET_ERROR) {
+        const int error = WSAGetLastError();
+        closesocket(client);
+        throw std::runtime_error("HTTPサーバーへ接続できません。Winsock error: " + std::to_string(error));
+    }
+
+    std::ostringstream request;
+    request << method << ' ' << path << " HTTP/1.1\r\n"
+        << "Host: 127.0.0.1:" << port << "\r\n"
+        << "Connection: close\r\n"
+        << "Content-Length: " << body.size() << "\r\n";
+    if (!session.empty()) request << "X-MyTasks-Session: " << session << "\r\n";
+    if (method == "PUT") {
+        request << "Origin: " << origin << "\r\n"
+            << "Content-Type: application/json\r\n";
+    }
+    request << "\r\n" << body;
+    const std::string rawRequest = request.str();
+    const char* remaining = rawRequest.data();
+    std::size_t remainingBytes = rawRequest.size();
+    while (remainingBytes > 0) {
+        const int sent = send(client, remaining, static_cast<int>(remainingBytes), 0);
+        if (sent == SOCKET_ERROR || sent == 0) {
+            const int error = WSAGetLastError();
+            closesocket(client);
+            throw std::runtime_error("HTTPリクエストを送信できません。Winsock error: " + std::to_string(error));
+        }
+        remaining += sent;
+        remainingBytes -= static_cast<std::size_t>(sent);
+    }
+
+    std::string rawResponse;
+    std::array<char, 4096> buffer{};
+    while (true) {
+        const int received = recv(client, buffer.data(), static_cast<int>(buffer.size()), 0);
+        if (received == 0) break;
+        if (received == SOCKET_ERROR) {
+            const int error = WSAGetLastError();
+            closesocket(client);
+            throw std::runtime_error("HTTPレスポンスを受信できません。Winsock error: " + std::to_string(error));
+        }
+        rawResponse.append(buffer.data(), static_cast<std::size_t>(received));
+    }
+    closesocket(client);
+
+    const auto headerEnd = rawResponse.find("\r\n\r\n");
+    if (headerEnd == std::string::npos) throw std::runtime_error("HTTPレスポンスヘッダーがありません。");
+    const auto statusEnd = rawResponse.find(' ');
+    if (statusEnd == std::string::npos) throw std::runtime_error("HTTPステータス行が不正です。");
+    const auto statusCodeEnd = rawResponse.find(' ', statusEnd + 1);
+    HttpResponse response;
+    response.status = std::stoi(rawResponse.substr(statusEnd + 1, statusCodeEnd - statusEnd - 1));
+    response.body = rawResponse.substr(headerEnd + 4);
+    return response;
 }
 
 Json CreateState() {
@@ -155,12 +262,68 @@ void RunPersistenceTest() {
     std::filesystem::remove(databasePath, ignored);
 }
 
+void RunHttpApiTest() {
+    const auto uniqueSuffix = std::chrono::steady_clock::now().time_since_epoch().count();
+    const auto databasePath = std::filesystem::temp_directory_path() / (L"mytasks-http-api-test-" + std::to_wstring(uniqueSuffix) + L".sqlite3");
+    std::error_code ignored;
+    std::filesystem::remove(databasePath, ignored);
+    const Json expected = CreateState();
+    std::string firstSession;
+
+    {
+        AppStore store(databasePath);
+        HttpServer server(store, databasePath);
+        Expect(server.Start(), "HTTPサーバーを起動できません。");
+        const auto origin = NarrowAscii(server.Origin());
+        const auto startUrl = NarrowAscii(server.StartUrl());
+        const auto port = PortFromOrigin(origin);
+        firstSession = SessionFromStartUrl(startUrl);
+
+        const auto initialResponse = SendRequest(port, origin, "GET", "/api/state", firstSession);
+        Expect(initialResponse.status == 200, "初回の状態取得APIが200を返しません。");
+        Expect(Json::parse(initialResponse.body).at("state").is_null(), "初回の状態取得APIが空状態を返しません。");
+
+        const auto saveResponse = SendRequest(port, origin, "PUT", "/api/state", firstSession, expected.dump());
+        Expect(saveResponse.status == 204, "状態保存APIが204を返しません。");
+
+        const auto loadedResponse = SendRequest(port, origin, "GET", "/api/state", firstSession);
+        Expect(loadedResponse.status == 200, "保存後の状態取得APIが200を返しません。");
+        Expect(Json::parse(loadedResponse.body).at("state") == expected, "状態API経由の保存後に状態が一致しません。");
+
+        const auto unauthorizedResponse = SendRequest(port, origin, "GET", "/api/state", "");
+        Expect(unauthorizedResponse.status == 403, "セッションなしの状態取得APIが拒否されません。");
+        server.Stop();
+    }
+
+    {
+        AppStore store(databasePath);
+        HttpServer server(store, databasePath);
+        Expect(server.Start(), "再起動相当のHTTPサーバーを起動できません。");
+        const auto origin = NarrowAscii(server.Origin());
+        const auto port = PortFromOrigin(origin);
+        const auto newSession = SessionFromStartUrl(NarrowAscii(server.StartUrl()));
+        Expect(newSession != firstSession, "HTTPサーバー再起動後にセッションが更新されていません。");
+
+        const auto loadedResponse = SendRequest(port, origin, "GET", "/api/state", newSession);
+        Expect(loadedResponse.status == 200, "再起動後の状態取得APIが200を返しません。");
+        Expect(Json::parse(loadedResponse.body).at("state") == expected, "再起動後にHTTP APIから状態を読み戻せません。");
+
+        const auto staleSessionResponse = SendRequest(port, origin, "GET", "/api/state", firstSession);
+        Expect(staleSessionResponse.status == 403, "古いセッションが再起動後も有効になっています。");
+        server.Stop();
+    }
+
+    std::filesystem::remove(databasePath, ignored);
+}
+
 }
 
 int main() {
     try {
+        WinsockSession winsock;
         RunPersistenceTest();
-        std::cout << "AppStoreの永続化テストに成功しました。\n";
+        RunHttpApiTest();
+        std::cout << "AppStoreとHTTP APIの永続化テストに成功しました。\n";
         return 0;
     } catch (const std::exception& error) {
         std::cerr << "AppStoreの永続化テストに失敗しました: " << error.what() << '\n';
