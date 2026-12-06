@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent } from "react";
-import { CalendarAdminView, RoutineManagementView, defaultWorkplace, initialRoutineTemplates, initialWorkplaces, type RoutineTemplate } from "./AdminViews";
+import { CalendarAdminView, RoutineManagementView, defaultWorkplace, initialProjects, initialRoutineTemplates, initialWorkplaces, type Project, type RoutineTemplate } from "./AdminViews";
 import { appSettings } from "./appSettings";
 import { getRoutineOccurrencesForDate, type RoutineOccurrence } from "./routineSchedule";
 
@@ -9,7 +9,7 @@ type Priority = "高" | "中" | "低";
 type Task = {
   id: number;
   name: string;
-  project: string;
+  projectId: number;
   tags: string[];
   priority: Priority;
   estimate: number;
@@ -24,11 +24,11 @@ type Task = {
 type RoutineLoadOccurrence = RoutineOccurrence & { loaded: boolean };
 
 const initialTasks: Task[] = [
-  { id: 1, name: "新しい画面のワイヤーフレームを作る", project: "mytasks 開発", tags: ["設計", "集中"], priority: "高", estimate: 60, note: "", start: "09:12", end: "", status: "作業中" },
-  { id: 2, name: "週次ミーティングの議事録をまとめる", project: "事務作業", tags: ["定例"], priority: "中", estimate: 30, note: "", start: "", end: "", status: "未着手" },
-  { id: 3, name: "SQLite のテーブル設計を見直す", project: "mytasks 開発", tags: ["設計", "調査"], priority: "高", estimate: 45, note: "", start: "", end: "", status: "未着手" },
-  { id: 4, name: "メールを確認して返信する", project: "事務作業", tags: ["ルーティン"], priority: "低", estimate: 20, note: "", start: "10:05", end: "", status: "中断" },
-  { id: 5, name: "参考資料をフォルダーに整理する", project: "個人", tags: ["整理"], priority: "低", estimate: 25, note: "", start: "08:40", end: "09:03", status: "完了" },
+  { id: 1, name: "新しい画面のワイヤーフレームを作る", projectId: 1, tags: ["設計", "集中"], priority: "高", estimate: 60, note: "", start: "09:12", end: "", status: "作業中" },
+  { id: 2, name: "週次ミーティングの議事録をまとめる", projectId: 2, tags: ["定例"], priority: "中", estimate: 30, note: "", start: "", end: "", status: "未着手" },
+  { id: 3, name: "SQLite のテーブル設計を見直す", projectId: 1, tags: ["設計", "調査"], priority: "高", estimate: 45, note: "", start: "", end: "", status: "未着手" },
+  { id: 4, name: "メールを確認して返信する", projectId: 2, tags: ["ルーティン"], priority: "低", estimate: 20, note: "", start: "10:05", end: "", status: "中断" },
+  { id: 5, name: "参考資料をフォルダーに整理する", projectId: 3, tags: ["整理"], priority: "低", estimate: 25, note: "", start: "08:40", end: "09:03", status: "完了" },
 ];
 
 const projectColors: Record<string, string> = {
@@ -36,6 +36,11 @@ const projectColors: Record<string, string> = {
   "事務作業": "blue",
   "個人": "orange",
   "学習": "green",
+};
+
+const getProjectLabelForId = (projects: Project[], projectId: number) => {
+  const project = projects.find((item) => item.id === projectId);
+  return project ? `${project.name}${project.isEnded ? "（終了）" : ""}` : "不明なプロジェクト";
 };
 
 const today = new Date();
@@ -89,7 +94,7 @@ function App() {
   const [plannedEndTimes, setPlannedEndTimes] = useState<Record<string, string>>({});
   const [query, setQuery] = useState("");
   const [hideCompleted, setHideCompleted] = useState(true);
-  const [selectedProject, setSelectedProject] = useState("すべて");
+  const [selectedProjectId, setSelectedProjectId] = useState<number | null>(null);
   const [selectedTag, setSelectedTag] = useState<string | null>(null);
   const [sidebarTags, setSidebarTags] = useState<string[]>([]);
   const [activeView, setActiveView] = useState("今日のタスク");
@@ -98,11 +103,13 @@ function App() {
   const [nonWorkingDates, setNonWorkingDates] = useState<Set<string>>(new Set());
   const [workplaceByDate, setWorkplaceByDate] = useState<Record<string, string>>({});
   const [routines, setRoutines] = useState<RoutineTemplate[]>(initialRoutineTemplates);
+  const [projects, setProjects] = useState<Project[]>(initialProjects);
   const [editingTask, setEditingTask] = useState<Task | null>(null);
   const [isCreating, setIsCreating] = useState(false);
   const [isHelpOpen, setIsHelpOpen] = useState(false);
   const [isRoutineLoadOpen, setIsRoutineLoadOpen] = useState(false);
   const [isTagManagerOpen, setIsTagManagerOpen] = useState(false);
+  const [isProjectManagerOpen, setIsProjectManagerOpen] = useState(false);
   const [dialogFocus, setDialogFocus] = useState<"name" | "tags">("name");
   const [insertPosition, setInsertPosition] = useState<{ taskId: number | null; position: "before" | "after" } | null>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
@@ -110,6 +117,9 @@ function App() {
   const selectedRowRef = useRef<HTMLTableRowElement>(null);
   const scrollModeRef = useRef<"page-top" | null>(null);
   const pendingShortcutRef = useRef<{ key: "g" | "d"; timeout: number; suppressDouble?: boolean } | null>(null);
+  const activeProjects = projects.filter((project) => !project.isEnded);
+  const getProject = (projectId: number) => projects.find((project) => project.id === projectId);
+  const getProjectLabel = (projectId: number) => getProjectLabelForId(projects, projectId);
   const isReadOnly = selectedDate < localDate(today);
   const tasks = taskLists[selectedDate] ?? [];
   const plannedEndTime = plannedEndTimes[selectedDate] ?? appSettings.defaultPlannedEndTime;
@@ -141,12 +151,12 @@ function App() {
   }, []);
 
   const visibleTasks = useMemo(() => tasks.filter((task) => {
-    const matchesText = `${task.name} ${task.project} ${task.tags.join(" ")}`.toLowerCase().includes(query.toLowerCase());
-    const matchesProject = selectedProject === "すべて" || task.project === selectedProject;
+    const matchesText = `${task.name} ${getProjectLabel(task.projectId)} ${task.tags.join(" ")}`.toLowerCase().includes(query.toLowerCase());
+    const matchesProject = selectedProjectId === null || task.projectId === selectedProjectId;
     const matchesTag = selectedTag === null || task.tags.includes(selectedTag);
     const matchesStatus = !hideCompleted || task.status !== "完了";
     return matchesText && matchesProject && matchesTag && matchesStatus;
-  }), [tasks, query, selectedProject, selectedTag, hideCompleted]);
+  }), [tasks, query, selectedProjectId, selectedTag, hideCompleted, projects]);
 
   const selectedTask = visibleTasks.find((task) => task.id === selectedTaskId) ?? visibleTasks[0] ?? null;
 
@@ -288,7 +298,7 @@ function App() {
     const newTasks = routineLoadOccurrences.filter((occurrence) => !occurrence.loaded).map(({ routine, scheduledDate }, index): Task => ({
       id: Date.now() * 100 + index,
       name: routine.name,
-      project: routine.project,
+      projectId: routine.projectId,
       tags: [...routine.tags],
       priority: routine.priority,
       estimate: routine.estimate,
@@ -307,20 +317,24 @@ function App() {
     });
     if (newTasks.length > 0) setSelectedTaskId(newTasks[0].id);
     setQuery("");
-    setSelectedProject("すべて");
+    setSelectedProjectId(null);
     setIsRoutineLoadOpen(false);
   };
 
   const openNewTask = () => {
-    setEditingTask({ id: Date.now(), name: "", project: "mytasks 開発", tags: [], priority: "中", estimate: 30, note: "", start: "", end: "", status: "未着手" });
+    const defaultProject = activeProjects[0];
+    if (!defaultProject) return;
+    setEditingTask({ id: Date.now(), name: "", projectId: defaultProject.id, tags: [], priority: "中", estimate: 30, note: "", start: "", end: "", status: "未着手" });
     setIsCreating(true);
     setInsertPosition(null);
     setDialogFocus("name");
   };
 
   const openTaskAtPosition = (position: "before" | "after") => {
-    if (!selectedTask || isReadOnly) return;
-    setEditingTask({ id: Date.now(), name: "", project: selectedTask.project, tags: [], priority: "中", estimate: 30, note: "", start: "", end: "", status: "未着手" });
+    if (!selectedTask || isReadOnly || activeProjects.length === 0) return;
+    const selectedProject = getProject(selectedTask.projectId);
+    const projectId = selectedProject && !selectedProject.isEnded ? selectedProject.id : activeProjects[0].id;
+    setEditingTask({ id: Date.now(), name: "", projectId, tags: [], priority: "中", estimate: 30, note: "", start: "", end: "", status: "未着手" });
     setIsCreating(true);
     setInsertPosition({ taskId: selectedTask.id, position });
     setDialogFocus("name");
@@ -360,6 +374,9 @@ function App() {
         } else if (isTagManagerOpen) {
           setIsTagManagerOpen(false);
           event.preventDefault();
+        } else if (isProjectManagerOpen) {
+          setIsProjectManagerOpen(false);
+          event.preventDefault();
         } else if (isRoutineLoadOpen) {
           setIsRoutineLoadOpen(false);
           event.preventDefault();
@@ -378,7 +395,7 @@ function App() {
 
       const isCtrlE = event.ctrlKey && !event.altKey && !event.metaKey && !event.shiftKey && event.key.toLowerCase() === "e";
       if (isCtrlE) {
-        if (activeView === "今日のタスク" && !isReadOnly && !isHelpOpen && !isTagManagerOpen && !isRoutineLoadOpen && !editingTask && !isCreating) {
+        if (activeView === "今日のタスク" && !isReadOnly && !isHelpOpen && !isTagManagerOpen && !isProjectManagerOpen && !isRoutineLoadOpen && !editingTask && !isCreating) {
           plannedEndTimeInputRef.current?.focus();
           plannedEndTimeInputRef.current?.select();
           event.preventDefault();
@@ -387,7 +404,7 @@ function App() {
       }
 
       const isAltL = event.altKey && !event.ctrlKey && !event.metaKey && event.key.toLowerCase() === "l";
-      if (isHelpOpen || isTagManagerOpen || isRoutineLoadOpen || editingTask || isCreating || isTextEntry || event.ctrlKey || event.metaKey || (event.altKey && !isAltL)) {
+      if (isHelpOpen || isTagManagerOpen || isProjectManagerOpen || isRoutineLoadOpen || editingTask || isCreating || isTextEntry || event.ctrlKey || event.metaKey || (event.altKey && !isAltL)) {
         clearPendingShortcut();
         return;
       }
@@ -539,12 +556,8 @@ function App() {
 
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [activeView, changeDate, deleteTask, editingTask, isCreating, isHelpOpen, isReadOnly, isRoutineLoadOpen, isTagManagerOpen, openRoutineLoad, openTaskAtPosition, openTaskEditor, pauseTask, selectedTask, selectedTaskId, startTask, visibleTasks]);
+  }, [activeView, changeDate, deleteTask, editingTask, isCreating, isHelpOpen, isProjectManagerOpen, isReadOnly, isRoutineLoadOpen, isTagManagerOpen, openRoutineLoad, openTaskAtPosition, openTaskEditor, pauseTask, selectedTask, selectedTaskId, startTask, visibleTasks]);
 
-  const projects = ["すべて", ...Array.from(new Set([
-    ...Object.values(taskLists).flatMap((dateTasks) => dateTasks.map((task) => task.project)),
-    ...routines.map((routine) => routine.project),
-  ]))];
   const allTags = Array.from(new Set([
     ...Object.values(taskLists).flatMap((dateTasks) => dateTasks.flatMap((task) => task.tags)),
     ...routines.flatMap((routine) => routine.tags),
@@ -554,6 +567,19 @@ function App() {
     const isDisplayed = sidebarTags.includes(tag);
     setSidebarTags((current) => isDisplayed ? current.filter((item) => item !== tag) : [...current, tag]);
     if (isDisplayed && selectedTag === tag) setSelectedTag(null);
+  };
+  const addProject = (name: string) => {
+    setProjects((current) => [...current, { id: Math.max(0, ...current.map((project) => project.id)) + 1, name, isEnded: false }]);
+  };
+  const renameProject = (projectId: number, name: string) => {
+    setProjects((current) => current.map((project) => project.id === projectId ? { ...project, name } : project));
+  };
+  const endProject = (projectId: number) => {
+    setProjects((current) => current.map((project) => project.id === projectId ? { ...project, isEnded: true } : project));
+    if (selectedProjectId === projectId) setSelectedProjectId(null);
+  };
+  const restoreProject = (projectId: number) => {
+    setProjects((current) => current.map((project) => project.id === projectId ? { ...project, isEnded: false } : project));
   };
 
   return (
@@ -567,11 +593,11 @@ function App() {
           <button className={`nav-item ${activeView === "カレンダー" ? "active" : ""}`} onClick={() => setActiveView("カレンダー")}><span className="nav-icon">▦</span><span>カレンダー</span></button>
           <button className={`nav-item ${activeView === "ルーチンタスク" ? "active" : ""}`} onClick={() => setActiveView("ルーチンタスク")}><span className="nav-icon">↻</span><span>ルーチンタスク</span><span className="nav-count">{routines.length}</span></button>
         </nav>
-        <div className="sidebar-section-heading"><span>プロジェクト</span><button aria-label="プロジェクトを追加" title="モックでは未対応">＋</button></div>
+        <div className="sidebar-section-heading"><span>プロジェクト</span><button aria-label="プロジェクトを管理" title="プロジェクトを管理" onClick={() => setIsProjectManagerOpen(true)}>···</button></div>
         <div className="project-nav">
-          {projects.filter((project) => project !== "すべて").map((project) => (
-            <button key={project} className={`project-nav-item ${selectedProject === project ? "selected" : ""}`} onClick={() => { setSelectedProject(selectedProject === project ? "すべて" : project); setActiveView("今日のタスク"); }}>
-              <span className={`project-dot ${projectColors[project] ?? "gray"}`} />{project}<span className="project-task-count">{tasks.filter((task) => task.project === project && task.status !== "完了").length}</span>
+          {activeProjects.map((project) => (
+            <button key={project.id} className={`project-nav-item ${selectedProjectId === project.id ? "selected" : ""}`} onClick={() => { setSelectedProjectId(selectedProjectId === project.id ? null : project.id); setActiveView("今日のタスク"); }}>
+              <span className={`project-dot ${projectColors[project.name] ?? "gray"}`} />{project.name}<span className="project-task-count">{tasks.filter((task) => task.projectId === project.id && task.status !== "完了").length}</span>
             </button>
           ))}
         </div>
@@ -595,7 +621,7 @@ function App() {
         {activeView === "今日のタスク" ? <>
           <section className="page-heading">
             <div className="heading-copy"><h1>{selectedDate === localDate(today) ? "今日のタスク" : `${dateLabel}のタスク`}</h1></div>
-            <div className="page-heading-actions"><button className="secondary-button routine-load-trigger" onClick={openRoutineLoad} disabled={isReadOnly} title="Alt+L">↻ ルーチンをロード</button><button className="primary-button" onClick={openNewTask} disabled={isReadOnly}><span className="button-plus">＋</span>タスクを追加</button></div>
+            <div className="page-heading-actions"><button className="secondary-button routine-load-trigger" onClick={openRoutineLoad} disabled={isReadOnly} title="Alt+L">↻ ルーチンをロード</button><button className="primary-button" onClick={openNewTask} disabled={isReadOnly || activeProjects.length === 0}><span className="button-plus">＋</span>タスクを追加</button></div>
           </section>
 
           <section className="date-toolbar">
@@ -620,32 +646,33 @@ function App() {
           <section className="task-panel">
             <div className="task-panel-heading compact-task-header">
               <div className="task-panel-title"><h2>タスク一覧</h2><span className="task-total">{visibleTasks.length} 件</span></div>
-              <div className="task-toolbar compact-task-toolbar"><label className="search-box"><span>⌕</span><input ref={searchInputRef} value={query} onChange={(event) => setQuery(event.target.value)} placeholder="タスクを検索..." /><kbd>/</kbd></label><div className="task-toolbar-right"><label className="completed-toggle"><input type="checkbox" checked={hideCompleted} onChange={(event) => setHideCompleted(event.target.checked)} /><span className="toggle-track"><span /></span><span>完了を非表示</span></label><button className="filter-button" title="プロジェクト・タグで絞り込み" onClick={() => setSelectedProject(selectedProject === "すべて" ? projects[1] ?? "すべて" : "すべて")}>☷<span>フィルター</span>{selectedProject !== "すべて" || selectedTag !== null ? <i /> : null}</button><button className="reorder-hint" title="Shift+Jで下へ、Shift+Kで上へ移動">↕ <span>Shift+J/K</span></button></div></div>
+              <div className="task-toolbar compact-task-toolbar"><label className="search-box"><span>⌕</span><input ref={searchInputRef} value={query} onChange={(event) => setQuery(event.target.value)} placeholder="タスクを検索..." /><kbd>/</kbd></label><div className="task-toolbar-right"><label className="completed-toggle"><input type="checkbox" checked={hideCompleted} onChange={(event) => setHideCompleted(event.target.checked)} /><span className="toggle-track"><span /></span><span>完了を非表示</span></label><button className="filter-button" title="プロジェクト・タグで絞り込み" onClick={() => setSelectedProjectId(selectedProjectId === null ? activeProjects[0]?.id ?? null : null)}>☷<span>フィルター</span>{selectedProjectId !== null || selectedTag !== null ? <i /> : null}</button><button className="reorder-hint" title="Shift+Jで下へ、Shift+Kで上へ移動">↕ <span>Shift+J/K</span></button></div></div>
             </div>
             <div className="task-table-wrap"><table className="task-table"><thead><tr><th className="drag-column" aria-label="並べ替え" /><th>タスク</th><th>プロジェクト</th><th>優先度</th><th>見積もり</th><th title="現在時刻から見積もり作業時間を順に加算">見込開始</th><th title="現在時刻から見積もり作業時間を順に加算">見込終了</th><th>開始</th><th>終了</th><th>状態</th><th aria-label="操作" /></tr></thead><tbody>
               {visibleTasks.map((task, index) => <tr key={task.id} ref={selectedTask?.id === task.id ? selectedRowRef : null} aria-selected={selectedTask?.id === task.id} className={`${task.status === "完了" ? "is-complete" : ""} ${task.status === "作業中" ? "is-working" : ""} ${forecastTimes.get(task.id)?.exceedsPlannedEnd ? "is-after-planned-end" : ""} ${selectedTask?.id === task.id ? "is-selected" : ""}`} onClick={() => setSelectedTaskId(task.id)}>
                 <td className="drag-cell"><button aria-label={`${task.name}の順序を変更`} title="順序変更はShift+J/Kを使用">⠿</button><span className="row-number">{String(index + 1).padStart(2, "0")}</span></td>
                 <td className="task-name-cell"><div className={`task-check ${task.status === "完了" ? "checked" : ""}`}>{task.status === "完了" ? "✓" : task.status === "作業中" ? <span /> : ""}</div><div className="task-title-wrap"><button className="task-title" title={task.name} onClick={() => !isReadOnly && openTaskEditor(task)}>{task.name}</button><div className="tag-list">{task.tags.map((tag) => <span className="tag" key={tag}>{tag}</span>)}</div></div></td>
-                <td><span className="project-cell" title={task.project}><span className={`project-dot ${projectColors[task.project] ?? "gray"}`} />{task.project}</span></td>
+                <td><span className="project-cell" title={getProjectLabel(task.projectId)}><span className={`project-dot ${projectColors[getProject(task.projectId)?.name ?? ""] ?? "gray"}`} />{getProjectLabel(task.projectId)}</span></td>
                 <td><span className={`priority priority-${task.priority}`}>{task.priority === "高" ? "↑" : task.priority === "低" ? "↓" : "–"}<span>{task.priority}</span></span></td>
                 <td className="estimate-cell">◷ <span>{task.estimate}分</span></td><td className="time-cell forecast-time-cell">{forecastTimes.get(task.id)?.start ?? "—"}</td><td className="time-cell forecast-time-cell">{forecastTimes.get(task.id)?.end ?? "—"}</td><td className="time-cell">{task.start || "—"}</td><td className="time-cell">{task.end || "—"}</td>
                 <td><span className={`status-pill status-${task.status}`}>{task.status === "作業中" && <i />}{task.status}</span></td>
                 <td className="row-actions"><button className="row-action-button" disabled={isReadOnly || task.status === "完了"} onClick={() => updateStatus(task)} title={task.status === "作業中" ? "中断" : task.status === "完了" ? "完了済み" : "着手"}>{task.status === "作業中" ? "Ⅱ" : task.status === "完了" ? "✓" : "▶"}</button><button className="row-complete-button" disabled={isReadOnly || task.status === "完了"} onClick={() => finishTask(task)} title="終了">✓</button><button className="row-more" disabled={isReadOnly} onClick={() => openTaskEditor(task)} aria-label="タスクを編集">···</button></td>
               </tr>)}
             </tbody></table>
-            {visibleTasks.length === 0 && <div className="empty-state"><span>{tasks.length === 0 ? "▤" : "⌕"}</span><strong>{tasks.length === 0 ? "この日のタスクはありません" : "タスクが見つかりません"}</strong><p>{tasks.length === 0 ? "ルーチンタスクをロードするか、新しいタスクを追加してください。" : "検索条件を変えるか、新しいタスクを追加してください。"}</p>{tasks.length === 0 ? !isReadOnly && <button onClick={openRoutineLoad}>ルーチンタスクをロード</button> : <button onClick={() => { setQuery(""); setSelectedProject("すべて"); setSelectedTag(null); }}>検索条件をクリア</button>}</div>}
+            {visibleTasks.length === 0 && <div className="empty-state"><span>{tasks.length === 0 ? "▤" : "⌕"}</span><strong>{tasks.length === 0 ? "この日のタスクはありません" : "タスクが見つかりません"}</strong><p>{tasks.length === 0 ? "ルーチンタスクをロードするか、新しいタスクを追加してください。" : "検索条件を変えるか、新しいタスクを追加してください。"}</p>{tasks.length === 0 ? !isReadOnly && <button onClick={openRoutineLoad}>ルーチンタスクをロード</button> : <button onClick={() => { setQuery(""); setSelectedProjectId(null); setSelectedTag(null); }}>検索条件をクリア</button>}</div>}
             </div>
-            {!isReadOnly && <button className="add-task-row" onClick={openNewTask}><span>＋</span>タスクを追加</button>}
+            {!isReadOnly && <button className="add-task-row" onClick={openNewTask} disabled={activeProjects.length === 0}><span>＋</span>タスクを追加</button>}
             <div className="task-panel-footer"><span><span className="footer-dot" /> 見込時刻は作業中タスクを先頭に、現在時刻から見積もり時間を加算</span><span>変更はブラウザー内の仮データに反映</span></div>
           </section>
           <footer className="page-footer"><span>mytasks <b>·</b> 自分のペースで進めよう</span><span>モック画面 <b>·</b> データは保存されません</span></footer>
-        </> : activeView === "カレンダー" ? <CalendarAdminView year={calendarYear} onYearChange={setCalendarYear} selectedDate={calendarSelectedDate} onSelectedDateChange={setCalendarSelectedDate} nonWorkingDates={nonWorkingDates} setNonWorkingDates={setNonWorkingDates} workplaceByDate={workplaceByDate} setWorkplaceByDate={setWorkplaceByDate} workplaces={initialWorkplaces} defaultPlace={defaultWorkplace} /> : activeView === "ルーチンタスク" ? <RoutineManagementView routines={routines} setRoutines={setRoutines} workplaces={initialWorkplaces} projects={projects.filter((project) => project !== "すべて")} /> : <section className="placeholder-view"><div className="placeholder-icon">▥</div><div className="eyebrow">COMING SOON</div><h1>レポート</h1><p>タスクの実施状況を振り返る画面を、これから一緒に考えていきましょう。</p><button className="secondary-button" onClick={() => setActiveView("今日のタスク")}>今日のタスクに戻る</button></section>}
+        </> : activeView === "カレンダー" ? <CalendarAdminView year={calendarYear} currentYear={currentTime.getFullYear()} onYearChange={setCalendarYear} selectedDate={calendarSelectedDate} onSelectedDateChange={setCalendarSelectedDate} nonWorkingDates={nonWorkingDates} setNonWorkingDates={setNonWorkingDates} workplaceByDate={workplaceByDate} setWorkplaceByDate={setWorkplaceByDate} workplaces={initialWorkplaces} defaultPlace={defaultWorkplace} /> : activeView === "ルーチンタスク" ? <RoutineManagementView routines={routines} setRoutines={setRoutines} workplaces={initialWorkplaces} projects={projects} /> : <section className="placeholder-view"><div className="placeholder-icon">▥</div><div className="eyebrow">COMING SOON</div><h1>レポート</h1><p>タスクの実施状況を振り返る画面を、これから一緒に考えていきましょう。</p><button className="secondary-button" onClick={() => setActiveView("今日のタスク")}>今日のタスクに戻る</button></section>}
       </main>
 
-      {(editingTask || isCreating) && editingTask && <TaskDialog key={editingTask.id} task={editingTask} isCreating={isCreating} initialFocus={dialogFocus} onSave={saveTask} onDelete={isCreating ? undefined : deleteTask} onClose={() => { setEditingTask(null); setIsCreating(false); setInsertPosition(null); }} />}
+      {(editingTask || isCreating) && editingTask && <TaskDialog key={editingTask.id} task={editingTask} isCreating={isCreating} initialFocus={dialogFocus} projects={projects} onSave={saveTask} onDelete={isCreating ? undefined : deleteTask} onClose={() => { setEditingTask(null); setIsCreating(false); setInsertPosition(null); }} />}
       {isHelpOpen && <ShortcutHelpDialog onClose={() => setIsHelpOpen(false)} />}
       {isTagManagerOpen && <TagVisibilityDialog tags={allTags} visibleTags={sidebarTags} onToggle={toggleSidebarTag} onClose={() => setIsTagManagerOpen(false)} />}
-      {isRoutineLoadOpen && <RoutineLoadDialog targetDate={selectedDate} occurrences={routineLoadOccurrences} onConfirm={confirmRoutineLoad} onClose={() => setIsRoutineLoadOpen(false)} />}
+      {isProjectManagerOpen && <ProjectManagerDialog projects={projects} onAdd={addProject} onRename={renameProject} onEnd={endProject} onRestore={restoreProject} onClose={() => setIsProjectManagerOpen(false)} />}
+      {isRoutineLoadOpen && <RoutineLoadDialog targetDate={selectedDate} occurrences={routineLoadOccurrences} projects={projects} onConfirm={confirmRoutineLoad} onClose={() => setIsRoutineLoadOpen(false)} />}
     </div>
   );
 }
@@ -666,20 +693,112 @@ function TagVisibilityDialog({ tags, visibleTags, onToggle, onClose }: TagVisibi
   </section></div>;
 }
 
+type ProjectManagerDialogProps = {
+  projects: Project[];
+  onAdd: (name: string) => void;
+  onRename: (projectId: number, name: string) => void;
+  onEnd: (projectId: number) => void;
+  onRestore: (projectId: number) => void;
+  onClose: () => void;
+};
+
+function ProjectManagerDialog({ projects, onAdd, onRename, onEnd, onRestore, onClose }: ProjectManagerDialogProps) {
+  const [newProjectName, setNewProjectName] = useState("");
+  const [editingProjectId, setEditingProjectId] = useState<number | null>(null);
+  const [editingProjectName, setEditingProjectName] = useState("");
+  const [error, setError] = useState("");
+  const activeProjects = projects.filter((project) => !project.isEnded);
+  const endedProjects = projects.filter((project) => project.isEnded);
+
+  const validateName = (value: string, exceptProjectId?: number) => {
+    const name = value.trim();
+    if (!name) return "プロジェクト名を入力してください。";
+    if (projects.some((project) => project.id !== exceptProjectId && project.name.toLocaleLowerCase("ja") === name.toLocaleLowerCase("ja"))) {
+      return "同じ名前のプロジェクトが既にあります。";
+    }
+    return "";
+  };
+
+  const addProject = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const validationError = validateName(newProjectName);
+    if (validationError) {
+      setError(validationError);
+      return;
+    }
+    onAdd(newProjectName.trim());
+    setNewProjectName("");
+    setError("");
+  };
+
+  const saveProjectName = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (editingProjectId === null) return;
+    const validationError = validateName(editingProjectName, editingProjectId);
+    if (validationError) {
+      setError(validationError);
+      return;
+    }
+    onRename(editingProjectId, editingProjectName.trim());
+    setEditingProjectId(null);
+    setEditingProjectName("");
+    setError("");
+  };
+
+  const startEditing = (project: Project) => {
+    setEditingProjectId(project.id);
+    setEditingProjectName(project.name);
+    setError("");
+  };
+
+  return <div className="modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}><section className="task-dialog project-manager-dialog" role="dialog" aria-modal="true" aria-labelledby="project-manager-title">
+    <div className="dialog-heading"><div><span className="dialog-kicker">PROJECTS</span><h2 id="project-manager-title">プロジェクトを管理</h2></div><button type="button" className="dialog-close" onClick={onClose} aria-label="閉じる">×</button></div>
+    <p className="dialog-description">終了したプロジェクトは一覧から隠れますが、関連するタスクやルーチンタスクの情報は保持されます。</p>
+    <form className="project-add-form" onSubmit={addProject}>
+      <label className="form-field"><span>新しいプロジェクト</span><input value={newProjectName} onChange={(event) => { setNewProjectName(event.target.value); setError(""); }} placeholder="プロジェクト名" maxLength={60} /></label>
+      <button type="submit" className="primary-button">追加</button>
+    </form>
+    {error && <p className="project-manager-error" role="alert">{error}</p>}
+    <section className="project-manager-section" aria-labelledby="active-projects-title">
+      <h3 id="active-projects-title">利用中 <span>{activeProjects.length}</span></h3>
+      {activeProjects.length > 0 ? <ul className="project-management-list">{activeProjects.map((project) => <li className="project-management-row" key={project.id}>
+        {editingProjectId === project.id ? <form className="project-rename-form" onSubmit={saveProjectName}>
+          <input autoFocus aria-label="プロジェクト名" value={editingProjectName} onChange={(event) => { setEditingProjectName(event.target.value); setError(""); }} maxLength={60} />
+          <button type="submit" className="primary-button">保存</button>
+          <button type="button" className="cancel-button" onClick={() => { setEditingProjectId(null); setError(""); }}>取消</button>
+        </form> : <>
+          <span className="project-management-name"><span className={`project-dot ${projectColors[project.name] ?? "gray"}`} />{project.name}</span>
+          <div className="project-management-actions"><button type="button" className="text-button" onClick={() => startEditing(project)}>名前変更</button><button type="button" className="project-end-button" onClick={() => onEnd(project.id)}>終了</button></div>
+        </>}
+      </li>)}</ul> : <p className="project-manager-empty">利用中のプロジェクトはありません。</p>}
+    </section>
+    <section className="project-manager-section ended-projects-section" aria-labelledby="ended-projects-title">
+      <h3 id="ended-projects-title">終了済み <span>{endedProjects.length}</span></h3>
+      {endedProjects.length > 0 ? <ul className="project-management-list">{endedProjects.map((project) => <li className="project-management-row is-ended" key={project.id}>
+        <span className="project-management-name"><span className={`project-dot ${projectColors[project.name] ?? "gray"}`} />{project.name}（終了）</span>
+        <button type="button" className="text-button" onClick={() => onRestore(project.id)}>再開</button>
+      </li>)}</ul> : <p className="project-manager-empty">終了済みのプロジェクトはありません。</p>}
+    </section>
+    <div className="dialog-footer"><span className="required-note">プロジェクトと関連データは削除されません</span><div><button type="button" className="primary-button" onClick={onClose}>完了</button></div></div>
+  </section></div>;
+}
+
 type TaskDialogProps = {
   task: Task;
   isCreating: boolean;
   initialFocus: "name" | "tags";
+  projects: Project[];
   onSave: (task: Task) => void;
   onDelete?: (task: Task) => void;
   onClose: () => void;
 };
 
-function TaskDialog({ task, isCreating, initialFocus, onSave, onDelete, onClose }: TaskDialogProps) {
+function TaskDialog({ task, isCreating, initialFocus, projects, onSave, onDelete, onClose }: TaskDialogProps) {
   const [draft, setDraft] = useState(task);
   const [tagInput, setTagInput] = useState(task.tags.join(", "));
   const nameInputRef = useRef<HTMLInputElement>(null);
   const tagInputRef = useRef<HTMLInputElement>(null);
+  const availableProjects = projects.filter((project) => !project.isEnded || project.id === task.projectId);
 
   useEffect(() => {
     if (initialFocus === "tags") tagInputRef.current?.focus();
@@ -694,7 +813,7 @@ function TaskDialog({ task, isCreating, initialFocus, onSave, onDelete, onClose 
   return <div className="modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}><form className="task-dialog" onSubmit={submit}>
     <div className="dialog-heading"><div><span className="dialog-kicker">TASK DETAILS</span><h2>{isCreating ? "タスクを追加" : "タスクを編集"}</h2></div><button type="button" className="dialog-close" onClick={onClose} aria-label="閉じる">×</button></div>
     <label className="form-field"><span>タスク名 <i>*</i></span><input ref={nameInputRef} required value={draft.name} onChange={(event) => setDraft({ ...draft, name: event.target.value })} placeholder="例：資料を作成する" /></label>
-    <div className="form-row"><label className="form-field"><span>プロジェクト</span><select value={draft.project} onChange={(event) => setDraft({ ...draft, project: event.target.value })}><option>mytasks 開発</option><option>事務作業</option><option>個人</option><option>学習</option></select></label><label className="form-field"><span>優先度</span><select value={draft.priority} onChange={(event) => setDraft({ ...draft, priority: event.target.value as Priority })}><option>高</option><option>中</option><option>低</option></select></label></div>
+    <div className="form-row"><label className="form-field"><span>プロジェクト</span><select value={draft.projectId} onChange={(event) => setDraft({ ...draft, projectId: Number(event.target.value) })}>{availableProjects.map((project) => <option key={project.id} value={project.id}>{project.name}{project.isEnded ? "（終了）" : ""}</option>)}</select></label><label className="form-field"><span>優先度</span><select value={draft.priority} onChange={(event) => setDraft({ ...draft, priority: event.target.value as Priority })}><option>高</option><option>中</option><option>低</option></select></label></div>
     <div className="form-row"><label className="form-field"><span>見積もり（分）</span><input type="number" min="1" value={draft.estimate} onChange={(event) => setDraft({ ...draft, estimate: Number(event.target.value) })} /></label><label className="form-field"><span>状態</span><select value={draft.status} onChange={(event) => setDraft({ ...draft, status: event.target.value as Status })}><option>未着手</option><option>作業中</option><option>中断</option><option>完了</option></select></label></div>
     <label className="form-field"><span>タグ <small>カンマ区切り</small></span><input ref={tagInputRef} value={tagInput} onChange={(event) => setTagInput(event.target.value)} placeholder="設計, 集中" /></label>
     <label className="form-field"><span>備考（メモ）</span><textarea rows={2} value={draft.note} onChange={(event) => setDraft({ ...draft, note: event.target.value })} placeholder="タスクの補足情報" /></label>
@@ -705,11 +824,12 @@ function TaskDialog({ task, isCreating, initialFocus, onSave, onDelete, onClose 
 type RoutineLoadDialogProps = {
   targetDate: string;
   occurrences: RoutineLoadOccurrence[];
+  projects: Project[];
   onConfirm: () => void;
   onClose: () => void;
 };
 
-function RoutineLoadDialog({ targetDate, occurrences, onConfirm, onClose }: RoutineLoadDialogProps) {
+function RoutineLoadDialog({ targetDate, occurrences, projects, onConfirm, onClose }: RoutineLoadDialogProps) {
   const dateLabel = (date: string) => new Date(`${date}T00:00:00`).toLocaleDateString("ja-JP", { year: "numeric", month: "long", day: "numeric", weekday: "short" });
   const availableCount = occurrences.filter((occurrence) => !occurrence.loaded).length;
   const loadedCount = occurrences.length - availableCount;
@@ -719,7 +839,7 @@ function RoutineLoadDialog({ targetDate, occurrences, onConfirm, onClose }: Rout
     <p className="routine-load-date">{dateLabel(targetDate)}に追加するタスク</p>
     {occurrences.length > 0 ? <div className="routine-load-list">{occurrences.map(({ routine, scheduledDate, loaded }) => <article className="routine-load-item" key={`${routine.id}:${scheduledDate}`}>
       <div className="routine-load-item-heading"><strong>{routine.name}</strong><span className="routine-load-item-badges">{loaded && <span className="routine-loaded-badge">ロード済み</span>}<span className={`priority priority-${routine.priority}`}>{routine.priority}</span></span></div>
-      <div className="routine-load-item-meta">{routine.project} ・ {routine.estimate}分{routine.tags.length > 0 ? ` ・ ${routine.tags.join("、")}` : ""}</div>
+      <div className="routine-load-item-meta">{getProjectLabelForId(projects, routine.projectId)} ・ {routine.estimate}分{routine.tags.length > 0 ? ` ・ ${routine.tags.join("、")}` : ""}</div>
       {routine.note && <p className="routine-load-item-note">{routine.note}</p>}
       {scheduledDate !== targetDate && <span className="routine-shift-note">{dateLabel(scheduledDate)}分を{scheduledDate < targetDate ? "延期" : "前倒し"}</span>}
     </article>)}</div> : <div className="routine-load-empty"><strong>追加できるルーチンタスクはありません</strong><p>日付条件、作業場所、非稼働日の設定をご確認ください。</p></div>}

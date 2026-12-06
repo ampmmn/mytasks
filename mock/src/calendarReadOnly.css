@@ -1,0 +1,29 @@
+.year-control .subtle-icon-button:disabled {
+  cursor: not-allowed;
+  opacity: 0.4;
+}
+
+.calendar-readonly-note {
+  border-radius: 5px;
+  background: #f1effb;
+  padding: 4px 7px;
+  color: #6a5bb5;
+  font-size: 10px;
+  white-space: nowrap;
+}
+
+.weekday-chip input:disabled + span {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+
+.weekday-action-row select:disabled,
+.selected-date-field select:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
+.text-button:disabled {
+  cursor: not-allowed;
+  opacity: 0.45;
+}

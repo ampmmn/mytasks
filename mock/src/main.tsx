@@ -4,6 +4,8 @@ import App from "./App";
 import "./styles.css";
 import "./tagSidebar.css";
 import "./workdayTimeStatus.css";
+import "./calendarReadOnly.css";
+import "./projectManagement.css";
 
 ReactDOM.createRoot(document.getElementById("root")!).render(
   <React.StrictMode>

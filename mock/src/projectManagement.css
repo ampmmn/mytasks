@@ -1,0 +1,173 @@
+.project-manager-dialog {
+  width: min(560px, calc(100vw - 32px));
+  max-height: calc(100vh - 40px);
+  overflow-y: auto;
+}
+
+.project-add-form {
+  display: flex;
+  align-items: flex-end;
+  gap: 10px;
+  margin: 18px 0 8px;
+}
+
+.project-add-form .form-field {
+  flex: 1;
+  min-width: 0;
+}
+
+.project-add-form > .primary-button {
+  height: 38px;
+  flex: 0 0 auto;
+}
+
+.project-manager-error {
+  margin: 8px 0;
+  color: #b74949;
+  font-size: 11px;
+}
+
+.project-manager-section {
+  margin-top: 20px;
+}
+
+.project-manager-section h3 {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin: 0 0 7px;
+  color: #45465a;
+  font-size: 12px;
+}
+
+.project-manager-section h3 span {
+  border-radius: 10px;
+  background: #f1effb;
+  padding: 2px 6px;
+  color: #6a5bb5;
+  font-size: 10px;
+}
+
+.project-management-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.project-management-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 43px;
+  border-bottom: 1px solid #f0f0f3;
+}
+
+.project-management-name {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+  color: #45465a;
+  font-size: 12px;
+}
+
+.project-management-actions {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex: 0 0 auto;
+}
+
+.project-management-actions button,
+.project-management-row > .text-button {
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  padding: 6px 8px;
+  color: #6a5bb5;
+  font-size: 10px;
+  cursor: pointer;
+}
+
+.project-management-actions button:hover,
+.project-management-row > .text-button:hover {
+  background: #f4f2fc;
+}
+
+.project-management-actions .project-end-button {
+  color: #b74949;
+}
+
+.project-management-actions .project-end-button:hover {
+  background: #fff1ef;
+}
+
+.project-rename-form {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+}
+
+.project-rename-form input {
+  height: 34px;
+  min-width: 0;
+  flex: 1;
+  border: 1px solid #e3e3eb;
+  border-radius: 6px;
+  padding: 0 9px;
+  font-size: 12px;
+}
+
+.project-rename-form .primary-button,
+.project-rename-form .cancel-button {
+  height: 32px;
+  padding: 0 9px;
+  font-size: 10px;
+}
+
+.project-manager-empty {
+  margin: 0;
+  padding: 10px 0;
+  color: #9091a0;
+  font-size: 11px;
+}
+
+.ended-projects-section {
+  border-top: 1px solid #ececf1;
+  padding-top: 15px;
+}
+
+.project-management-row.is-ended .project-management-name {
+  color: #9091a0;
+}
+
+.project-management-row.is-ended .project-dot {
+  opacity: 0.45;
+}
+
+.project-manager-dialog .dialog-footer {
+  position: sticky;
+  bottom: -18px;
+  background: #fff;
+}
+
+.sidebar-section-heading button[aria-label="プロジェクトを管理"] {
+  min-width: 27px;
+  font-size: 17px;
+  letter-spacing: 1px;
+}
+
+@media (max-width: 520px) {
+  .project-management-row {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 6px;
+    padding: 8px 0;
+  }
+
+  .project-management-actions {
+    align-self: flex-end;
+  }
+}

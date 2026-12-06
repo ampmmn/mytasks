@@ -2,6 +2,19 @@ import { useEffect, useMemo, useState, type Dispatch, type FormEvent, type SetSt
 
 export type AdminPriority = "高" | "中" | "低";
 
+export type Project = {
+  id: number;
+  name: string;
+  isEnded: boolean;
+};
+
+export const initialProjects: Project[] = [
+  { id: 1, name: "mytasks 開発", isEnded: false },
+  { id: 2, name: "事務作業", isEnded: false },
+  { id: 3, name: "個人", isEnded: false },
+  { id: 4, name: "学習", isEnded: false },
+];
+
 export type RoutineDateRule =
   | { type: "daily" }
   | { type: "weekday"; weekday: number }
@@ -17,7 +30,7 @@ export type RoutineDateRule =
 export type RoutineTemplate = {
   id: number;
   name: string;
-  project: string;
+  projectId: number;
   tags: string[];
   priority: AdminPriority;
   estimate: number;
@@ -31,10 +44,10 @@ export const initialWorkplaces = ["職場", "自宅"];
 export const defaultWorkplace = "職場";
 
 export const initialRoutineTemplates: RoutineTemplate[] = [
-  { id: 101, name: "受信箱を整理する", project: "事務作業", tags: ["ルーティン"], priority: "中", estimate: 15, note: "重要なメールにフラグを付ける", dateRule: { type: "daily" }, workplaceId: null, nonWorkingPolicy: "skip" },
-  { id: 102, name: "週次の予定を確認する", project: "mytasks 開発", tags: ["確認"], priority: "中", estimate: 20, note: "", dateRule: { type: "week-first" }, workplaceId: "職場", nonWorkingPolicy: "next" },
-  { id: 103, name: "月次の経費をまとめる", project: "事務作業", tags: ["月次", "経理"], priority: "高", estimate: 45, note: "領収書を確認する", dateRule: { type: "month-last" }, workplaceId: "職場", nonWorkingPolicy: "previous" },
-  { id: 104, name: "植物に水をあげる", project: "個人", tags: ["自宅"], priority: "低", estimate: 5, note: "", dateRule: { type: "weekday", weekday: 6 }, workplaceId: "自宅", nonWorkingPolicy: "skip" },
+  { id: 101, name: "受信箱を整理する", projectId: 2, tags: ["ルーティン"], priority: "中", estimate: 15, note: "重要なメールにフラグを付ける", dateRule: { type: "daily" }, workplaceId: null, nonWorkingPolicy: "skip" },
+  { id: 102, name: "週次の予定を確認する", projectId: 1, tags: ["確認"], priority: "中", estimate: 20, note: "", dateRule: { type: "week-first" }, workplaceId: "職場", nonWorkingPolicy: "next" },
+  { id: 103, name: "月次の経費をまとめる", projectId: 2, tags: ["月次", "経理"], priority: "高", estimate: 45, note: "領収書を確認する", dateRule: { type: "month-last" }, workplaceId: "職場", nonWorkingPolicy: "previous" },
+  { id: 104, name: "植物に水をあげる", projectId: 3, tags: ["自宅"], priority: "低", estimate: 5, note: "", dateRule: { type: "weekday", weekday: 6 }, workplaceId: "自宅", nonWorkingPolicy: "skip" },
 ];
 
 const weekdayNames = ["日", "月", "火", "水", "木", "金", "土"];
@@ -76,6 +89,7 @@ function dateRuleDescription(rule: RoutineDateRule) {
 
 type CalendarAdminViewProps = {
   year: number;
+  currentYear: number;
   onYearChange: (year: number) => void;
   selectedDate: string;
   onSelectedDateChange: (date: string) => void;
@@ -87,7 +101,7 @@ type CalendarAdminViewProps = {
   defaultPlace: string;
 };
 
-export function CalendarAdminView({ year, onYearChange, selectedDate, onSelectedDateChange, nonWorkingDates, setNonWorkingDates, workplaceByDate, setWorkplaceByDate, workplaces, defaultPlace }: CalendarAdminViewProps) {
+export function CalendarAdminView({ year, currentYear, onYearChange, selectedDate, onSelectedDateChange, nonWorkingDates, setNonWorkingDates, workplaceByDate, setWorkplaceByDate, workplaces, defaultPlace }: CalendarAdminViewProps) {
   const [yearDraft, setYearDraft] = useState(String(year));
   const [selectedWeekdays, setSelectedWeekdays] = useState<number[]>([]);
   const [weekdayAction, setWeekdayAction] = useState<"nonworking" | "working" | "workplace">("nonworking");
@@ -96,19 +110,22 @@ export function CalendarAdminView({ year, onYearChange, selectedDate, onSelected
 
   const selectedLocation = workplaceByDate[selectedDate] ?? "";
   const selectedIsNonWorking = nonWorkingDates.has(selectedDate);
+  const isReadOnlyYear = year < currentYear;
+  const maxEditableYear = currentYear + 1;
 
   useEffect(() => setYearDraft(String(year)), [year]);
 
   const changeYear = (nextYear: number) => {
-    if (!Number.isInteger(nextYear) || nextYear < 1900 || nextYear > 9999) return;
+    if (!Number.isInteger(nextYear) || nextYear < 1900 || nextYear > maxEditableYear) return;
     setYearDraft(String(nextYear));
     onYearChange(nextYear);
     onSelectedDateChange(`${nextYear}-01-01`);
+    setIsBulkOpen(false);
   };
 
   const applyYearDraft = () => {
     const nextYear = Number(yearDraft);
-    if (!Number.isInteger(nextYear) || nextYear < 1900 || nextYear > 9999) {
+    if (!Number.isInteger(nextYear) || nextYear < 1900 || nextYear > maxEditableYear) {
       setYearDraft(String(year));
       return;
     }
@@ -127,7 +144,7 @@ export function CalendarAdminView({ year, onYearChange, selectedDate, onSelected
   };
 
   const applyWeekdays = () => {
-    if (selectedWeekdays.length === 0) return;
+    if (isReadOnlyYear || selectedWeekdays.length === 0) return;
     const dates = getDatesForWeekdays();
     if (weekdayAction === "workplace") {
       setWorkplaceByDate((current) => {
@@ -148,6 +165,7 @@ export function CalendarAdminView({ year, onYearChange, selectedDate, onSelected
   };
 
   const setSelectedDateWorkStatus = (isWorking: boolean) => {
+    if (isReadOnlyYear) return;
     setNonWorkingDates((current) => {
       const next = new Set(current);
       if (isWorking) next.delete(selectedDate);
@@ -157,6 +175,7 @@ export function CalendarAdminView({ year, onYearChange, selectedDate, onSelected
   };
 
   const setSelectedDateWorkplace = (workplace: string) => {
+    if (isReadOnlyYear) return;
     setWorkplaceByDate((current) => {
       const next = { ...current };
       if (workplace) next[selectedDate] = workplace;
@@ -166,6 +185,7 @@ export function CalendarAdminView({ year, onYearChange, selectedDate, onSelected
   };
 
   const applyBulkDates = (mode: "nonworking" | "workplace", dates: string[], workplace: string) => {
+    if (isReadOnlyYear) return;
     if (mode === "nonworking") {
       setNonWorkingDates((current) => {
         const next = new Set(current);
@@ -186,26 +206,26 @@ export function CalendarAdminView({ year, onYearChange, selectedDate, onSelected
     <section className="admin-page">
       <div className="page-heading admin-page-heading">
         <div className="heading-copy"><h1>カレンダー</h1><p>稼働日と日ごとの作業場所を設定します。</p></div>
-        <div className="year-control"><button type="button" className="subtle-icon-button" onClick={() => changeYear(year - 1)} aria-label="前年">‹</button><label><span>対象年</span><input type="text" inputMode="numeric" value={yearDraft} onChange={(event) => setYearDraft(event.target.value)} onBlur={applyYearDraft} onKeyDown={(event) => { if (event.key === "Enter") { applyYearDraft(); event.currentTarget.blur(); } }} /></label><button type="button" className="subtle-icon-button" onClick={() => changeYear(year + 1)} aria-label="翌年">›</button></div>
+        <div className="year-control"><button type="button" className="subtle-icon-button" onClick={() => changeYear(year - 1)} aria-label="前年" disabled={year <= 1900}>‹</button><label><span>対象年</span><input type="text" inputMode="numeric" aria-label="対象年" value={yearDraft} onChange={(event) => setYearDraft(event.target.value)} onBlur={applyYearDraft} onKeyDown={(event) => { if (event.key === "Enter") { applyYearDraft(); event.currentTarget.blur(); } }} /></label><button type="button" className="subtle-icon-button" onClick={() => changeYear(year + 1)} aria-label="翌年" disabled={year >= maxEditableYear}>›</button>{isReadOnlyYear && <span className="calendar-readonly-note">過去年は閲覧のみ</span>}</div>
       </div>
 
       <section className="admin-card weekday-settings">
         <div className="admin-card-heading"><div><h2>曜日単位の一括設定</h2><p>{year}年の該当する日付に設定を反映します。個別の日付設定で上書きできます。</p></div></div>
         <div className="weekday-settings-controls">
           <div className="weekday-picker" role="group" aria-label="曜日を選択">
-            {weekdayNames.map((day, index) => <label className={`weekday-chip ${selectedWeekdays.includes(index) ? "selected" : ""}`} key={day}><input type="checkbox" checked={selectedWeekdays.includes(index)} onChange={() => setSelectedWeekdays((current) => current.includes(index) ? current.filter((value) => value !== index) : [...current, index])} /><span>{day}</span></label>)}
+            {weekdayNames.map((day, index) => <label className={`weekday-chip ${selectedWeekdays.includes(index) ? "selected" : ""}`} key={day}><input type="checkbox" checked={selectedWeekdays.includes(index)} disabled={isReadOnlyYear} onChange={() => setSelectedWeekdays((current) => current.includes(index) ? current.filter((value) => value !== index) : [...current, index])} /><span>{day}</span></label>)}
           </div>
           <div className="weekday-action-row">
-            <select value={weekdayAction} onChange={(event) => setWeekdayAction(event.target.value as typeof weekdayAction)} aria-label="一括設定の種類"><option value="nonworking">非稼働日にする</option><option value="working">稼働日にする</option><option value="workplace">作業場所を設定する</option></select>
-            {weekdayAction === "workplace" && <select value={weekdayWorkplace} onChange={(event) => setWeekdayWorkplace(event.target.value)} aria-label="作業場所">{workplaces.map((place) => <option key={place}>{place}</option>)}</select>}
-            <button type="button" className="secondary-button" disabled={selectedWeekdays.length === 0} onClick={applyWeekdays}>選択曜日に適用</button>
+            <select value={weekdayAction} disabled={isReadOnlyYear} onChange={(event) => setWeekdayAction(event.target.value as typeof weekdayAction)} aria-label="一括設定の種類"><option value="nonworking">非稼働日にする</option><option value="working">稼働日にする</option><option value="workplace">作業場所を設定する</option></select>
+            {weekdayAction === "workplace" && <select value={weekdayWorkplace} disabled={isReadOnlyYear} onChange={(event) => setWeekdayWorkplace(event.target.value)} aria-label="作業場所">{workplaces.map((place) => <option key={place}>{place}</option>)}</select>}
+            <button type="button" className="secondary-button" disabled={isReadOnlyYear || selectedWeekdays.length === 0} onClick={applyWeekdays}>選択曜日に適用</button>
           </div>
         </div>
       </section>
 
       <section className="calendar-admin-layout">
         <div className="admin-card annual-calendar-card">
-          <div className="admin-card-heading calendar-heading"><div><h2>{year}年</h2><p>日付を選択して稼働状況と作業場所を編集できます。</p></div><div className="calendar-legend"><span><i className="legend-working" />稼働日</span><span><i className="legend-nonworking" />非稼働日</span></div></div>
+          <div className="admin-card-heading calendar-heading"><div><h2>{year}年</h2><p>{isReadOnlyYear ? "過去年のため閲覧のみです。" : "日付を選択して稼働状況と作業場所を編集できます。"}</p></div><div className="calendar-legend"><span><i className="legend-working" />稼働日</span><span><i className="legend-nonworking" />非稼働日</span></div></div>
           <div className="annual-calendar-grid">
             {Array.from({ length: 12 }, (_, month) => <div className="calendar-month" key={month}>
               <h3>{month + 1}月</h3>
@@ -224,13 +244,13 @@ export function CalendarAdminView({ year, onYearChange, selectedDate, onSelected
               </div>
             </div>)}
           </div>
-          <div className="calendar-card-footer"><button type="button" className="text-button" onClick={() => setIsBulkOpen(true)}>日付を一括入力</button><span>非稼働日 {Array.from(nonWorkingDates).filter((date) => date.startsWith(`${year}-`)).length} 日 ・ 作業場所設定 {Object.keys(workplaceByDate).filter((date) => date.startsWith(`${year}-`)).length} 日</span></div>
+          <div className="calendar-card-footer"><button type="button" className="text-button" disabled={isReadOnlyYear} onClick={() => setIsBulkOpen(true)}>日付を一括入力</button><span>非稼働日 {Array.from(nonWorkingDates).filter((date) => date.startsWith(`${year}-`)).length} 日 ・ 作業場所設定 {Object.keys(workplaceByDate).filter((date) => date.startsWith(`${year}-`)).length} 日</span></div>
         </div>
 
         <aside className="admin-card selected-date-card">
           <div className="admin-card-heading"><div><span className="eyebrow">日付の設定</span><h2>{new Date(`${selectedDate}T00:00:00`).toLocaleDateString("ja-JP", { year: "numeric", month: "long", day: "numeric", weekday: "short" })}</h2></div></div>
-          <div className="selected-date-field"><span>稼働状況</span><strong className={selectedIsNonWorking ? "status-nonworking" : "status-working"}>{selectedIsNonWorking ? "非稼働日" : "稼働日"}</strong><button type="button" className="secondary-button" onClick={() => setSelectedDateWorkStatus(selectedIsNonWorking)}> {selectedIsNonWorking ? "稼働日にする" : "非稼働日にする"}</button></div>
-          <label className="selected-date-field"><span>作業場所</span><select value={selectedLocation} onChange={(event) => setSelectedDateWorkplace(event.target.value)}><option value="">未設定（既定：{defaultPlace}）</option>{workplaces.map((place) => <option key={place}>{place}</option>)}</select></label>
+          <div className="selected-date-field"><span>稼働状況</span><strong className={selectedIsNonWorking ? "status-nonworking" : "status-working"}>{selectedIsNonWorking ? "非稼働日" : "稼働日"}</strong><button type="button" className="secondary-button" disabled={isReadOnlyYear} onClick={() => setSelectedDateWorkStatus(selectedIsNonWorking)}> {selectedIsNonWorking ? "稼働日にする" : "非稼働日にする"}</button></div>
+          <label className="selected-date-field"><span>作業場所</span><select value={selectedLocation} disabled={isReadOnlyYear} onChange={(event) => setSelectedDateWorkplace(event.target.value)}><option value="">未設定（既定：{defaultPlace}）</option>{workplaces.map((place) => <option key={place}>{place}</option>)}</select></label>
           <div className="selected-date-note"><span>i</span><p>作業場所を未設定にすると、既定の「{defaultPlace}」が適用されます。</p></div>
         </aside>
       </section>
@@ -294,7 +314,7 @@ type RoutineManagementViewProps = {
   routines: RoutineTemplate[];
   setRoutines: Dispatch<SetStateAction<RoutineTemplate[]>>;
   workplaces: string[];
-  projects: string[];
+  projects: Project[];
 };
 
 export function RoutineManagementView({ routines, setRoutines, workplaces, projects }: RoutineManagementViewProps) {
@@ -310,14 +330,18 @@ export function RoutineManagementView({ routines, setRoutines, workplaces, proje
   })).values());
 
   const filteredRoutines = useMemo(() => routines.filter((routine) => {
-    const matchesQuery = `${routine.name} ${routine.project} ${routine.tags.join(" ")}`.toLowerCase().includes(query.toLowerCase());
+    const project = projects.find((item) => item.id === routine.projectId);
+    const projectLabel = project ? `${project.name}${project.isEnded ? "（終了）" : ""}` : "不明なプロジェクト";
+    const matchesQuery = `${routine.name} ${projectLabel} ${routine.tags.join(" ")}`.toLowerCase().includes(query.toLowerCase());
     const matchesDate = dateFilter === "all" || JSON.stringify(routine.dateRule) === dateFilter;
     const matchesWorkplace = workplaceFilter === "all" || (workplaceFilter === "any" ? routine.workplaceId === null : routine.workplaceId === workplaceFilter);
     return matchesQuery && matchesDate && matchesWorkplace;
-  }), [routines, query, dateFilter, workplaceFilter]);
+  }), [routines, query, dateFilter, workplaceFilter, projects]);
 
   const openNewRoutine = () => {
-    setEditingRoutine({ id: Date.now(), name: "", project: projects[0] ?? "", tags: [], priority: "中", estimate: 30, note: "", dateRule: { type: "daily" }, workplaceId: null, nonWorkingPolicy: "skip" });
+    const defaultProject = projects.find((project) => !project.isEnded);
+    if (!defaultProject) return;
+    setEditingRoutine({ id: Date.now(), name: "", projectId: defaultProject.id, tags: [], priority: "中", estimate: 30, note: "", dateRule: { type: "daily" }, workplaceId: null, nonWorkingPolicy: "skip" });
     setIsCreating(true);
   };
 
@@ -338,7 +362,7 @@ export function RoutineManagementView({ routines, setRoutines, workplaces, proje
   return <section className="admin-page routine-page">
     <div className="page-heading admin-page-heading">
       <div className="heading-copy"><h1>ルーチンタスク</h1><p>繰り返し実施するタスクと適用条件を管理します。</p></div>
-      <button type="button" className="primary-button" onClick={openNewRoutine}><span className="button-plus">＋</span>ルーチンタスクを追加</button>
+      <button type="button" className="primary-button" onClick={openNewRoutine} disabled={!projects.some((project) => !project.isEnded)}><span className="button-plus">＋</span>ルーチンタスクを追加</button>
     </div>
 
     <section className="admin-card routine-panel">
@@ -349,7 +373,7 @@ export function RoutineManagementView({ routines, setRoutines, workplaces, proje
       </div>
       <div className="routine-table-wrap"><table className="routine-table"><thead><tr><th>タスクテンプレート</th><th>日付条件</th><th>作業場所</th><th>非稼働日の扱い</th><th>優先度</th><th>操作</th></tr></thead><tbody>
         {filteredRoutines.map((routine) => <tr key={routine.id}>
-          <td><div className="routine-task-name">{routine.name}</div><div className="routine-task-meta">{routine.project} ・ {routine.estimate}分{routine.tags.length > 0 ? ` ・ ${routine.tags.join("、")}` : ""}</div></td>
+          <td><div className="routine-task-name">{routine.name}</div><div className="routine-task-meta">{getProjectLabel(projects, routine.projectId)} ・ {routine.estimate}分{routine.tags.length > 0 ? ` ・ ${routine.tags.join("、")}` : ""}</div></td>
           <td><span className="routine-condition-pill">{dateRuleDescription(routine.dateRule)}</span></td>
           <td>{routine.workplaceId ?? <span className="muted-text">場所を問わない</span>}</td>
           <td>{nonWorkingPolicyLabels[routine.nonWorkingPolicy]}</td>
@@ -365,10 +389,16 @@ export function RoutineManagementView({ routines, setRoutines, workplaces, proje
   </section>;
 }
 
+function getProjectLabel(projects: Project[], projectId: number) {
+  const project = projects.find((item) => item.id === projectId);
+  if (!project) return "不明なプロジェクト";
+  return `${project.name}${project.isEnded ? "（終了）" : ""}`;
+}
+
 type RoutineDialogProps = {
   routine: RoutineTemplate;
   isCreating: boolean;
-  projects: string[];
+  projects: Project[];
   workplaces: string[];
   onSave: (routine: RoutineTemplate) => void;
   onDelete?: (routine: RoutineTemplate) => void;
@@ -385,6 +415,7 @@ function emptyDateRule(type: RoutineDateRule["type"]): RoutineDateRule {
 function RoutineDialog({ routine, isCreating, projects, workplaces, onSave, onDelete, onClose }: RoutineDialogProps) {
   const [draft, setDraft] = useState(routine);
   const [tagInput, setTagInput] = useState(routine.tags.join(", "));
+  const availableProjects = projects.filter((project) => !project.isEnded || project.id === routine.projectId);
 
   const updateDateRule = (dateRule: RoutineDateRule) => setDraft((current) => ({ ...current, dateRule }));
   const setDateRuleType = (type: RoutineDateRule["type"]) => updateDateRule(emptyDateRule(type));
@@ -399,7 +430,7 @@ function RoutineDialog({ routine, isCreating, projects, workplaces, onSave, onDe
   return <div className="modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}><form className="task-dialog routine-dialog" onSubmit={submit}>
     <div className="dialog-heading"><div><span className="dialog-kicker">ROUTINE TEMPLATE</span><h2>{isCreating ? "ルーチンタスクを追加" : "ルーチンタスクを編集"}</h2></div><button type="button" className="dialog-close" onClick={onClose} aria-label="閉じる">×</button></div>
     <label className="form-field"><span>タスク名 <i>*</i></span><input required autoFocus value={draft.name} onChange={(event) => setDraft({ ...draft, name: event.target.value })} placeholder="例：週次の予定を確認する" /></label>
-    <div className="form-row"><label className="form-field"><span>プロジェクト</span><select value={draft.project} onChange={(event) => setDraft({ ...draft, project: event.target.value })}>{projects.map((project) => <option key={project}>{project}</option>)}</select></label><label className="form-field"><span>優先度</span><select value={draft.priority} onChange={(event) => setDraft({ ...draft, priority: event.target.value as AdminPriority })}><option>高</option><option>中</option><option>低</option></select></label></div>
+    <div className="form-row"><label className="form-field"><span>プロジェクト</span><select value={draft.projectId} onChange={(event) => setDraft({ ...draft, projectId: Number(event.target.value) })}>{availableProjects.map((project) => <option key={project.id} value={project.id}>{project.name}{project.isEnded ? "（終了）" : ""}</option>)}</select></label><label className="form-field"><span>優先度</span><select value={draft.priority} onChange={(event) => setDraft({ ...draft, priority: event.target.value as AdminPriority })}><option>高</option><option>中</option><option>低</option></select></label></div>
     <div className="form-row"><label className="form-field"><span>見積もり（分）</span><input type="number" min="1" value={draft.estimate} onChange={(event) => setDraft({ ...draft, estimate: Math.max(1, Number(event.target.value)) })} /></label><label className="form-field"><span>タグ <small>カンマ区切り</small></span><input value={tagInput} onChange={(event) => setTagInput(event.target.value)} placeholder="確認, 月次" /></label></div>
     <label className="form-field"><span>備考（メモ）</span><textarea rows={2} value={draft.note} onChange={(event) => setDraft({ ...draft, note: event.target.value })} placeholder="タスクに引き継ぐメモ" /></label>
     <div className="form-section-title"><h3>適用条件</h3><span>日付条件は1つ設定できます</span></div>
