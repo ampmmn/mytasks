@@ -1,0 +1,193 @@
+import { useState, type Dispatch, type FormEvent, type SetStateAction } from "react";
+import type { PriorityEntry } from "./appSettings";
+import type { Project } from "./AdminViews";
+import "./taskSets.css";
+
+export type TaskSetTask = {
+  id: number;
+  name: string;
+  projectId: number;
+  tags: string[];
+  priorityId: number;
+  estimate: number;
+  note: string;
+};
+
+export type TaskSet = {
+  id: number;
+  name: string;
+  tasks: TaskSetTask[];
+};
+
+type TaskSetManagementViewProps = {
+  taskSets: TaskSet[];
+  setTaskSets: Dispatch<SetStateAction<TaskSet[]>>;
+  projects: Project[];
+  priorities: PriorityEntry[];
+  defaultPriorityId: number;
+  defaultTaskEstimateMinutes: number;
+  onTagsChanged: (tags: string[]) => void;
+};
+
+const getProjectLabel = (projects: Project[], projectId: number) => {
+  const project = projects.find((item) => item.id === projectId);
+  return project ? `${project.name}${project.isEnded ? "（終了）" : ""}` : "不明なプロジェクト";
+};
+
+let lastGeneratedId = 0;
+const nextId = (ids: number[]) => {
+  const maximumExistingId = ids.reduce((maximum, id) => Math.max(maximum, id), 0);
+  lastGeneratedId = Math.max(Date.now() * 100, lastGeneratedId, maximumExistingId) + 1;
+  return lastGeneratedId;
+};
+
+export function TaskSetManagementView({ taskSets, setTaskSets, projects, priorities, defaultPriorityId, defaultTaskEstimateMinutes, onTagsChanged }: TaskSetManagementViewProps) {
+  const [editingSet, setEditingSet] = useState<TaskSet | null>(null);
+  const [isCreatingSet, setIsCreatingSet] = useState(false);
+  const [editingTask, setEditingTask] = useState<{ taskSetId: number; task: TaskSetTask } | null>(null);
+
+  const openNewSet = () => {
+    setEditingSet({ id: nextId(taskSets.map((taskSet) => taskSet.id)), name: "", tasks: [] });
+    setIsCreatingSet(true);
+  };
+
+  const openNewTask = (taskSet: TaskSet) => {
+    const project = projects.find((item) => !item.isEnded);
+    if (!project) return;
+    const itemIds = taskSets.flatMap((item) => item.tasks.map((task) => task.id));
+    setEditingTask({
+      taskSetId: taskSet.id,
+      task: { id: nextId(itemIds), name: "", projectId: project.id, tags: [], priorityId: defaultPriorityId, estimate: defaultTaskEstimateMinutes, note: "" },
+    });
+  };
+
+  const saveSet = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!editingSet) return;
+    const name = editingSet.name.trim();
+    if (!name || taskSets.some((item) => item.id !== editingSet.id && item.name.toLocaleLowerCase("ja") === name.toLocaleLowerCase("ja"))) return;
+    const next = { ...editingSet, name };
+    setTaskSets((current) => isCreatingSet || !current.some((item) => item.id === next.id)
+      ? [...current, next]
+      : current.map((item) => item.id === next.id ? next : item));
+    setEditingSet(null);
+    setIsCreatingSet(false);
+  };
+
+  const saveTask = (task: TaskSetTask) => {
+    if (!editingTask) return;
+    onTagsChanged(task.tags);
+    setTaskSets((current) => current.map((taskSet) => taskSet.id === editingTask.taskSetId
+      ? { ...taskSet, tasks: taskSet.tasks.some((item) => item.id === task.id)
+        ? taskSet.tasks.map((item) => item.id === task.id ? task : item)
+        : [...taskSet.tasks, task] }
+      : taskSet));
+    setEditingTask(null);
+  };
+
+  const deleteSet = (taskSet: TaskSet) => {
+    setTaskSets((current) => current.filter((item) => item.id !== taskSet.id));
+  };
+
+  const deleteTask = (taskSetId: number, taskId: number) => {
+    setTaskSets((current) => current.map((taskSet) => taskSet.id === taskSetId
+      ? { ...taskSet, tasks: taskSet.tasks.filter((item) => item.id !== taskId) }
+      : taskSet));
+  };
+
+  const moveTask = (taskSetId: number, taskId: number, offset: -1 | 1) => {
+    setTaskSets((current) => current.map((taskSet) => {
+      if (taskSet.id !== taskSetId) return taskSet;
+      const index = taskSet.tasks.findIndex((item) => item.id === taskId);
+      const target = index + offset;
+      if (index < 0 || target < 0 || target >= taskSet.tasks.length) return taskSet;
+      const tasks = [...taskSet.tasks];
+      [tasks[index], tasks[target]] = [tasks[target], tasks[index]];
+      return { ...taskSet, tasks };
+    }));
+  };
+
+  return <section className="admin-page task-set-page">
+    <div className="page-heading admin-page-heading">
+      <div className="heading-copy"><h1>タスクセット</h1><p>不定期に発生する一連の作業をセットとして登録し、必要なときにまとめて追加します。</p></div>
+      <button type="button" className="primary-button" onClick={openNewSet}><span className="button-plus">＋</span>タスクセットを追加</button>
+    </div>
+    <div className="task-set-list">
+      {taskSets.map((taskSet) => <section className="admin-card task-set-card" key={taskSet.id}>
+        <div className="task-set-card-heading">
+          <div><h2>{taskSet.name}</h2><p>{taskSet.tasks.length} 件のタスク</p></div>
+          <div className="task-set-card-actions">
+            <button type="button" onClick={() => { setEditingSet(taskSet); setIsCreatingSet(false); }}>名称変更</button>
+            <button type="button" onClick={() => openNewTask(taskSet)} disabled={!projects.some((project) => !project.isEnded)}>タスクを追加</button>
+            <button type="button" className="task-set-delete" onClick={() => deleteSet(taskSet)}>削除</button>
+          </div>
+        </div>
+        {taskSet.tasks.length > 0 ? <div className="routine-table-wrap"><table className="routine-table task-set-table"><thead><tr><th>タスク</th><th>プロジェクト</th><th>優先度</th><th>見積もり</th><th>操作</th></tr></thead><tbody>
+          {taskSet.tasks.map((task, index) => {
+            const priority = priorities.find((item) => item.id === task.priorityId);
+            return <tr key={task.id}>
+              <td><div className="routine-task-name">{task.name}</div>{task.tags.length > 0 && <div className="routine-task-meta">{task.tags.join("、")}</div>}</td>
+              <td>{getProjectLabel(projects, task.projectId)}</td>
+              <td>{priority ? `${priority.name}${priority.isDeleted ? "（削除済み）" : ""}` : "不明"}</td>
+              <td>{task.estimate}分</td>
+              <td><div className="task-set-item-actions">
+                <button type="button" onClick={() => moveTask(taskSet.id, task.id, -1)} disabled={index === 0} aria-label={`${task.name}を上へ移動`}>↑</button>
+                <button type="button" onClick={() => moveTask(taskSet.id, task.id, 1)} disabled={index === taskSet.tasks.length - 1} aria-label={`${task.name}を下へ移動`}>↓</button>
+                <button type="button" onClick={() => setEditingTask({ taskSetId: taskSet.id, task })}>編集</button>
+                <button type="button" className="task-set-delete" onClick={() => deleteTask(taskSet.id, task.id)}>削除</button>
+              </div></td>
+            </tr>;
+          })}
+        </tbody></table></div> : <div className="task-set-empty">このセットにタスクはありません。</div>}
+      </section>)}
+      {taskSets.length === 0 && <section className="admin-card task-set-empty-state"><strong>タスクセットがありません</strong><p>申請作業や対応手順など、まとめて追加したいタスクを登録できます。</p><button type="button" className="text-button" onClick={openNewSet}>最初のタスクセットを作成</button></section>}
+    </div>
+    {editingSet && <TaskSetNameDialog taskSet={editingSet} isCreating={isCreatingSet} taskSets={taskSets} onChange={setEditingSet} onSave={saveSet} onClose={() => { setEditingSet(null); setIsCreatingSet(false); }} />}
+    {editingTask && <TaskSetTaskDialog task={editingTask.task} projects={projects} priorities={priorities} onSave={saveTask} onClose={() => setEditingTask(null)} />}
+  </section>;
+}
+
+function TaskSetNameDialog({ taskSet, isCreating, taskSets, onChange, onSave, onClose }: {
+  taskSet: TaskSet;
+  isCreating: boolean;
+  taskSets: TaskSet[];
+  onChange: (taskSet: TaskSet) => void;
+  onSave: (event: FormEvent<HTMLFormElement>) => void;
+  onClose: () => void;
+}) {
+  const duplicate = taskSet.name.trim() !== "" && taskSets.some((item) => item.id !== taskSet.id && item.name.toLocaleLowerCase("ja") === taskSet.name.trim().toLocaleLowerCase("ja"));
+  return <div className="modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}><form className="task-dialog task-set-name-dialog" onSubmit={onSave}>
+    <div className="dialog-heading"><div><span className="dialog-kicker">TASK SET</span><h2>{isCreating ? "タスクセットを追加" : "タスクセット名を変更"}</h2></div><button type="button" className="dialog-close" onClick={onClose} aria-label="閉じる">×</button></div>
+    <label className="form-field"><span>セット名 <i>*</i></span><input required autoFocus value={taskSet.name} onChange={(event) => onChange({ ...taskSet, name: event.target.value })} placeholder="例：クレーム対応" /></label>
+    {duplicate && <p className="task-set-form-error" role="alert">同じ名前のタスクセットがすでにあります。</p>}
+    <div className="dialog-footer"><span className="required-note"><i>*</i> 必須項目</span><div><button type="button" className="cancel-button" onClick={onClose}>キャンセル</button><button type="submit" className="primary-button" disabled={!taskSet.name.trim() || duplicate}>{isCreating ? "追加する" : "変更を保存"}</button></div></div>
+  </form></div>;
+}
+
+function TaskSetTaskDialog({ task, projects, priorities, onSave, onClose }: {
+  task: TaskSetTask;
+  projects: Project[];
+  priorities: PriorityEntry[];
+  onSave: (task: TaskSetTask) => void;
+  onClose: () => void;
+}) {
+  const [draft, setDraft] = useState(task);
+  const [tagInput, setTagInput] = useState(task.tags.join(", "));
+  const availableProjects = projects.filter((project) => !project.isEnded || project.id === task.projectId);
+  const availablePriorities = [...priorities].filter((priority) => !priority.isDeleted || priority.id === task.priorityId).sort((left, right) => left.sortOrder - right.sortOrder);
+  const submit = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const name = draft.name.trim();
+    if (!name) return;
+    onSave({ ...draft, name, tags: tagInput.split(",").map((tag) => tag.trim()).filter(Boolean) });
+  };
+
+  return <div className="modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}><form className="task-dialog task-set-task-dialog" onSubmit={submit}>
+    <div className="dialog-heading"><div><span className="dialog-kicker">TASK SET ITEM</span><h2>{task.name ? "セット内タスクを編集" : "セット内タスクを追加"}</h2></div><button type="button" className="dialog-close" onClick={onClose} aria-label="閉じる">×</button></div>
+    <label className="form-field"><span>タスク名 <i>*</i></span><input required autoFocus value={draft.name} onChange={(event) => setDraft({ ...draft, name: event.target.value })} placeholder="例：状況を確認する" /></label>
+    <div className="form-row"><label className="form-field"><span>プロジェクト</span><select value={draft.projectId} onChange={(event) => setDraft({ ...draft, projectId: Number(event.target.value) })}>{availableProjects.map((project) => <option key={project.id} value={project.id}>{project.name}{project.isEnded ? "（終了）" : ""}</option>)}</select></label><label className="form-field"><span>優先度</span><select value={draft.priorityId} onChange={(event) => setDraft({ ...draft, priorityId: Number(event.target.value) })}>{availablePriorities.map((priority) => <option key={priority.id} value={priority.id}>{priority.name}{priority.isDeleted ? "（削除済み）" : ""}</option>)}</select></label></div>
+    <div className="form-row"><label className="form-field"><span>見積もり（分）</span><input type="number" min="1" value={draft.estimate} onChange={(event) => setDraft({ ...draft, estimate: Math.max(1, Number(event.target.value)) })} /></label><label className="form-field"><span>タグ <small>カンマ区切り</small></span><input value={tagInput} onChange={(event) => setTagInput(event.target.value)} placeholder="確認, 申請" /></label></div>
+    <label className="form-field"><span>備考（メモ）</span><textarea rows={2} value={draft.note} onChange={(event) => setDraft({ ...draft, note: event.target.value })} placeholder="タスクに引き継ぐメモ" /></label>
+    <div className="dialog-footer"><span className="required-note"><i>*</i> 必須項目</span><div><button type="button" className="cancel-button" onClick={onClose}>キャンセル</button><button type="submit" className="primary-button">保存する</button></div></div>
+  </form></div>;
+}

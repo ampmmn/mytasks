@@ -16,6 +16,7 @@ export type PersistedAppState = {
   nonWorkingDates: string[];
   workplaceByDate: Record<string, string>;
   routines: unknown[];
+  taskSets: unknown[];
   projects: unknown[];
   sidebarTags: string[];
 };

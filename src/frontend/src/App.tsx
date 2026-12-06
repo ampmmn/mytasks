@@ -6,6 +6,7 @@ import { BackendUnavailableError, loadApplicationState, saveApplicationState, ty
 import "./appSettings.css";
 import { addWorkingMinutes, moveToNextWorkTime } from "./breakSchedule";
 import { getRoutineOccurrencesForDate, type RoutineOccurrence } from "./routineSchedule";
+import { TaskSetManagementView, type TaskSet } from "./TaskSetManagementView";
 
 type Status = "未着手" | "作業中" | "中断" | "完了";
 type Task = {
@@ -191,6 +192,7 @@ function App() {
   const [nonWorkingDates, setNonWorkingDates] = useState<Set<string>>(new Set());
   const [workplaceByDate, setWorkplaceByDate] = useState<Record<string, string>>({});
   const [routines, setRoutines] = useState<RoutineTemplate[]>(initialRoutineTemplates);
+  const [taskSets, setTaskSets] = useState<TaskSet[]>([]);
   const [projects, setProjects] = useState<Project[]>(initialProjects);
   const [editingTask, setEditingTask] = useState<Task | null>(null);
   const [isCreating, setIsCreating] = useState(false);
@@ -309,6 +311,7 @@ function App() {
           setNonWorkingDates(new Set(state.nonWorkingDates ?? []));
           setWorkplaceByDate(state.workplaceByDate ?? {});
           setRoutines((state.routines ?? []) as RoutineTemplate[]);
+          setTaskSets((state.taskSets ?? []) as TaskSet[]);
           setProjects(((state.projects ?? [{ id: 1, name: "個人", description: "", isEnded: false }]) as Project[]).map((project) => ({ ...project, description: project.description ?? "" })));
           setSidebarTags(state.sidebarTags ?? []);
           setSelectedTaskId(null);
@@ -330,6 +333,7 @@ function App() {
           setNonWorkingDates(new Set());
           setWorkplaceByDate({});
           setRoutines([]);
+          setTaskSets([]);
           setProjects([{ id: 1, name: "個人", description: "", isEnded: false }]);
           setSidebarTags([]);
           setSelectedTaskId(null);
@@ -365,9 +369,10 @@ function App() {
     nonWorkingDates: Array.from(nonWorkingDates),
     workplaceByDate,
     routines,
+    taskSets,
     projects,
     sidebarTags,
-  }), [taskEntities, taskIdsByDate, taskExecutions, taskDeferrals, plannedEndTimes, defaultPlannedEndTime, defaultTaskEstimateMinutes, theme, priorityEntries, defaultPriorityId, breakPeriods, workplaceSettings, defaultWorkplace, tagSettings, nonWorkingDates, workplaceByDate, routines, projects, sidebarTags]);
+  }), [taskEntities, taskIdsByDate, taskExecutions, taskDeferrals, plannedEndTimes, defaultPlannedEndTime, defaultTaskEstimateMinutes, theme, priorityEntries, defaultPriorityId, breakPeriods, workplaceSettings, defaultWorkplace, tagSettings, nonWorkingDates, workplaceByDate, routines, taskSets, projects, sidebarTags]);
 
   useEffect(() => {
     if (!persistenceReady || !persistenceAvailableRef.current) return;
@@ -589,8 +594,10 @@ function App() {
   };
 
   const confirmRoutineLoad = () => {
+    const largestExistingTaskId = Object.keys(taskEntities).reduce((maximum, id) => Math.max(maximum, Number(id)), 0);
+    const nextTaskId = Math.max(Date.now() * 100, largestExistingTaskId) + 1;
     const newTasks = routineLoadOccurrences.filter((occurrence) => !occurrence.loaded).map(({ routine, scheduledDate }, index): Task => ({
-      id: Date.now() * 100 + index,
+      id: nextTaskId + index,
       name: routine.name,
       projectId: routine.projectId,
       tags: [...routine.tags],
@@ -611,6 +618,29 @@ function App() {
     }
     setQuery("");
     setSelectedProjectId(null);
+    setIsRoutineLoadOpen(false);
+  };
+
+  const confirmTaskSetLoad = (taskSetId: number) => {
+    const taskSet = taskSets.find((item) => item.id === taskSetId);
+    if (!taskSet || taskSet.tasks.length === 0) return;
+    const largestExistingTaskId = Object.keys(taskEntities).reduce((maximum, id) => Math.max(maximum, Number(id)), 0);
+    const nextTaskId = Math.max(Date.now() * 100, largestExistingTaskId) + 1;
+    const tasksToAdd: Task[] = taskSet.tasks.map((item, index) => ({
+      id: nextTaskId + index,
+      name: item.name,
+      projectId: item.projectId,
+      tags: [...item.tags],
+      priorityId: item.priorityId,
+      estimate: item.estimate,
+      note: item.note,
+    }));
+    setTaskEntities((current) => ({ ...current, ...Object.fromEntries(tasksToAdd.map((task) => [task.id, task])) }));
+    setTaskIdsByDate((current) => ({ ...current, [selectedDate]: [...(current[selectedDate] ?? []), ...tasksToAdd.map((task) => task.id)] }));
+    setSelectedTaskId(tasksToAdd[0].id);
+    setQuery("");
+    setSelectedProjectId(null);
+    setSelectedTag(null);
     setIsRoutineLoadOpen(false);
   };
 
@@ -1000,6 +1030,7 @@ function App() {
           <button className={`nav-item ${activeView === "レポート" ? "active" : ""}`} onClick={() => setActiveView("レポート")}><span className="nav-icon">▥</span><span>レポート</span></button>
           <button className={`nav-item ${activeView === "カレンダー" ? "active" : ""}`} onClick={() => setActiveView("カレンダー")}><span className="nav-icon">▦</span><span>カレンダー</span></button>
           <button className={`nav-item ${activeView === "ルーチンタスク" ? "active" : ""}`} onClick={() => setActiveView("ルーチンタスク")}><span className="nav-icon">↻</span><span>ルーチンタスク</span><span className="nav-count">{routines.length}</span></button>
+          <button className={`nav-item ${activeView === "タスクセット" ? "active" : ""}`} onClick={() => setActiveView("タスクセット")}><span className="nav-icon">▤</span><span>タスクセット</span><span className="nav-count">{taskSets.length}</span></button>
           <button className={`nav-item ${activeView === "アプリ設定" ? "active" : ""}`} onClick={() => setActiveView("アプリ設定")}><span className="nav-icon">⚙</span><span>アプリ設定</span></button>
         </nav>
         <div className="sidebar-section-heading"><span>プロジェクト</span><button aria-label="プロジェクトを管理" title="プロジェクトを管理" onClick={() => setIsProjectManagerOpen(true)}>···</button></div>
@@ -1027,7 +1058,7 @@ function App() {
         {activeView === "今日のタスク" ? <>
           <section className="page-heading">
             <div className="heading-copy"><h1>{selectedDate === localDate(today) ? "今日のタスク" : `${dateLabel}のタスク`}</h1></div>
-            <div className="page-heading-actions"><button className="secondary-button routine-load-trigger" onClick={openRoutineLoad} disabled={isReadOnly} title={isPersistentApplication ? "Ctrl+L" : "Alt+L"}>↻ ルーチンをロード</button><button className="primary-button" onClick={openNewTask} disabled={isReadOnly || activeProjects.length === 0}><span className="button-plus">＋</span>タスクを追加</button></div>
+            <div className="page-heading-actions"><button className="secondary-button routine-load-trigger" onClick={openRoutineLoad} disabled={isReadOnly} title={isPersistentApplication ? "Ctrl+L" : "Alt+L"}>↻ タスクをロード</button><button className="primary-button" onClick={openNewTask} disabled={isReadOnly || activeProjects.length === 0}><span className="button-plus">＋</span>タスクを追加</button></div>
           </section>
 
           <section className="date-toolbar">
@@ -1065,19 +1096,19 @@ function App() {
                 <td className="row-actions"><button className="row-action-button" disabled={isReadOnly || task.isDeferred || task.status === "完了"} onClick={() => updateStatus(task)} title={task.status === "作業中" ? "中断" : task.status === "完了" ? "完了済み" : "着手"}>{task.status === "作業中" ? "Ⅱ" : task.status === "完了" ? "✓" : "▶"}</button><button className="row-complete-button" disabled={isReadOnly || task.isDeferred || task.status === "完了"} onClick={() => finishTask(task)} title="終了">✓</button><button className="row-more" disabled={isReadOnly} onClick={() => openTaskEditor(task)} aria-label="タスクを編集">···</button></td>
               </tr>)}
             </tbody></table>
-            {visibleTasks.length === 0 && <div className="empty-state"><span>{tasks.length === 0 && !hasOnlyHiddenTasks ? "▤" : "⌕"}</span><strong>{hasOnlyHiddenTasks ? "完了・延期分は非表示です" : tasks.length === 0 ? "この日のタスクはありません" : "タスクが見つかりません"}</strong><p>{hasOnlyHiddenTasks ? "「完了・延期分を非表示」をオフにすると、該当タスクを表示できます。" : tasks.length === 0 ? "ルーチンタスクをロードするか、新しいタスクを追加してください。" : "検索条件を変えるか、新しいタスクを追加してください。"}</p>{tasks.length === 0 && !hasOnlyHiddenTasks ? !isReadOnly && <button onClick={openRoutineLoad}>ルーチンタスクをロード</button> : !hasOnlyHiddenTasks && <button onClick={() => { setQuery(""); setSelectedProjectId(null); setSelectedTag(null); }}>検索条件をクリア</button>}</div>}
+            {visibleTasks.length === 0 && <div className="empty-state"><span>{tasks.length === 0 && !hasOnlyHiddenTasks ? "▤" : "⌕"}</span><strong>{hasOnlyHiddenTasks ? "完了・延期分は非表示です" : tasks.length === 0 ? "この日のタスクはありません" : "タスクが見つかりません"}</strong><p>{hasOnlyHiddenTasks ? "「完了・延期分を非表示」をオフにすると、該当タスクを表示できます。" : tasks.length === 0 ? "ルーチンタスクまたはタスクセットをロードするか、新しいタスクを追加してください。" : "検索条件を変えるか、新しいタスクを追加してください。"}</p>{tasks.length === 0 && !hasOnlyHiddenTasks ? !isReadOnly && <button onClick={openRoutineLoad}>タスクをロード</button> : !hasOnlyHiddenTasks && <button onClick={() => { setQuery(""); setSelectedProjectId(null); setSelectedTag(null); }}>検索条件をクリア</button>}</div>}
             </div>
             {!isReadOnly && <button className="add-task-row" onClick={openNewTask} disabled={activeProjects.length === 0}><span>＋</span>タスクを追加</button>}
             <div className="task-panel-footer"><span><span className="footer-dot" /> 見込時刻は作業中タスクを先頭に、休憩時間を除いて見積作業時間を加算</span><span>{isPersistentApplication ? "変更はSQLiteデータベースに保存" : "変更はブラウザー内の仮データに反映"}</span></div>
           </section>
-        </> : activeView === "カレンダー" ? <CalendarAdminView year={calendarYear} currentYear={currentTime.getFullYear()} onYearChange={setCalendarYear} selectedDate={calendarSelectedDate} onSelectedDateChange={setCalendarSelectedDate} nonWorkingDates={nonWorkingDates} setNonWorkingDates={setNonWorkingDates} workplaceByDate={workplaceByDate} setWorkplaceByDate={setWorkplaceByDate} workplaces={activeWorkplaces} deletedWorkplaces={deletedWorkplaceNames} defaultPlace={defaultWorkplace} /> : activeView === "ルーチンタスク" ? <RoutineManagementView routines={routines} setRoutines={setRoutines} workplaces={activeWorkplaces} deletedWorkplaces={deletedWorkplaceNames} deletedTags={deletedTagNames} projects={projects} priorities={priorityEntries} defaultPriorityId={defaultPriorityId} onTagsChanged={registerTags} defaultTaskEstimateMinutes={defaultTaskEstimateMinutes} /> : activeView === "アプリ設定" ? <AppSettingsView theme={theme} onThemeChange={setTheme} defaultPlannedEndTime={defaultPlannedEndTime} onDefaultPlannedEndTimeChange={setDefaultPlannedEndTime} defaultTaskEstimateMinutes={defaultTaskEstimateMinutes} onDefaultTaskEstimateMinutesChange={setDefaultTaskEstimateMinutes} priorities={priorityEntries} defaultPriorityId={defaultPriorityId} onDefaultPriorityChange={setDefaultPriorityId} onAddPriority={addPriority} onUpdatePriority={updatePriority} onDeletePriority={deletePriority} onRestorePriority={restorePriority} onMovePriority={movePriority} breakPeriods={breakPeriods} onAddBreakPeriod={addBreakPeriod} onUpdateBreakPeriod={updateBreakPeriod} onDeleteBreakPeriod={deleteBreakPeriod} workplaces={sortedWorkplaceSettings} defaultWorkplace={defaultWorkplace} onDefaultWorkplaceChange={setDefaultWorkplace} onAddWorkplace={addWorkplace} onRenameWorkplace={renameWorkplace} onDeleteWorkplace={deleteWorkplace} onRestoreWorkplace={restoreWorkplace} tags={tagSettings} onAddTag={addTag} onRenameTag={renameTag} onDeleteTag={deleteTag} onRestoreTag={restoreTag} databasePath={databasePath} onDatabasePathChange={setDatabasePath} /> : <section className="placeholder-view"><div className="placeholder-icon">▥</div><div className="eyebrow">COMING SOON</div><h1>レポート</h1><p>タスクの実施状況を振り返る画面を、これから一緒に考えていきましょう。</p><button className="secondary-button" onClick={() => setActiveView("今日のタスク")}>今日のタスクに戻る</button></section>}
+        </> : activeView === "カレンダー" ? <CalendarAdminView year={calendarYear} currentYear={currentTime.getFullYear()} onYearChange={setCalendarYear} selectedDate={calendarSelectedDate} onSelectedDateChange={setCalendarSelectedDate} nonWorkingDates={nonWorkingDates} setNonWorkingDates={setNonWorkingDates} workplaceByDate={workplaceByDate} setWorkplaceByDate={setWorkplaceByDate} workplaces={activeWorkplaces} deletedWorkplaces={deletedWorkplaceNames} defaultPlace={defaultWorkplace} /> : activeView === "ルーチンタスク" ? <RoutineManagementView routines={routines} setRoutines={setRoutines} workplaces={activeWorkplaces} deletedWorkplaces={deletedWorkplaceNames} deletedTags={deletedTagNames} projects={projects} priorities={priorityEntries} defaultPriorityId={defaultPriorityId} onTagsChanged={registerTags} defaultTaskEstimateMinutes={defaultTaskEstimateMinutes} /> : activeView === "タスクセット" ? <TaskSetManagementView taskSets={taskSets} setTaskSets={setTaskSets} projects={projects} priorities={priorityEntries} defaultPriorityId={defaultPriorityId} defaultTaskEstimateMinutes={defaultTaskEstimateMinutes} onTagsChanged={registerTags} /> : activeView === "アプリ設定" ? <AppSettingsView theme={theme} onThemeChange={setTheme} defaultPlannedEndTime={defaultPlannedEndTime} onDefaultPlannedEndTimeChange={setDefaultPlannedEndTime} defaultTaskEstimateMinutes={defaultTaskEstimateMinutes} onDefaultTaskEstimateMinutesChange={setDefaultTaskEstimateMinutes} priorities={priorityEntries} defaultPriorityId={defaultPriorityId} onDefaultPriorityChange={setDefaultPriorityId} onAddPriority={addPriority} onUpdatePriority={updatePriority} onDeletePriority={deletePriority} onRestorePriority={restorePriority} onMovePriority={movePriority} breakPeriods={breakPeriods} onAddBreakPeriod={addBreakPeriod} onUpdateBreakPeriod={updateBreakPeriod} onDeleteBreakPeriod={deleteBreakPeriod} workplaces={sortedWorkplaceSettings} defaultWorkplace={defaultWorkplace} onDefaultWorkplaceChange={setDefaultWorkplace} onAddWorkplace={addWorkplace} onRenameWorkplace={renameWorkplace} onDeleteWorkplace={deleteWorkplace} onRestoreWorkplace={restoreWorkplace} tags={tagSettings} onAddTag={addTag} onRenameTag={renameTag} onDeleteTag={deleteTag} onRestoreTag={restoreTag} databasePath={databasePath} onDatabasePathChange={setDatabasePath} /> : <section className="placeholder-view"><div className="placeholder-icon">▥</div><div className="eyebrow">COMING SOON</div><h1>レポート</h1><p>タスクの実施状況を振り返る画面を、これから一緒に考えていきましょう。</p><button className="secondary-button" onClick={() => setActiveView("今日のタスク")}>今日のタスクに戻る</button></section>}
       </main>
 
       {(editingTask || isCreating) && editingTask && <TaskDialog key={editingTask.id} task={editingTask} status={getTaskEntry(editingTask, selectedDate, taskExecutions).status} executions={taskExecutions.filter((execution) => execution.taskId === editingTask.id)} isCreating={isCreating} initialFocus={dialogFocus} projects={projects} priorities={priorityEntries} onSave={saveTask} onDelete={isCreating ? undefined : deleteTask} onClose={() => { setEditingTask(null); setIsCreating(false); setInsertPosition(null); }} />}
       {isHelpOpen && <ShortcutHelpDialog routineLoadShortcut={isPersistentApplication ? "Ctrl+L" : "Alt+L"} onClose={() => setIsHelpOpen(false)} />}
       {isTagManagerOpen && <TagVisibilityDialog tags={activeTags} visibleTags={sidebarTags} onToggle={toggleSidebarTag} onClose={() => setIsTagManagerOpen(false)} />}
       {isProjectManagerOpen && <ProjectManagerDialog projects={projects} onAdd={addProject} onUpdate={updateProject} onEnd={endProject} onRestore={restoreProject} onClose={() => setIsProjectManagerOpen(false)} />}
-      {isRoutineLoadOpen && <RoutineLoadDialog targetDate={selectedDate} occurrences={routineLoadOccurrences} projects={projects} priorities={priorityEntries} onConfirm={confirmRoutineLoad} onClose={() => setIsRoutineLoadOpen(false)} />}
+      {isRoutineLoadOpen && <RoutineLoadDialog targetDate={selectedDate} occurrences={routineLoadOccurrences} taskSets={taskSets} projects={projects} priorities={priorityEntries} onConfirm={confirmRoutineLoad} onConfirmTaskSet={confirmTaskSetLoad} onClose={() => setIsRoutineLoadOpen(false)} />}
     </div>
   );
 }
@@ -1249,16 +1280,21 @@ function TaskDialog({ task, status, executions, isCreating, initialFocus, projec
 type RoutineLoadDialogProps = {
   targetDate: string;
   occurrences: RoutineLoadOccurrence[];
+  taskSets: TaskSet[];
   projects: Project[];
   priorities: PriorityEntry[];
   onConfirm: () => void;
+  onConfirmTaskSet: (taskSetId: number) => void;
   onClose: () => void;
 };
 
-function RoutineLoadDialog({ targetDate, occurrences, projects, priorities, onConfirm, onClose }: RoutineLoadDialogProps) {
+function RoutineLoadDialog({ targetDate, occurrences, taskSets, projects, priorities, onConfirm, onConfirmTaskSet, onClose }: RoutineLoadDialogProps) {
+  const [activeTab, setActiveTab] = useState<"routines" | "taskSets">("routines");
+  const [selectedTaskSetId, setSelectedTaskSetId] = useState<number | null>(taskSets[0]?.id ?? null);
   const dateLabel = (date: string) => new Date(`${date}T00:00:00`).toLocaleDateString("ja-JP", { year: "numeric", month: "long", day: "numeric", weekday: "short" });
   const availableCount = occurrences.filter((occurrence) => !occurrence.loaded).length;
   const loadedCount = occurrences.length - availableCount;
+  const selectedTaskSet = taskSets.find((taskSet) => taskSet.id === selectedTaskSetId) ?? null;
   const activePriorities = [...priorities].filter((priority) => !priority.isDeleted).sort((left, right) => left.sortOrder - right.sortOrder);
   const priorityById = new Map(priorities.map((priority) => [priority.id, priority]));
   const priorityRankClass = (priorityId: number) => {
@@ -1267,15 +1303,31 @@ function RoutineLoadDialog({ targetDate, occurrences, projects, priorities, onCo
   };
 
   return <div className="modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}><section className="task-dialog routine-load-dialog" role="dialog" aria-modal="true" aria-labelledby="routine-load-title">
-    <div className="dialog-heading"><div><span className="dialog-kicker">LOAD ROUTINE TASKS</span><h2 id="routine-load-title">ルーチンタスクをロード</h2></div><button type="button" className="dialog-close" onClick={onClose} aria-label="閉じる">×</button></div>
+    <div className="dialog-heading"><div><span className="dialog-kicker">LOAD TASKS</span><h2 id="routine-load-title">タスクをロード</h2></div><button type="button" className="dialog-close" onClick={onClose} aria-label="閉じる">×</button></div>
     <p className="routine-load-date">{dateLabel(targetDate)}に追加するタスク</p>
-    {occurrences.length > 0 ? <div className="routine-load-list">{occurrences.map(({ routine, scheduledDate, loaded }) => <article className="routine-load-item" key={`${routine.id}:${scheduledDate}`}>
-      <div className="routine-load-item-heading"><strong>{routine.name}</strong><span className="routine-load-item-badges">{loaded && <span className="routine-loaded-badge">ロード済み</span>}<span className={`priority ${priorityRankClass(routine.priorityId)}`}>{priorityById.get(routine.priorityId)?.name ?? "不明"}{priorityById.get(routine.priorityId)?.isDeleted ? "（削除済み）" : ""}</span></span></div>
-      <div className="routine-load-item-meta">{getProjectLabelForId(projects, routine.projectId)} ・ {routine.estimate}分{routine.tags.length > 0 ? ` ・ ${routine.tags.join("、")}` : ""}</div>
-      {routine.note && <p className="routine-load-item-note">{routine.note}</p>}
-      {scheduledDate !== targetDate && <span className="routine-shift-note">{dateLabel(scheduledDate)}分を{scheduledDate < targetDate ? "延期" : "前倒し"}</span>}
-    </article>)}</div> : <div className="routine-load-empty"><strong>追加できるルーチンタスクはありません</strong><p>日付条件、作業場所、非稼働日の設定をご確認ください。</p></div>}
-    <div className="dialog-footer"><span className="required-note">新規追加 {availableCount} 件 / ロード済み {loadedCount} 件 ・ Escでキャンセル</span><div><button type="button" className="cancel-button" onClick={onClose}>キャンセル</button><button type="button" className="primary-button" onClick={onConfirm} disabled={availableCount === 0}>追加する</button></div></div>
+    <div className="task-load-tabs" aria-label="ロードするタスクの種類">
+      <button type="button" aria-pressed={activeTab === "routines"} className={activeTab === "routines" ? "selected" : ""} onClick={() => setActiveTab("routines")}>ルーチンタスク</button>
+      <button type="button" aria-pressed={activeTab === "taskSets"} className={activeTab === "taskSets" ? "selected" : ""} onClick={() => setActiveTab("taskSets")}>タスクセット</button>
+    </div>
+    {activeTab === "routines" ? <>
+      {occurrences.length > 0 ? <div className="routine-load-list">{occurrences.map(({ routine, scheduledDate, loaded }) => <article className="routine-load-item" key={`${routine.id}:${scheduledDate}`}>
+        <div className="routine-load-item-heading"><strong>{routine.name}</strong><span className="routine-load-item-badges">{loaded && <span className="routine-loaded-badge">ロード済み</span>}<span className={`priority ${priorityRankClass(routine.priorityId)}`}>{priorityById.get(routine.priorityId)?.name ?? "不明"}{priorityById.get(routine.priorityId)?.isDeleted ? "（削除済み）" : ""}</span></span></div>
+        <div className="routine-load-item-meta">{getProjectLabelForId(projects, routine.projectId)} ・ {routine.estimate}分{routine.tags.length > 0 ? ` ・ ${routine.tags.join("、")}` : ""}</div>
+        {routine.note && <p className="routine-load-item-note">{routine.note}</p>}
+        {scheduledDate !== targetDate && <span className="routine-shift-note">{dateLabel(scheduledDate)}分を{scheduledDate < targetDate ? "延期" : "前倒し"}</span>}
+      </article>)}</div> : <div className="routine-load-empty"><strong>追加できるルーチンタスクはありません</strong><p>日付条件、作業場所、非稼働日の設定をご確認ください。</p></div>}
+      <div className="dialog-footer"><span className="required-note">新規追加 {availableCount} 件 / ロード済み {loadedCount} 件 ・ Escでキャンセル</span><div><button type="button" className="cancel-button" onClick={onClose}>キャンセル</button><button type="button" className="primary-button" onClick={onConfirm} disabled={availableCount === 0}>追加する</button></div></div>
+    </> : <>
+      {taskSets.length > 0 ? <div className="task-set-load-layout">
+        <div className="task-set-load-options" aria-label="タスクセット一覧">{taskSets.map((taskSet) => <button type="button" aria-pressed={selectedTaskSetId === taskSet.id} key={taskSet.id} className={selectedTaskSetId === taskSet.id ? "selected" : ""} onClick={() => setSelectedTaskSetId(taskSet.id)}><strong>{taskSet.name}</strong><span>{taskSet.tasks.length} 件</span></button>)}</div>
+        {selectedTaskSet ? <div className="task-set-load-preview"><strong className="task-set-load-name">{selectedTaskSet.name}</strong>{selectedTaskSet.tasks.length > 0 ? <div className="routine-load-list">{selectedTaskSet.tasks.map((task) => <article className="routine-load-item" key={task.id}>
+          <div className="routine-load-item-heading"><strong>{task.name}</strong><span className={`priority ${priorityRankClass(task.priorityId)}`}>{priorityById.get(task.priorityId)?.name ?? "不明"}{priorityById.get(task.priorityId)?.isDeleted ? "（削除済み）" : ""}</span></div>
+          <div className="routine-load-item-meta">{getProjectLabelForId(projects, task.projectId)} ・ {task.estimate}分{task.tags.length > 0 ? ` ・ ${task.tags.join("、")}` : ""}</div>
+          {task.note && <p className="routine-load-item-note">{task.note}</p>}
+        </article>)}</div> : <div className="routine-load-empty"><strong>このセットにタスクがありません</strong><p>タスクセット管理画面でタスクを追加してください。</p></div>}</div> : null}
+      </div> : <div className="routine-load-empty"><strong>タスクセットがありません</strong><p>左ペインの「タスクセット」からセットを登録してください。</p></div>}
+      <div className="dialog-footer"><span className="required-note">セット内の {selectedTaskSet?.tasks.length ?? 0} 件を追加します ・ 繰り返しロードできます</span><div><button type="button" className="cancel-button" onClick={onClose}>キャンセル</button><button type="button" className="primary-button" onClick={() => selectedTaskSet && onConfirmTaskSet(selectedTaskSet.id)} disabled={!selectedTaskSet || selectedTaskSet.tasks.length === 0}>追加する</button></div></div>
+    </>}
   </section></div>;
 }
 
@@ -1288,7 +1340,7 @@ function ShortcutHelpDialog({ routineLoadShortcut, onClose }: { routineLoadShort
     ["p", "今日の未着手・中断タスクを翌日に延期"],
     ["gg", "先頭のタスクを選択"],
     ["Shift+G", "末尾のタスクを選択"],
-    [routineLoadShortcut, "選択日のルーチンタスクをロード"],
+    [routineLoadShortcut, "選択日のルーチンタスク／タスクセットをロード"],
     ["Ctrl+E", "予定終業時刻欄にフォーカス"],
     ["s", "タスクを開始／再開"],
     ["c", "タスクを中断"],

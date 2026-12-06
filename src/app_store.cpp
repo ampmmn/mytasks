@@ -150,7 +150,7 @@ void AppStore::InitializeSchema() {
     }
     const int schemaVersion = sqlite3_column_int(versionStatement, 0);
     sqlite3_finalize(versionStatement);
-    if (schemaVersion > 2) {
+    if (schemaVersion > 3) {
         throw std::runtime_error("このデータベースのスキーマバージョンには対応していません。");
     }
 
@@ -246,6 +246,27 @@ void AppStore::InitializeSchema() {
             tag_id INTEGER NOT NULL REFERENCES tags(id),
             PRIMARY KEY (routine_id, tag_id)
         );
+        CREATE TABLE IF NOT EXISTS task_sets (
+            id INTEGER PRIMARY KEY,
+            name TEXT NOT NULL,
+            is_deleted INTEGER NOT NULL DEFAULT 0
+        );
+        CREATE TABLE IF NOT EXISTS task_set_items (
+            id INTEGER PRIMARY KEY,
+            task_set_id INTEGER NOT NULL REFERENCES task_sets(id),
+            name TEXT NOT NULL,
+            project_id INTEGER NOT NULL REFERENCES projects(id),
+            priority_id INTEGER NOT NULL REFERENCES priorities(id),
+            estimate_minutes INTEGER NOT NULL,
+            note TEXT NOT NULL DEFAULT '',
+            sort_order INTEGER NOT NULL,
+            is_deleted INTEGER NOT NULL DEFAULT 0
+        );
+        CREATE TABLE IF NOT EXISTS task_set_item_tags (
+            task_set_item_id INTEGER NOT NULL REFERENCES task_set_items(id),
+            tag_id INTEGER NOT NULL REFERENCES tags(id),
+            PRIMARY KEY (task_set_item_id, tag_id)
+        );
         CREATE TABLE IF NOT EXISTS break_periods (
             id INTEGER PRIMARY KEY,
             name TEXT NOT NULL,
@@ -270,7 +291,7 @@ void AppStore::InitializeSchema() {
         CREATE INDEX IF NOT EXISTS idx_task_executions_task_date ON task_executions(task_id, work_date);
         CREATE INDEX IF NOT EXISTS idx_task_deferrals_task_dates ON task_deferrals(task_id, from_date, to_date);
     )sql");
-        Execute("PRAGMA user_version = 2;");
+        Execute("PRAGMA user_version = 3;");
         Execute("COMMIT;");
     } catch (...) {
         try { Execute("ROLLBACK;"); } catch (...) {}
@@ -359,6 +380,7 @@ void AppStore::SynchronizeNormalizedTables(const nlohmann::json& state) {
     const auto tags = ArrayOrEmpty(state, "tagSettings");
     const auto workplaces = ArrayOrEmpty(state, "workplaceSettings");
     const auto routines = ArrayOrEmpty(state, "routines");
+    const auto taskSets = ArrayOrEmpty(state, "taskSets");
     const auto taskEntities = ObjectOrEmpty(state, "taskEntities");
     const auto taskIdsByDate = ObjectOrEmpty(state, "taskIdsByDate");
 
@@ -511,6 +533,45 @@ void AppStore::SynchronizeNormalizedTables(const nlohmann::json& state) {
             routineTagStatement.BindInteger(1, IntegerValue(routine, "id"));
             routineTagStatement.BindInteger(2, found->second);
             routineTagStatement.Run();
+        }
+    }
+
+    Execute("UPDATE task_sets SET is_deleted = 1;");
+    Execute("UPDATE task_set_items SET is_deleted = 1;");
+    Statement taskSetStatement(database_, "INSERT INTO task_sets(id, name, is_deleted) VALUES(?1, ?2, 0) ON CONFLICT(id) DO UPDATE SET name = excluded.name, is_deleted = 0;");
+    Statement taskSetItemStatement(database_, "INSERT INTO task_set_items(id, task_set_id, name, project_id, priority_id, estimate_minutes, note, sort_order, is_deleted) VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, 0) ON CONFLICT(id) DO UPDATE SET task_set_id = excluded.task_set_id, name = excluded.name, project_id = excluded.project_id, priority_id = excluded.priority_id, estimate_minutes = excluded.estimate_minutes, note = excluded.note, sort_order = excluded.sort_order, is_deleted = 0;");
+    Statement clearTaskSetItemTagsStatement(database_, "DELETE FROM task_set_item_tags WHERE task_set_item_id = ?1;");
+    Statement taskSetItemTagStatement(database_, "INSERT OR IGNORE INTO task_set_item_tags(task_set_item_id, tag_id) VALUES(?1, ?2);");
+    for (const auto& taskSet : taskSets) {
+        const auto taskSetId = IntegerValue(taskSet, "id");
+        taskSetStatement.BindInteger(1, taskSetId);
+        taskSetStatement.BindText(2, TextValue(taskSet, "name"));
+        taskSetStatement.Run();
+        std::int64_t sortOrder = 0;
+        for (const auto& item : ArrayOrEmpty(taskSet, "tasks")) {
+            const auto itemId = IntegerValue(item, "id");
+            taskSetItemStatement.BindInteger(1, itemId);
+            taskSetItemStatement.BindInteger(2, taskSetId);
+            taskSetItemStatement.BindText(3, TextValue(item, "name"));
+            taskSetItemStatement.BindInteger(4, IntegerValue(item, "projectId"));
+            taskSetItemStatement.BindInteger(5, IntegerValue(item, "priorityId"));
+            taskSetItemStatement.BindInteger(6, IntegerValue(item, "estimate"));
+            taskSetItemStatement.BindText(7, TextValue(item, "note"));
+            taskSetItemStatement.BindInteger(8, sortOrder++);
+            taskSetItemStatement.Run();
+
+            clearTaskSetItemTagsStatement.BindInteger(1, itemId);
+            clearTaskSetItemTagsStatement.Run();
+            const auto itemTags = item.find("tags");
+            if (itemTags == item.end() || !itemTags->is_array()) continue;
+            for (const auto& tag : *itemTags) {
+                if (!tag.is_string()) continue;
+                const auto found = tagIds.find(tag.get<std::string>());
+                if (found == tagIds.end()) continue;
+                taskSetItemTagStatement.BindInteger(1, itemId);
+                taskSetItemTagStatement.BindInteger(2, found->second);
+                taskSetItemTagStatement.Run();
+            }
         }
     }
 
