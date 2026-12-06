@@ -1,0 +1,11 @@
+THIRD-PARTY SOFTWARE NOTICES AND INFORMATION
+
+--------------------------------------------------------------------------------
+
+SQLite
+https://www.sqlite.org/
+
+SQLite Is Public Domain
+https://www.sqlite.org/copyright.html
+--------------------------------------------------------------------------------
+
