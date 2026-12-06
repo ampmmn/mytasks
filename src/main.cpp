@@ -129,6 +129,7 @@ public:
                                     return E_FAIL;
                                 }
                                 ConfigureWebView();
+                                controller_->MoveFocus(COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC);
                                 ResizeWebView();
                                 return webView_->Navigate(startUrl_.c_str());
                             }).Get());

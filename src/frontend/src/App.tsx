@@ -202,6 +202,7 @@ function App() {
   const [insertPosition, setInsertPosition] = useState<{ taskId: number | null; position: "before" | "after" } | null>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
   const plannedEndTimeInputRef = useRef<HTMLInputElement>(null);
+  const taskPanelRef = useRef<HTMLElement>(null);
   const selectedRowRef = useRef<HTMLTableRowElement>(null);
   const scrollModeRef = useRef<"page-top" | null>(null);
   const pendingShortcutRef = useRef<{ key: "g" | "d"; timeout: number; suppressDouble?: boolean } | null>(null);
@@ -424,6 +425,10 @@ function App() {
     if (selectedTask && selectedTask.id !== selectedTaskId) setSelectedTaskId(selectedTask.id);
     if (!selectedTask && selectedTaskId !== null) setSelectedTaskId(null);
   }, [selectedTask, selectedTaskId]);
+
+  useLayoutEffect(() => {
+    if (persistenceReady && activeView === "今日のタスク") taskPanelRef.current?.focus();
+  }, [persistenceReady]);
 
   useLayoutEffect(() => {
     if (scrollModeRef.current === "page-top") {
@@ -823,8 +828,9 @@ function App() {
         return;
       }
 
-      if (key === "o" && selectedTask && !isReadOnly) {
-        if (event.shiftKey) openTaskAtPosition("after");
+      if (key === "o" && !isReadOnly) {
+        if (!selectedTask) openNewTask();
+        else if (event.shiftKey) openTaskAtPosition("after");
         else openTaskAtPosition("before");
         event.preventDefault();
         return;
@@ -862,7 +868,7 @@ function App() {
 
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [activeView, changeDate, currentTime, deferTaskToTomorrow, deleteTask, editingTask, isCreating, isHelpOpen, isPersistentApplication, isProjectManagerOpen, isReadOnly, isRoutineLoadOpen, isTagManagerOpen, openRoutineLoad, openTaskAtPosition, openTaskEditor, pauseTask, selectedDate, selectedTask, selectedTaskId, startTask, visibleTasks]);
+  }, [activeView, changeDate, currentTime, deferTaskToTomorrow, deleteTask, editingTask, isCreating, isHelpOpen, isPersistentApplication, isProjectManagerOpen, isReadOnly, isRoutineLoadOpen, isTagManagerOpen, openNewTask, openRoutineLoad, openTaskAtPosition, openTaskEditor, pauseTask, selectedDate, selectedTask, selectedTaskId, startTask, visibleTasks]);
 
   const allTags = Array.from(new Set([
     ...Object.values(taskEntities).filter((task) => !task.isDeleted).flatMap((task) => task.tags),
@@ -1043,7 +1049,7 @@ function App() {
             <article className="summary-card"><div className="summary-top"><span title={selectedDate === localDate(currentTime) ? "現在時刻から未完了タスクを完了するまでの経過時間。設定した休憩時間を含みます。" : "選択日の未完了タスクの見積時間合計"}>見積もり合計</span><span className="summary-icon estimate-icon">◷</span></div><div className="summary-value">{Math.floor(totalEstimate / 60)}<small> 時間 </small>{totalEstimate % 60}<small> 分</small></div></article>
           </section>
 
-          <section className="task-panel">
+          <section ref={taskPanelRef} className="task-panel" aria-label="タスク一覧" tabIndex={-1}>
             <div className="task-panel-heading compact-task-header">
               <div className="task-panel-title"><h2>タスク一覧</h2><span className="task-total">{visibleTasks.length} 件</span></div>
               <div className="task-toolbar compact-task-toolbar"><label className="search-box"><span>⌕</span><input ref={searchInputRef} value={query} onChange={(event) => setQuery(event.target.value)} placeholder="タスクを検索..." /><kbd>/</kbd></label><div className="task-toolbar-right"><label className="completed-toggle"><input type="checkbox" checked={hideCompleted} onChange={(event) => setHideCompleted(event.target.checked)} /><span className="toggle-track"><span /></span><span>完了・延期分を非表示</span></label><button className="filter-button" title="プロジェクト・タグで絞り込み" onClick={() => setSelectedProjectId(selectedProjectId === null ? activeProjects[0]?.id ?? null : null)}>☷<span>フィルター</span>{selectedProjectId !== null || selectedTag !== null ? <i /> : null}</button><button className="reorder-hint" title="Shift+Jで下へ、Shift+Kで上へ移動">↕ <span>Shift+J/K</span></button></div></div>
@@ -1286,8 +1292,8 @@ function ShortcutHelpDialog({ routineLoadShortcut, onClose }: { routineLoadShort
     ["Ctrl+E", "予定終業時刻欄にフォーカス"],
     ["s", "タスクを開始／再開"],
     ["c", "タスクを中断"],
-    ["o", "現在行の前にタスクを挿入"],
-    ["Shift+O", "現在行の後にタスクを挿入"],
+    ["o", "選択行の前に挿入（未選択時は追加）"],
+    ["Shift+O", "選択行の後に挿入（未選択時は追加）"],
     ["r", "タスク名を編集"],
     ["?", "このヘルプを表示"],
     ["t", "タグを編集"],
