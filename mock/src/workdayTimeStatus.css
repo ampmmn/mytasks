@@ -1,0 +1,78 @@
+.date-toolbar {
+  flex-wrap: wrap;
+  row-gap: 8px;
+}
+
+.date-toolbar-time-group {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 14px;
+  margin-left: auto;
+}
+
+.date-toolbar-time-group .planned-end-time {
+  margin-left: 0;
+}
+
+.workday-time-status {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 29px;
+  color: #777987;
+  font-size: 11px;
+}
+
+.workday-time-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  white-space: nowrap;
+}
+
+.workday-time-item strong {
+  color: #45465a;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.workday-time-difference {
+  border-radius: 6px;
+  background: #f1effb;
+  padding: 5px 9px;
+  color: #5d4bc7;
+  font-size: 11px;
+  font-weight: 650;
+  white-space: nowrap;
+}
+
+.workday-time-difference.is-overtime {
+  background: #fff0ee;
+  color: #b5574a;
+}
+
+@media(max-width:620px) {
+  .date-toolbar-time-group {
+    gap: 8px;
+  }
+
+  .workday-time-status {
+    gap: 6px;
+    font-size: 10px;
+  }
+
+  .workday-time-item {
+    gap: 5px;
+  }
+
+  .workday-time-item strong {
+    font-size: 11px;
+  }
+
+  .workday-time-difference {
+    padding: 4px 6px;
+    font-size: 10px;
+  }
+}
