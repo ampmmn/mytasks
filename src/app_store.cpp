@@ -381,7 +381,8 @@ void AppStore::SynchronizeNormalizedTables(const nlohmann::json& state) {
         }
     }
 
-    Statement assignmentStatement(database_, "INSERT INTO task_assignments(task_id, assigned_date, display_order) VALUES(?1, ?2, ?3) ON CONFLICT(task_id) DO UPDATE SET assigned_date = excluded.assigned_date, display_order = excluded.display_order;");
+    Execute("DELETE FROM task_assignments;");
+    Statement assignmentStatement(database_, "INSERT INTO task_assignments(task_id, assigned_date, display_order) VALUES(?1, ?2, ?3);");
     for (const auto& [date, ids] : taskIdsByDate.items()) {
         if (!ids.is_array()) continue;
         std::int64_t displayOrder = 0;
@@ -394,7 +395,8 @@ void AppStore::SynchronizeNormalizedTables(const nlohmann::json& state) {
         }
     }
 
-    Statement executionStatement(database_, "INSERT INTO task_executions(id, task_id, work_date, started_at, ended_at, result) VALUES(?1, ?2, ?3, ?4, ?5, ?6) ON CONFLICT(id) DO UPDATE SET task_id = excluded.task_id, work_date = excluded.work_date, started_at = excluded.started_at, ended_at = excluded.ended_at, result = excluded.result;");
+    Execute("DELETE FROM task_executions;");
+    Statement executionStatement(database_, "INSERT INTO task_executions(id, task_id, work_date, started_at, ended_at, result) VALUES(?1, ?2, ?3, ?4, ?5, ?6);");
     for (const auto& execution : ArrayOrEmpty(state, "taskExecutions")) {
         executionStatement.BindInteger(1, IntegerValue(execution, "id"));
         executionStatement.BindInteger(2, IntegerValue(execution, "taskId"));
@@ -409,7 +411,8 @@ void AppStore::SynchronizeNormalizedTables(const nlohmann::json& state) {
         executionStatement.Run();
     }
 
-    Statement deferralStatement(database_, "INSERT OR IGNORE INTO task_deferrals(id, task_id, from_date, to_date, deferred_at) VALUES(?1, ?2, ?3, ?4, ?5);");
+    Execute("DELETE FROM task_deferrals;");
+    Statement deferralStatement(database_, "INSERT INTO task_deferrals(id, task_id, from_date, to_date, deferred_at) VALUES(?1, ?2, ?3, ?4, ?5);");
     for (const auto& deferral : ArrayOrEmpty(state, "taskDeferrals")) {
         deferralStatement.BindInteger(1, IntegerValue(deferral, "id"));
         deferralStatement.BindInteger(2, IntegerValue(deferral, "taskId"));
@@ -434,7 +437,7 @@ void AppStore::SynchronizeNormalizedTables(const nlohmann::json& state) {
         }
     }
 
-    Execute("UPDATE calendar_day_settings SET is_nonworking = 0, workplace_id = NULL, planned_end_time = NULL;");
+    Execute("DELETE FROM calendar_day_settings;");
     const auto workplaceByDate = ObjectOrEmpty(state, "workplaceByDate");
     const auto plannedEndTimes = ObjectOrEmpty(state, "plannedEndTimes");
     std::unordered_map<std::string, std::int64_t> nonworkingDates;
@@ -445,7 +448,7 @@ void AppStore::SynchronizeNormalizedTables(const nlohmann::json& state) {
     for (const auto& [date, value] : nonworkingDates) { static_cast<void>(value); calendarDates[date] = true; }
     for (const auto& [date, value] : workplaceByDate.items()) { static_cast<void>(value); calendarDates[date] = true; }
     for (const auto& [date, value] : plannedEndTimes.items()) { static_cast<void>(value); calendarDates[date] = true; }
-    Statement calendarStatement(database_, "INSERT INTO calendar_day_settings(calendar_date, is_nonworking, workplace_id, planned_end_time) VALUES(?1, ?2, ?3, ?4) ON CONFLICT(calendar_date) DO UPDATE SET is_nonworking = excluded.is_nonworking, workplace_id = excluded.workplace_id, planned_end_time = excluded.planned_end_time;");
+    Statement calendarStatement(database_, "INSERT INTO calendar_day_settings(calendar_date, is_nonworking, workplace_id, planned_end_time) VALUES(?1, ?2, ?3, ?4);");
     for (const auto& [date, included] : calendarDates) {
         static_cast<void>(included);
         calendarStatement.BindText(1, date);

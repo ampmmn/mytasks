@@ -5,3 +5,4 @@
 /src/frontend/*.tsbuildinfo
 /src/generated/
 /src/obj/
+/tests/obj/

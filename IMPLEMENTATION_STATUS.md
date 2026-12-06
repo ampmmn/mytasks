@@ -1,0 +1,102 @@
+# 実装状況メモ
+
+このファイルは、会話のコンテキスト圧縮後に作業を引き継ぐためのメモです。現在の基点は第1段階のコミットで、永続化の検証と同期処理の修正を進めています。
+
+## Git基点
+
+- 第1段階はユーザーによりコミット済み。現在確認できる基点コミットは`52a4c7b`（`実装第1段階`）。
+- このメモおよび再開後の変更は未コミット。
+
+## 目的と合意事項
+
+- `SPEC.md`に基づき、Windows x64向けのC++アプリケーションを実装する。
+- Debug／Releaseの64bit構成のみを提供する。exeの出力先は`dist/Debug/`と`dist/Release/`。
+- WebView2を表示するC++ホストとループバックHTTPサーバーを同一プロセスに置く。
+- ビルド済みHTML、CSS、JavaScriptをexeに埋め込む。実行環境にはWebView2 Runtimeが必要だが、exeには同梱しない。
+- SQLiteデータベースは`%USERPROFILE%\.config\mytasks\data.sqlite3`に保存する。`~`は`%USERPROFILE%`を指す。
+- SQLiteはC++からC APIを呼び出す。SQLite Amalgamationをコンパイルしてexeに静的リンクし、SQLite DLLは使わない。
+- 直近のモックで追加した休憩時間機能を製品版にも含め、SQLiteに保存する。
+- レポートの詳細実装は後回しでよい。
+- 作業は段階的に進め、区切りごとに停止して状況を報告する。
+
+## 完了した段階
+
+第1段階として、単一exeのホスト・埋め込みフロントエンド・SQLiteの初期基盤を作成した。
+
+- C++ソースと`src/mytasks.vcxproj`を`src/`に配置した。
+- フロントエンドのソースを`src/frontend/`へ移動した。`mock/`にはブラウザー確認用の説明を残している。
+- Viteのビルド後にリソーススクリプトを生成し、HTML/CSS/JavaScriptをexeへ埋め込む。
+- C++アプリはループバック限定のHTTPサーバーを起動し、埋め込みファイルと状態APIを提供する。セッションヘッダーを確認し、別オリジンからのアクセスを拒否する。
+- WebView2 Runtimeの存在を前提にウィンドウを作成する。外部ページへの遷移と標準コンテキストメニューを抑止し、ドラッグ＆ドロップを拒否する。
+- 名前付きMutexによる多重起動抑止を追加した。
+- SQLiteスキーマの初期化、`user_version = 1`、状態スナップショットと正規化テーブルの同一トランザクションでの保存を実装した。状態スナップショットは`app_state`に保存する。
+- フロントエンドは起動時に`GET /api/state`で状態を読み、変更状態を`PUT /api/state`で保存する。データベースのVACUUM用APIも追加した。
+- `SPEC.md`にWindows上の保存先と休憩時間の仕様・テーブルを反映した。
+- ビルド・実行方法を`src/README.md`に記載した。
+
+## 再開後の進捗
+
+- 状態スナップショットとSQLite正規化テーブルの同期を確認し、タスク割当・実行履歴・延期履歴・カレンダー設定が更新前の古い行を残さないよう、保存トランザクション内で対象テーブルを状態全体から再構築するよう修正した。
+- `tests/app_store_tests.cpp`と`tests/app_store_tests.vcxproj`を追加した。DBを閉じて再オープンする保存・読み戻し、タスク更新、設定、休憩時間、関連テーブルの古い行削除を確認する。
+- 永続化テストは成功。`src/README.md`にテスト実行手順を記載し、`tests/obj/`を`.gitignore`へ追加した。
+- 今回の変更後にDebug／Releaseアプリをビルドし、両方成功（警告0、エラー0）。Debugテスト実行ファイルもビルド・実行成功。
+- アプリ画面を通したタスク作成・設定変更と、アプリの終了／再起動によるUI統合確認は未実施。
+
+## 主要ファイル
+
+- `SPEC.md`: 機能・データ保存仕様。レポート詳細は未確定。
+- `src/mytasks.vcxproj`: x64 Debug／ReleaseのVisual C++プロジェクト。出力先は`dist/$(Configuration)/`。
+- `src/main.cpp`: Win32ウィンドウ、WebView2、単一起動制御。
+- `src/http_server.h`, `src/http_server.cpp`: ループバックHTTPサーバー、埋め込み資源配信、状態API。
+- `src/app_store.h`, `src/app_store.cpp`: SQLiteスキーマ、状態の保存、正規化テーブルとの同期。
+- `src/frontend/src/App.tsx`: メイン画面、各機能の状態と永続化接続。
+- `src/frontend/src/api.ts`: フロントエンドからローカルサーバーへのAPI。
+- `src/frontend/src/AppSettingsView.tsx`: アプリ設定、休憩時間・データベース保守UI。
+- `src/frontend/build-resources.mjs`: Vite成果物からexe用リソース定義を生成する。
+- `src/third_party/README.md`: 含めた第三者依存物と版の記録。
+- `.gitignore`: ビルド出力、生成リソース、npmキャッシュを除外する。
+- `tests/app_store_tests.cpp`, `tests/app_store_tests.vcxproj`: AppStoreの永続化と正規化テーブル同期テスト。
+
+## 依存物
+
+- SQLite Amalgamation 3.54.1: `src/third_party/sqlite/`。公式SQLite配布物。`sqlite3.c`をCとしてコンパイルし、`sqlite3.h`を利用する。
+- nlohmann/json 3.11.3: `src/third_party/nlohmann/`。単一ヘッダー版とMITライセンスを含む。
+- Microsoft.Web.WebView2 NuGet 1.0.2903.40由来のx64用ヘッダーと`WebView2LoaderStatic.lib`: `src/third_party/webview2/`。ライセンス／通知を含む。静的ローダーはexeにリンクし、WebView2 Runtimeは外部依存。
+
+## ビルド・確認結果
+
+リポジトリルートで、Visual Studio 2022のDeveloper PowerShellを使う。
+
+```powershell
+npm.cmd ci --prefix src/frontend
+msbuild src/mytasks.vcxproj /p:Configuration=Debug /p:Platform=x64
+msbuild src/mytasks.vcxproj /p:Configuration=Release /p:Platform=x64
+```
+
+この段階では以下を確認済み。
+
+- DebugとReleaseの両ビルドが成功し、`dist/Debug/mytasks.exe`と`dist/Release/mytasks.exe`が生成された。
+- Release exeを起動し、WebView2子プロセスを確認した。
+- ループバックサーバーから埋め込みHTMLとJavaScriptがHTTP 200で返ること、セッションなしの状態APIが403で拒否されることを確認した。
+- データベースが`%USERPROFILE%\.config\mytasks\data.sqlite3`に作成され、`user_version = 1`と初回スナップショットを確認した。
+- 初回DBにはプロジェクト1件、優先度3件、作業場所2件があり、タスクと休憩時間は0件。
+- 2つ目のプロセスが終了する多重起動抑止を確認した。
+- `dumpbin`でexeがx64であること、SQLite DLLやWebView2Loader DLLの動的依存がないことを確認した。OS標準DLLへの依存はある。
+- `git diff --check`が成功した。
+- 再開後に`msbuild tests/app_store_tests.vcxproj /p:Configuration=Debug /p:Platform=x64`と`dist/tests/app_store_tests.exe`が成功した。テストは状態の再読み込みと、変更・削除後のタスク割当、実行履歴、延期履歴、カレンダー設定、設定値、休憩時間を確認する。
+- 再開後にDebug／Release両アプリのビルドが成功した（警告0、エラー0）。
+
+## 未完了・次段階候補
+
+引き続き一度に全機能へ広げず、次のように機能単位で確認する。
+
+1. アプリ画面からタスク・設定・優先度・休憩時間を変更し、終了／再起動後に読み戻されるUI統合を確認する。
+2. タスク作成・編集・論理削除、実行開始／中断／完了、履歴と延期を画面経由で確認する。
+3. プロジェクト、タグ、作業場所、ルーチン、カレンダーの変更とSQLite関連テーブルの整合を確認する。
+4. 休憩時間の追加・変更・削除、見込時刻計算、VACUUMを確認する。
+5. データベースエラー、破損・不正な状態JSON、スキーマ移行、シャットダウン時の保存などを確認する。
+6. SPECに未実装・未定義の画面挙動を照合する。レポート機能は詳細が固まるまで後回し。
+
+## 作業ツリー
+
+第1段階の実装は`52a4c7b`にコミット済み。現在の未コミット差分は、永続化同期の修正、永続化テスト、README／`.gitignore`の変更、およびこの状況メモ。作業再開時は必ず最新のGit状態と差分を確認すること。

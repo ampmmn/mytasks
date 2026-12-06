@@ -17,3 +17,12 @@ msbuild src/mytasks.vcxproj /p:Configuration=Release /p:Platform=x64
 WebView2 RuntimeがインストールされたWindows環境で `mytasks.exe` を起動します。WebView2 Runtimeはexeに含めません。SQLite本体とWebView2の静的ローダーはexeにリンクされ、HTML/CSS/JavaScriptもexeのリソースに含まれます。
 
 SQLiteデータベースは `%USERPROFILE%\.config\mytasks\data.sqlite3` に作成されます。ウィンドウを閉じるとローカルサーバーも終了します。
+
+## 永続化テスト
+
+リポジトリルートでテスト用プロジェクトをビルドし、AppStoreの保存・再オープン後の読み戻しと正規化テーブルの同期を確認できます。
+
+```powershell
+msbuild tests/app_store_tests.vcxproj /p:Configuration=Debug /p:Platform=x64
+dist/tests/app_store_tests.exe
+```
