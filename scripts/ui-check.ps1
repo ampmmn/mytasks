@@ -1,12 +1,14 @@
 [CmdletBinding()]
 param(
     [Parameter(Position = 0)]
-    [ValidateSet('help', 'start', 'status', 'snapshot', 'focus', 'click', 'type', 'key', 'wait', 'stop')]
+    [ValidateSet('help', 'start', 'restart', 'status', 'snapshot', 'focus', 'click', 'type', 'key', 'wait', 'stop', 'batch')]
     [string]$Action = 'help',
     [string]$Name,
     [string]$AutomationId,
     [string]$Text,
     [string]$Key,
+    [string]$ActionsJson,
+    [string]$ActionsBase64,
     [int]$Index = 1,
     [int]$TimeoutSeconds = 15,
     [int]$MaxElements = 80,
@@ -136,6 +138,27 @@ function Set-ApplicationForeground($Process) {
     }
 }
 
+function Invoke-PhysicalClick($Process, $Element) {
+    Set-ApplicationForeground $Process
+    $current = $Element.Current
+    if ($current.IsOffscreen) { throw 'The selected UI element is offscreen.' }
+    try {
+        $point = $Element.GetClickablePoint()
+    } catch {
+        $bounds = $current.BoundingRectangle
+        if ($bounds.IsEmpty -or $bounds.Width -le 0 -or $bounds.Height -le 0) {
+            throw 'The selected UI element has no clickable screen position.'
+        }
+        $point = [System.Windows.Point]::new($bounds.Left + ($bounds.Width / 2), $bounds.Top + ($bounds.Height / 2))
+    }
+    if (-not [MyTaskToolUiCheckNativeInput]::SetCursorPos([int]$point.X, [int]$point.Y)) {
+        throw 'Could not move the pointer to the selected UI element.'
+    }
+    [MyTaskToolUiCheckNativeInput]::MouseEvent(0x0002, [UIntPtr]::Zero)
+    Start-Sleep -Milliseconds 40
+    [MyTaskToolUiCheckNativeInput]::MouseEvent(0x0004, [UIntPtr]::Zero)
+}
+
 function Send-ApplicationKey($Process, [string]$KeySequence) {
     if ([string]::IsNullOrEmpty($KeySequence)) {
         throw 'Provide Key as a Windows SendKeys sequence.'
@@ -147,15 +170,18 @@ function Send-ApplicationKey($Process, [string]$KeySequence) {
 function Show-Help {
     @(
         'Usage: .\scripts\ui-check.ps1 <action> [options]',
-        'Actions: start, status, snapshot, focus, click, type, key, wait, stop',
+        'Actions: start, restart, status, snapshot, focus, click, type, key, wait, stop, batch',
         'Selectors: -Name <exact accessible name> or -AutomationId <id>',
         'Examples:',
         '  .\scripts\ui-check.ps1 start',
+        '  .\scripts\ui-check.ps1 restart',
         '  .\scripts\ui-check.ps1 snapshot',
         '  .\scripts\ui-check.ps1 click -Name "<button name from snapshot>"',
         '  .\scripts\ui-check.ps1 type -Name "<editable control name>" -Text "example" -Commit',
         '  .\scripts\ui-check.ps1 key -Key "s"',
         '  .\scripts\ui-check.ps1 wait -Name "<visible text>" -TimeoutSeconds 10',
+        '  .\scripts\ui-check.ps1 batch -ActionsBase64 <base64-encoded JSON array>',
+        '  Batch accepts status, snapshot, focus, click, type, key, and wait; it stops at the first failure.',
         '  .\scripts\ui-check.ps1 stop',
         'All app launches use a fresh database under the system temporary directory.'
     ) | ForEach-Object { Write-Output $_ }
@@ -168,8 +194,110 @@ try {
     Add-Type -AssemblyName UIAutomationClient
     Add-Type -AssemblyName UIAutomationTypes
     Add-Type -AssemblyName System.Windows.Forms
+    if (-not ('MyTaskToolUiCheckNativeInput' -as [type])) {
+        Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
 
-    switch ($Action) {
+public static class MyTaskToolUiCheckNativeInput
+{
+    [StructLayout(LayoutKind.Sequential)]
+    private struct KeyboardInput
+    {
+        public ushort VirtualKey;
+        public ushort ScanCode;
+        public uint Flags;
+        public uint Time;
+        public UIntPtr ExtraInfo;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct MouseInput
+    {
+        public int X;
+        public int Y;
+        public uint MouseData;
+        public uint Flags;
+        public uint Time;
+        public UIntPtr ExtraInfo;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct HardwareInput
+    {
+        public uint Message;
+        public ushort LowParameter;
+        public ushort HighParameter;
+    }
+
+    [StructLayout(LayoutKind.Explicit)]
+    private struct InputUnion
+    {
+        [FieldOffset(0)]
+        public KeyboardInput Keyboard;
+        [FieldOffset(0)]
+        public MouseInput Mouse;
+        [FieldOffset(0)]
+        public HardwareInput Hardware;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct Input
+    {
+        public uint Type;
+        public InputUnion Union;
+    }
+
+    [DllImport("user32.dll", SetLastError = true)]
+    private static extern uint SendInput(uint count, Input[] inputs, int size);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    public static extern bool SetCursorPos(int x, int y);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    private static extern void mouse_event(uint flags, uint dx, uint dy, uint data, UIntPtr extraInfo);
+
+    public static void MouseEvent(uint flags, UIntPtr extraInfo)
+    {
+        mouse_event(flags, 0, 0, 0, extraInfo);
+    }
+
+    public static void SendUnicodeText(string text)
+    {
+        var inputs = new Input[text.Length * 2];
+        for (var index = 0; index < text.Length; index++)
+        {
+            var down = new Input { Type = 1, Union = new InputUnion { Keyboard = new KeyboardInput { ScanCode = text[index], Flags = 0x0004 } } };
+            var up = new Input { Type = 1, Union = new InputUnion { Keyboard = new KeyboardInput { ScanCode = text[index], Flags = 0x0006 } } };
+            inputs[index * 2] = down;
+            inputs[index * 2 + 1] = up;
+        }
+        if (inputs.Length > 0 && SendInput((uint)inputs.Length, inputs, Marshal.SizeOf(typeof(Input))) != inputs.Length)
+        {
+            throw new InvalidOperationException("Could not send Unicode text to the focused control.");
+        }
+    }
+}
+'@
+    }
+
+    function Invoke-UiCheckAction {
+        param(
+            [string]$Action,
+            [string]$Name,
+            [string]$AutomationId,
+            [string]$Text,
+            [string]$Key,
+            [int]$Index = 1,
+            [int]$TimeoutSeconds = 15,
+            [int]$MaxElements = 80,
+            [switch]$Commit,
+            [switch]$IncludeOffscreen,
+            [string]$ActionsJson,
+            [string]$ActionsBase64
+        )
+
+        switch ($Action) {
         'help' {
             Show-Help
         }
@@ -240,6 +368,54 @@ try {
                 })
             }
         }
+        'restart' {
+            $session = Read-Session
+            if (-not $session) { throw 'No managed UI-check session exists. Run start first.' }
+            $process = Get-ManagedProcess $session
+            if ($process) {
+                if (-not $process.CloseMainWindow()) {
+                    throw 'Could not request a normal window close; the process was not force-terminated.'
+                }
+                if (-not $process.WaitForExit(10000)) {
+                    throw 'The application did not close within 10 seconds; it was not force-terminated.'
+                }
+            }
+            if (-not (Test-Path -LiteralPath $script:ExecutablePath -PathType Leaf)) {
+                throw "Debug executable not found: $script:ExecutablePath"
+            }
+
+            $deadline = [DateTime]::UtcNow.AddSeconds(5)
+            do {
+                $runningApps = @(Get-CimInstance -ClassName Win32_Process -Filter "Name = 'mytasks.exe'")
+                if ($runningApps.Count -eq 0) { break }
+                Start-Sleep -Milliseconds 200
+            } while ([DateTime]::UtcNow -lt $deadline)
+            if ($runningApps.Count -gt 0) {
+                throw 'Another mytasks.exe process is running. The temporary database was not reopened.'
+            }
+
+            $arguments = '--database-path "{0}"' -f $session.DatabasePath
+            $process = Start-Process -FilePath $script:ExecutablePath -ArgumentList $arguments -PassThru
+            $session.ProcessId = $process.Id
+            $session | Add-Member -MemberType NoteProperty -Name RestartedAt -Value ([DateTime]::UtcNow.ToString('o')) -Force
+            Write-Session $session
+            try {
+                $null = Get-UiRoot $process
+            } catch {
+                $process.Refresh()
+                if (-not $process.HasExited) {
+                    $null = $process.CloseMainWindow()
+                    $null = $process.WaitForExit(5000)
+                }
+                throw
+            }
+            Write-Json ([PSCustomObject]@{
+                action = 'restart'
+                sessionId = $session.SessionId
+                processId = $session.ProcessId
+                databasePath = $session.DatabasePath
+            })
+        }
         'snapshot' {
             if ($MaxElements -lt 1 -or $MaxElements -gt 300) {
                 throw 'MaxElements must be between 1 and 300.'
@@ -280,7 +456,11 @@ try {
             if (-not $process) { throw 'The managed application process is not running.' }
             $root = Get-UiRoot $process
             $element = Select-UiElement $root $Name $AutomationId $Index
-            $element.SetFocus()
+            try {
+                $element.SetFocus()
+            } catch {
+                Invoke-PhysicalClick $process $element
+            }
             Write-Json ([PSCustomObject]@{ action = 'focus'; name = $element.Current.Name; automationId = $element.Current.AutomationId })
         }
         'click' {
@@ -301,7 +481,7 @@ try {
                         $pattern = $element.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern)
                         $pattern.Toggle()
                     } catch {
-                        throw 'The selected UI element does not expose Invoke, SelectionItem, or Toggle.'
+                        Invoke-PhysicalClick $process $element
                     }
                 }
             }
@@ -314,9 +494,22 @@ try {
             if (-not $process) { throw 'The managed application process is not running.' }
             $root = Get-UiRoot $process
             $element = Select-UiElement $root $Name $AutomationId $Index
-            $pattern = $element.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern)
-            if ($pattern.Current.IsReadOnly) { throw 'The selected UI element is read-only.' }
-            $pattern.SetValue($Text)
+            if ($element.Current.ControlType -eq [System.Windows.Automation.ControlType]::ComboBox) {
+                Invoke-PhysicalClick $process $element
+                [MyTaskToolUiCheckNativeInput]::SendUnicodeText($Text)
+                [System.Windows.Forms.SendKeys]::SendWait('{ENTER}')
+            } else {
+                try {
+                    $pattern = $element.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern)
+                    if ($pattern.Current.IsReadOnly) { throw 'The selected UI element is read-only.' }
+                    $pattern.SetValue($Text)
+                } catch {
+                    if ($_.Exception.Message -eq 'The selected UI element is read-only.') { throw }
+                    Invoke-PhysicalClick $process $element
+                    [System.Windows.Forms.SendKeys]::SendWait('^a')
+                    [MyTaskToolUiCheckNativeInput]::SendUnicodeText($Text)
+                }
+            }
             if ($Commit) { Send-ApplicationKey $process '{TAB}' }
             Write-Json ([PSCustomObject]@{ action = 'type'; name = $element.Current.Name; committed = [bool]$Commit })
         }
@@ -378,7 +571,112 @@ try {
                 })
             }
         }
+        'batch' {
+            if (-not [string]::IsNullOrWhiteSpace($ActionsJson) -and -not [string]::IsNullOrWhiteSpace($ActionsBase64)) {
+                throw 'Provide either ActionsJson or ActionsBase64, not both.'
+            }
+            if (-not [string]::IsNullOrWhiteSpace($ActionsBase64)) {
+                try {
+                    $ActionsJson = [System.Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($ActionsBase64))
+                } catch {
+                    throw 'ActionsBase64 must contain valid Base64-encoded UTF-8 JSON.'
+                }
+            }
+            if ([string]::IsNullOrWhiteSpace($ActionsJson)) {
+                throw 'Provide a JSON array with ActionsJson or ActionsBase64 for the batch action.'
+            }
+            if (-not $ActionsJson.TrimStart().StartsWith('[')) {
+                throw 'ActionsJson must be a JSON array.'
+            }
+
+            try {
+                $parsedItems = ConvertFrom-Json -InputObject $ActionsJson -ErrorAction Stop
+                if ($parsedItems -is [array]) {
+                    $batchItems = $parsedItems
+                } else {
+                    $batchItems = @($parsedItems)
+                }
+            } catch {
+                throw "ActionsJson is not valid JSON: $($_.Exception.Message)"
+            }
+            if ($batchItems.Count -eq 0) {
+                throw 'ActionsJson must contain at least one action.'
+            }
+
+            $allowedBatchActions = @('status', 'snapshot', 'focus', 'click', 'type', 'key', 'wait')
+            $allowedProperties = @('action', 'name', 'automationId', 'text', 'key', 'index', 'timeoutSeconds', 'maxElements', 'commit', 'includeOffscreen')
+            $results = @()
+            for ($batchIndex = 0; $batchIndex -lt $batchItems.Count; $batchIndex++) {
+                $item = $batchItems[$batchIndex]
+                $itemNumber = $batchIndex + 1
+                if ($null -eq $item -or $item -isnot [System.Management.Automation.PSCustomObject]) {
+                    $itemType = if ($null -eq $item) { 'null' } else { $item.GetType().FullName }
+                    throw "Batch item $itemNumber must be a JSON object; received $itemType."
+                }
+
+                $unknownProperties = @($item.PSObject.Properties.Name | Where-Object { $_ -notin $allowedProperties })
+                if ($unknownProperties.Count -gt 0) {
+                    throw "Batch item $itemNumber contains unsupported property: $($unknownProperties -join ', ')."
+                }
+                if ([string]::IsNullOrWhiteSpace([string]$item.action) -or $item.action -notin $allowedBatchActions) {
+                    throw "Batch item $itemNumber action must be one of: $($allowedBatchActions -join ', ')."
+                }
+
+                try {
+                    $itemResult = Invoke-UiCheckAction `
+                        -Action ([string]$item.action) `
+                        -Name ([string]$item.name) `
+                        -AutomationId ([string]$item.automationId) `
+                        -Text ([string]$item.text) `
+                        -Key ([string]$item.key) `
+                        -Index $(if ($null -ne $item.index) { [int]$item.index } else { 1 }) `
+                        -TimeoutSeconds $(if ($null -ne $item.timeoutSeconds) { [int]$item.timeoutSeconds } else { 15 }) `
+                        -MaxElements $(if ($null -ne $item.maxElements) { [int]$item.maxElements } else { 80 }) `
+                        -Commit:([bool]$item.commit) `
+                        -IncludeOffscreen:([bool]$item.includeOffscreen)
+                    if ($null -eq $itemResult) {
+                        throw 'The action returned no result.'
+                    }
+                    $results += @($itemResult | ForEach-Object { $_ | ConvertFrom-Json -ErrorAction Stop })
+                } catch {
+                    Write-Json ([PSCustomObject]@{
+                        action = 'batch'
+                        success = $false
+                        completed = $results.Count
+                        failedIndex = $itemNumber
+                        results = $results
+                        error = $_.Exception.Message
+                    })
+                    throw "Batch stopped at item $itemNumber ($($item.action)): $($_.Exception.Message)"
+                }
+            }
+
+            Write-Json ([PSCustomObject]@{
+                action = 'batch'
+                success = $true
+                completed = $results.Count
+                results = $results
+            })
+        }
+        }
     }
+
+    if ($Action -ne 'batch' -and (-not [string]::IsNullOrEmpty($ActionsJson) -or -not [string]::IsNullOrEmpty($ActionsBase64))) {
+        throw 'ActionsJson and ActionsBase64 can only be used with the batch action.'
+    }
+    Invoke-UiCheckAction `
+        -Action $Action `
+        -Name $Name `
+        -AutomationId $AutomationId `
+        -Text $Text `
+        -Key $Key `
+        -Index $Index `
+        -TimeoutSeconds $TimeoutSeconds `
+        -MaxElements $MaxElements `
+        -Commit:$Commit `
+        -IncludeOffscreen:$IncludeOffscreen `
+        -ActionsJson $ActionsJson `
+        -ActionsBase64 $ActionsBase64
 } catch {
     [Console]::Error.WriteLine($_.Exception.Message)
     exit 1
