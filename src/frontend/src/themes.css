@@ -1,0 +1,323 @@
+.app-shell[data-theme="dark"] {
+  --theme-background: #17181d;
+  --theme-surface: #202127;
+  --theme-surface-raised: #292a32;
+  --theme-surface-hover: #32333d;
+  --theme-text: #e6e7ed;
+  --theme-muted: #a4a6b3;
+  --theme-subtle: #858796;
+  --theme-border: #383943;
+  --theme-accent: #a99af4;
+  --theme-accent-background: #353044;
+  --theme-danger: #ef9b91;
+  --theme-danger-background: #422d30;
+  --theme-success: #88c8a4;
+  --theme-calendar-working-background: #2b3b32;
+  --theme-calendar-nonworking-background: #422f32;
+  color-scheme: dark;
+  background: var(--theme-background);
+  color: var(--theme-text);
+}
+
+.app-shell[data-theme="zenburn"] {
+  --theme-background: #3f3f3f;
+  --theme-surface: #494949;
+  --theme-surface-raised: #535353;
+  --theme-surface-hover: #5d5d5d;
+  --theme-text: #dcdccc;
+  --theme-muted: #b8b8a8;
+  --theme-subtle: #a6a696;
+  --theme-border: #666656;
+  --theme-accent: #dca3a3;
+  --theme-accent-background: #5a5050;
+  --theme-danger: #e0a090;
+  --theme-danger-background: #5a4741;
+  --theme-success: #9faf8f;
+  --theme-calendar-working-background: #485044;
+  --theme-calendar-nonworking-background: #5a4741;
+  color-scheme: dark;
+  background: var(--theme-background);
+  color: var(--theme-text);
+}
+
+.app-shell[data-theme="dark"] .sidebar,
+.app-shell[data-theme="dark"] .main-area,
+.app-shell[data-theme="dark"] .topbar,
+.app-shell[data-theme="dark"] .task-panel,
+.app-shell[data-theme="dark"] .summary-card,
+.app-shell[data-theme="dark"] .admin-card,
+.app-shell[data-theme="dark"] .task-dialog,
+.app-shell[data-theme="dark"] .routine-load-item,
+.app-shell[data-theme="dark"] .task-execution-row,
+.app-shell[data-theme="dark"] .tag-visibility-option,
+.app-shell[data-theme="dark"] .dialog-footer,
+.app-shell[data-theme="dark"] .shortcut-dialog .dialog-footer,
+.app-shell[data-theme="dark"] .project-manager-dialog .dialog-footer,
+.app-shell[data-theme="dark"] .task-table thead,
+.app-shell[data-theme="dark"] .task-table tbody tr,
+.app-shell[data-theme="dark"] .weekday-chip span,
+.app-shell[data-theme="dark"] .year-control input,
+.app-shell[data-theme="dark"] .weekday-action-row select,
+.app-shell[data-theme="dark"] .routine-filter-bar select,
+.app-shell[data-theme="dark"] .date-picker,
+.app-shell[data-theme="dark"] .today-button,
+.app-shell[data-theme="dark"] .task-table-wrap,
+.app-shell[data-theme="dark"] .routine-panel,
+.app-shell[data-theme="dark"] .annual-calendar-card,
+.app-shell[data-theme="dark"] .selected-date-card {
+  background-color: var(--theme-surface);
+  border-color: var(--theme-border);
+}
+
+.app-shell[data-theme="zenburn"] .sidebar,
+.app-shell[data-theme="zenburn"] .main-area,
+.app-shell[data-theme="zenburn"] .topbar,
+.app-shell[data-theme="zenburn"] .task-panel,
+.app-shell[data-theme="zenburn"] .summary-card,
+.app-shell[data-theme="zenburn"] .admin-card,
+.app-shell[data-theme="zenburn"] .task-dialog,
+.app-shell[data-theme="zenburn"] .routine-load-item,
+.app-shell[data-theme="zenburn"] .task-execution-row,
+.app-shell[data-theme="zenburn"] .tag-visibility-option,
+.app-shell[data-theme="zenburn"] .dialog-footer,
+.app-shell[data-theme="zenburn"] .shortcut-dialog .dialog-footer,
+.app-shell[data-theme="zenburn"] .project-manager-dialog .dialog-footer,
+.app-shell[data-theme="zenburn"] .task-table thead,
+.app-shell[data-theme="zenburn"] .task-table tbody tr,
+.app-shell[data-theme="zenburn"] .weekday-chip span,
+.app-shell[data-theme="zenburn"] .year-control input,
+.app-shell[data-theme="zenburn"] .weekday-action-row select,
+.app-shell[data-theme="zenburn"] .routine-filter-bar select,
+.app-shell[data-theme="zenburn"] .date-picker,
+.app-shell[data-theme="zenburn"] .today-button,
+.app-shell[data-theme="zenburn"] .task-table-wrap,
+.app-shell[data-theme="zenburn"] .routine-panel,
+.app-shell[data-theme="zenburn"] .annual-calendar-card,
+.app-shell[data-theme="zenburn"] .selected-date-card {
+  background-color: var(--theme-surface);
+  border-color: var(--theme-border);
+}
+
+.app-shell[data-theme="dark"] :is(h1, h2, h3, p, label, button, input, select, textarea, option, th, td, li, summary, strong, small, kbd, a, .brand-name, .breadcrumb, .nav-item, .project-nav-item, .tag-nav-item, .workspace-label, .sidebar-section-heading, .page-footer, .task-panel-footer, .settings-help-text, .settings-field, .settings-time-field, .priority-entry-copy, .break-period-copy, .project-management-name, .project-management-description, .task-title, .project-cell, .estimate-cell, .time-cell, .status-pill, .routine-table, .calendar-day, .calendar-month) {
+  color: var(--theme-text);
+}
+
+.app-shell[data-theme="zenburn"] :is(h1, h2, h3, p, label, button, input, select, textarea, option, th, td, li, summary, strong, small, kbd, a, .brand-name, .breadcrumb, .nav-item, .project-nav-item, .tag-nav-item, .workspace-label, .sidebar-section-heading, .page-footer, .task-panel-footer, .settings-help-text, .settings-field, .settings-time-field, .priority-entry-copy, .break-period-copy, .project-management-name, .project-management-description, .task-title, .project-cell, .estimate-cell, .time-cell, .status-pill, .routine-table, .calendar-day, .calendar-month) {
+  color: var(--theme-text);
+}
+
+.app-shell[data-theme="dark"] :is(.admin-card-heading p, .settings-help-text, .page-footer, .workspace-label, .project-management-description, .task-execution-row, .task-execution-empty, .empty-state p, .routine-load-item-meta, .routine-load-item-note, .calendar-day.is-outside-month),
+.app-shell[data-theme="zenburn"] :is(.admin-card-heading p, .settings-help-text, .page-footer, .workspace-label, .project-management-description, .task-execution-row, .task-execution-empty, .empty-state p, .routine-load-item-meta, .routine-load-item-note, .calendar-day.is-outside-month) {
+  color: var(--theme-muted);
+}
+
+.app-shell[data-theme="dark"] :is(input:not([type="checkbox"]):not([type="radio"]), select, textarea, .search-box, .planned-end-time input, .settings-theme-field select),
+.app-shell[data-theme="zenburn"] :is(input:not([type="checkbox"]):not([type="radio"]), select, textarea, .search-box, .planned-end-time input, .settings-theme-field select) {
+  border-color: var(--theme-border);
+  background-color: var(--theme-surface-raised);
+  color: var(--theme-text);
+}
+
+.app-shell[data-theme="dark"] :is(.brand, .task-panel-heading, .task-panel-footer, .page-footer, .settings-entry, .settings-entry-list, .priority-entry, .priority-entry-list, .priority-deleted-entry, .priority-deleted-list, .break-period-entry, .break-period-list, .project-management-row, .ended-projects-section, .task-execution-history, .tag-visibility-option, .tag-visibility-list, .routine-panel-footer, .routine-table th, .routine-table td, .calendar-month, .selected-date-card, .settings-deleted-list),
+.app-shell[data-theme="zenburn"] :is(.brand, .task-panel-heading, .task-panel-footer, .page-footer, .settings-entry, .settings-entry-list, .priority-entry, .priority-entry-list, .priority-deleted-entry, .priority-deleted-list, .break-period-entry, .break-period-list, .project-management-row, .ended-projects-section, .task-execution-history, .tag-visibility-option, .tag-visibility-list, .routine-panel-footer, .routine-table th, .routine-table td, .calendar-month, .selected-date-card, .settings-deleted-list) {
+  border-color: var(--theme-border);
+}
+
+.app-shell[data-theme="dark"] :is(.nav-item:hover, .project-nav-item:hover, .tag-nav-item:hover, .tag-section-heading button:hover, .project-management-actions button:hover, .tag-visibility-option:hover, .routine-load-item:hover, .today-button:hover, .subtle-icon-button:hover),
+.app-shell[data-theme="zenburn"] :is(.nav-item:hover, .project-nav-item:hover, .tag-nav-item:hover, .tag-section-heading button:hover, .project-management-actions button:hover, .tag-visibility-option:hover, .routine-load-item:hover, .today-button:hover, .subtle-icon-button:hover) {
+  background-color: var(--theme-surface-hover);
+}
+
+.app-shell[data-theme="dark"] .add-task-row,
+.app-shell[data-theme="zenburn"] .add-task-row {
+  border-top-color: var(--theme-border);
+  background-color: var(--theme-surface-raised);
+  color: var(--theme-text);
+}
+
+.app-shell[data-theme="dark"] .add-task-row:hover:not(:disabled),
+.app-shell[data-theme="zenburn"] .add-task-row:hover:not(:disabled) {
+  background-color: var(--theme-surface-hover);
+  color: var(--theme-accent);
+}
+
+.app-shell[data-theme="dark"] .task-panel-footer,
+.app-shell[data-theme="zenburn"] .task-panel-footer {
+  border-top-color: var(--theme-border);
+  background-color: var(--theme-surface-raised);
+  color: var(--theme-text);
+}
+
+.app-shell[data-theme="dark"] .task-panel-footer .footer-dot,
+.app-shell[data-theme="zenburn"] .task-panel-footer .footer-dot {
+  background-color: var(--theme-accent);
+}
+
+.app-shell[data-theme="dark"] .calendar-day.working,
+.app-shell[data-theme="zenburn"] .calendar-day.working {
+  border-color: var(--theme-calendar-working-background);
+  background-color: var(--theme-calendar-working-background);
+  color: var(--theme-success);
+}
+
+.app-shell[data-theme="dark"] .calendar-day.nonworking,
+.app-shell[data-theme="zenburn"] .calendar-day.nonworking {
+  border-color: var(--theme-danger-background);
+  background-color: var(--theme-calendar-nonworking-background);
+  color: var(--theme-danger);
+}
+
+.app-shell[data-theme="dark"] .calendar-day.selected,
+.app-shell[data-theme="zenburn"] .calendar-day.selected {
+  border-color: var(--theme-accent);
+  background-color: var(--theme-accent-background);
+  box-shadow: 0 0 0 1px var(--theme-accent);
+  color: var(--theme-accent);
+}
+
+.app-shell[data-theme="dark"] .calendar-day:hover,
+.app-shell[data-theme="zenburn"] .calendar-day:hover {
+  border-color: var(--theme-accent);
+}
+
+.app-shell[data-theme="dark"] .selected-date-note,
+.app-shell[data-theme="zenburn"] .selected-date-note {
+  border: 1px solid var(--theme-border);
+  background-color: var(--theme-surface-raised);
+  color: var(--theme-muted);
+}
+
+.app-shell[data-theme="dark"] .selected-date-note span,
+.app-shell[data-theme="zenburn"] .selected-date-note span {
+  background-color: var(--theme-accent-background);
+  color: var(--theme-accent);
+}
+
+.app-shell[data-theme="dark"] .empty-state button,
+.app-shell[data-theme="zenburn"] .empty-state button {
+  border-color: var(--theme-border);
+  background-color: var(--theme-surface-raised);
+  color: var(--theme-accent);
+}
+
+.app-shell[data-theme="dark"] .empty-state button:hover,
+.app-shell[data-theme="zenburn"] .empty-state button:hover {
+  background-color: var(--theme-surface-hover);
+}
+
+.app-shell[data-theme="dark"] .task-dialog .delete-button,
+.app-shell[data-theme="zenburn"] .task-dialog .delete-button {
+  border: 1px solid var(--theme-danger-background);
+  background-color: var(--theme-danger-background);
+  color: var(--theme-danger);
+}
+
+.app-shell[data-theme="dark"] .task-dialog .delete-button:hover,
+.app-shell[data-theme="zenburn"] .task-dialog .delete-button:hover {
+  border-color: var(--theme-danger);
+  color: var(--theme-text);
+}
+
+.app-shell[data-theme="dark"] .dialog-close,
+.app-shell[data-theme="zenburn"] .dialog-close {
+  border: 1px solid var(--theme-border);
+  background-color: var(--theme-surface-raised);
+  color: var(--theme-muted);
+}
+
+.app-shell[data-theme="dark"] .dialog-close:hover,
+.app-shell[data-theme="zenburn"] .dialog-close:hover {
+  background-color: var(--theme-surface-hover);
+  color: var(--theme-accent);
+}
+
+.app-shell[data-theme="dark"] :is(.secondary-button, .cancel-button, .today-button, .icon-button, .subtle-icon-button, .filter-button, .row-action-button, .row-more, .reorder-hint, .nav-count, .project-task-count, .task-total, .shortcut-row kbd),
+.app-shell[data-theme="zenburn"] :is(.secondary-button, .cancel-button, .today-button, .icon-button, .subtle-icon-button, .filter-button, .row-action-button, .row-more, .reorder-hint, .nav-count, .project-task-count, .task-total, .shortcut-row kbd) {
+  border-color: var(--theme-border);
+  background-color: var(--theme-surface-raised);
+  color: var(--theme-text);
+}
+
+.app-shell[data-theme="dark"] :is(.nav-item.active, .project-nav-item.selected, .tag-nav-item.selected, .task-table tbody tr.is-selected td, .weekday-chip.selected span, .routine-shift-note, .routine-loaded-badge, .priority-order, .workday-time-difference, .tag),
+.app-shell[data-theme="zenburn"] :is(.nav-item.active, .project-nav-item.selected, .tag-nav-item.selected, .task-table tbody tr.is-selected td, .weekday-chip.selected span, .routine-shift-note, .routine-loaded-badge, .priority-order, .workday-time-difference, .tag) {
+  background-color: var(--theme-accent-background);
+  color: var(--theme-accent);
+}
+
+.app-shell[data-theme="dark"] :is(.nav-item.active, .tag-nav-item.selected, .project-management-actions button, .project-management-row > .text-button, .tag-nav-empty:hover, .tag-section-heading button:hover, .tag-nav-mark, .tag-visibility-name > span, .priority-order, .priority-default-label, .forecast-time-cell, .workday-time-difference),
+.app-shell[data-theme="zenburn"] :is(.nav-item.active, .tag-nav-item.selected, .project-management-actions button, .project-management-row > .text-button, .tag-nav-empty:hover, .tag-section-heading button:hover, .tag-nav-mark, .tag-visibility-name > span, .priority-order, .priority-default-label, .forecast-time-cell, .workday-time-difference) {
+  color: var(--theme-accent);
+}
+
+.app-shell[data-theme="dark"] :is(.primary-button, .settings-add-form .primary-button, .priority-add-form .primary-button, .break-period-add-form .primary-button),
+.app-shell[data-theme="zenburn"] :is(.primary-button, .settings-add-form .primary-button, .priority-add-form .primary-button, .break-period-add-form .primary-button) {
+  color: #fff;
+}
+
+.app-shell[data-theme="dark"] :is(.settings-delete-button, .settings-delete-button:hover, .project-end-button, .project-manager-error, .settings-error),
+.app-shell[data-theme="zenburn"] :is(.settings-delete-button, .settings-delete-button:hover, .project-end-button, .project-manager-error, .settings-error) {
+  color: var(--theme-danger);
+}
+
+.app-shell[data-theme="dark"] :is(.settings-delete-button:hover, .project-end-button:hover, .task-table tr.is-after-planned-end td, .workday-time-difference.is-overtime),
+.app-shell[data-theme="zenburn"] :is(.settings-delete-button:hover, .project-end-button:hover, .task-table tr.is-after-planned-end td, .workday-time-difference.is-overtime) {
+  background-color: var(--theme-danger-background);
+}
+
+.app-shell[data-theme="dark"] :is(.status-未着手, .status-中断, .status-作業中, .status-完了, .priority-高, .priority-中, .priority-低, .workday-time-difference.is-overtime),
+.app-shell[data-theme="zenburn"] :is(.status-未着手, .status-中断, .status-作業中, .status-完了, .priority-高, .priority-中, .priority-低, .workday-time-difference.is-overtime) {
+  background-color: var(--theme-surface-hover);
+  color: var(--theme-muted);
+}
+
+.app-shell[data-theme="dark"] :is(.status-作業中, .priority-高),
+.app-shell[data-theme="zenburn"] :is(.status-作業中, .priority-高) {
+  color: var(--theme-accent);
+}
+
+.app-shell[data-theme="dark"] :is(.status-完了, .row-complete-button, .done-icon),
+.app-shell[data-theme="zenburn"] :is(.status-完了, .row-complete-button, .done-icon) {
+  color: var(--theme-success);
+}
+
+.app-shell[data-theme="dark"] :is(.tag.is-deleted, .priority-rank-deleted),
+.app-shell[data-theme="zenburn"] :is(.tag.is-deleted, .priority-rank-deleted) {
+  background-color: var(--theme-surface-hover);
+  color: var(--theme-muted);
+}
+
+.app-shell[data-theme="dark"] .task-table tbody tr.is-deferred,
+.app-shell[data-theme="zenburn"] .task-table tbody tr.is-deferred {
+  background-color: var(--theme-surface-raised);
+}
+
+.app-shell[data-theme="dark"] .task-deferred-badge,
+.app-shell[data-theme="zenburn"] .task-deferred-badge {
+  background-color: var(--theme-surface-hover);
+  color: var(--theme-muted);
+}
+
+.app-shell[data-theme="dark"] .status-pill,
+.app-shell[data-theme="dark"] .task-check,
+.app-shell[data-theme="dark"] .workday-time-difference.is-overtime,
+.app-shell[data-theme="zenburn"] .status-pill,
+.app-shell[data-theme="zenburn"] .task-check,
+.app-shell[data-theme="zenburn"] .workday-time-difference.is-overtime {
+  border-color: var(--theme-border);
+}
+
+.app-shell[data-theme="dark"] :is(.task-table tbody tr.is-after-planned-end.is-selected td, .task-table tbody tr.is-after-planned-end:hover td),
+.app-shell[data-theme="zenburn"] :is(.task-table tbody tr.is-after-planned-end.is-selected td, .task-table tbody tr.is-after-planned-end:hover td) {
+  background-color: var(--theme-danger-background);
+}
+
+.app-shell[data-theme="dark"] :is(.settings-theme-field select:focus, input:focus, select:focus, textarea:focus, .planned-end-time input:focus),
+.app-shell[data-theme="zenburn"] :is(.settings-theme-field select:focus, input:focus, select:focus, textarea:focus, .planned-end-time input:focus) {
+  border-color: var(--theme-accent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--theme-accent) 20%, transparent);
+}
+
+.app-shell[data-theme="dark"] :is(input::placeholder, textarea::placeholder),
+.app-shell[data-theme="zenburn"] :is(input::placeholder, textarea::placeholder) {
+  color: var(--theme-subtle);
+}

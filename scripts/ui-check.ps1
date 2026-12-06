@@ -432,12 +432,19 @@ public static class MyTaskToolUiCheckNativeInput
                     if (-not $IncludeOffscreen -and $current.IsOffscreen) { continue }
                     if ($Name -and $current.Name -notlike "*$Name*") { continue }
                     if ($AutomationId -and $current.AutomationId -ne $AutomationId) { continue }
+                    $value = $null
+                    try {
+                        $valuePattern = $element.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern)
+                        $value = [string]$valuePattern.Current.Value
+                    } catch {
+                    }
                     $items += [PSCustomObject]@{
                         type = $current.ControlType.ProgrammaticName
                         name = $current.Name
                         automationId = $current.AutomationId
                         className = $current.ClassName
                         enabled = $current.IsEnabled
+                        value = $value
                     }
                 } catch {
                 }

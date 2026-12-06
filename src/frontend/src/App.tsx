@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { CalendarAdminView, RoutineManagementView, defaultWorkplace as initialDefaultWorkplace, initialProjects, initialRoutineTemplates, initialWorkplaces, type Project, type RoutineTemplate } from "./AdminViews";
-import { appSettings, defaultDatabasePath, initialBreakPeriods, initialDefaultPriorityId, initialPriorityEntries, type BreakPeriod, type PriorityEntry, type SettingsEntry } from "./appSettings";
+import { appSettings, defaultDatabasePath, initialBreakPeriods, initialDefaultPriorityId, initialPriorityEntries, isAppTheme, type AppTheme, type BreakPeriod, type PriorityEntry, type SettingsEntry } from "./appSettings";
 import { AppSettingsView } from "./AppSettingsView";
 import { BackendUnavailableError, loadApplicationState, saveApplicationState, type PersistedAppState } from "./api";
 import "./appSettings.css";
@@ -169,8 +169,10 @@ function App() {
   const [taskExecutions, setTaskExecutions] = useState<TaskExecution[]>(initialTaskExecutions);
   const [taskDeferrals, setTaskDeferrals] = useState<TaskDeferral[]>([]);
   const [plannedEndTimes, setPlannedEndTimes] = useState<Record<string, string>>({});
+  const [plannedEndTimeDraft, setPlannedEndTimeDraft] = useState<string>(appSettings.defaultPlannedEndTime);
   const [defaultPlannedEndTime, setDefaultPlannedEndTime] = useState<string>(appSettings.defaultPlannedEndTime);
   const [defaultTaskEstimateMinutes, setDefaultTaskEstimateMinutes] = useState<number>(appSettings.defaultTaskEstimateMinutes);
+  const [theme, setTheme] = useState<AppTheme>(appSettings.defaultTheme);
   const [priorityEntries, setPriorityEntries] = useState<PriorityEntry[]>(initialPriorityEntries);
   const [defaultPriorityId, setDefaultPriorityId] = useState(initialDefaultPriorityId);
   const [breakPeriods, setBreakPeriods] = useState<BreakPeriod[]>(initialBreakPeriods);
@@ -247,7 +249,8 @@ function App() {
       return task && !task.isDeleted ? [{ ...getTaskEntry(task, selectedDate, taskExecutions), isDeferred: true as const, deferredToDate: deferral.toDate }] : [];
     });
   const displayedTasks = hideCompleted ? tasks.filter((task) => task.status !== "完了") : [...tasks, ...deferredTasks];
-  const plannedEndTime = plannedEndTimes[selectedDate] ?? defaultPlannedEndTime;
+  const savedPlannedEndTime = plannedEndTimes[selectedDate];
+  const plannedEndTime = savedPlannedEndTime && parseClockTime(savedPlannedEndTime) ? savedPlannedEndTime : defaultPlannedEndTime;
   const parsedPlannedEndTime = parseClockTime(plannedEndTime) ?? parseClockTime(defaultPlannedEndTime)!;
   const plannedEndDateTime = new Date(currentTime);
   plannedEndDateTime.setHours(parsedPlannedEndTime.hours, parsedPlannedEndTime.minutes, 0, 0);
@@ -255,17 +258,21 @@ function App() {
   const timeDifferenceMinutes = Math.ceil(Math.abs(timeUntilPlannedEnd) / 60_000);
   const currentClockLabel = currentTime.toLocaleTimeString("ja-JP", { hour: "2-digit", minute: "2-digit", hour12: false });
   const updatePlannedEndTime = (value: string) => {
-    setPlannedEndTimes((current) => ({ ...current, [selectedDate]: formatClockInput(value) }));
+    setPlannedEndTimeDraft(formatClockInput(value));
   };
   const commitPlannedEndTime = (value: string) => {
     const formatted = formatClockInput(value);
-    setPlannedEndTimes((current) => {
-      if (parseClockTime(formatted)) return { ...current, [selectedDate]: formatted };
-      const next = { ...current };
-      delete next[selectedDate];
-      return next;
-    });
+    if (parseClockTime(formatted)) {
+      setPlannedEndTimes((current) => ({ ...current, [selectedDate]: formatted }));
+      setPlannedEndTimeDraft(formatted);
+      return;
+    }
+    setPlannedEndTimeDraft(plannedEndTime);
   };
+
+  useEffect(() => {
+    setPlannedEndTimeDraft(plannedEndTime);
+  }, [selectedDate, plannedEndTime]);
 
   useEffect(() => {
     const timer = window.setInterval(() => setCurrentTime(new Date()), 60_000);
@@ -288,9 +295,10 @@ function App() {
           setTaskIdsByDate(state.taskIdsByDate ?? {});
           setTaskExecutions((state.taskExecutions ?? []) as TaskExecution[]);
           setTaskDeferrals((state.taskDeferrals ?? []) as TaskDeferral[]);
-          setPlannedEndTimes(state.plannedEndTimes ?? {});
+          setPlannedEndTimes(Object.fromEntries(Object.entries(state.plannedEndTimes ?? {}).filter(([, value]) => parseClockTime(value) !== null)));
           setDefaultPlannedEndTime(state.defaultPlannedEndTime || appSettings.defaultPlannedEndTime);
           setDefaultTaskEstimateMinutes(state.defaultTaskEstimateMinutes || appSettings.defaultTaskEstimateMinutes);
+          setTheme(isAppTheme(state.theme) ? state.theme : appSettings.defaultTheme);
           setPriorityEntries((state.priorityEntries ?? initialPriorityEntries) as PriorityEntry[]);
           setDefaultPriorityId(state.defaultPriorityId ?? initialDefaultPriorityId);
           setBreakPeriods((state.breakPeriods ?? initialBreakPeriods) as BreakPeriod[]);
@@ -311,6 +319,7 @@ function App() {
           setPlannedEndTimes({});
           setDefaultPlannedEndTime(appSettings.defaultPlannedEndTime);
           setDefaultTaskEstimateMinutes(appSettings.defaultTaskEstimateMinutes);
+          setTheme(appSettings.defaultTheme);
           setPriorityEntries(initialPriorityEntries);
           setDefaultPriorityId(initialDefaultPriorityId);
           setBreakPeriods(initialBreakPeriods);
@@ -345,6 +354,7 @@ function App() {
     plannedEndTimes,
     defaultPlannedEndTime,
     defaultTaskEstimateMinutes,
+    theme,
     priorityEntries,
     defaultPriorityId,
     breakPeriods,
@@ -356,7 +366,7 @@ function App() {
     routines,
     projects,
     sidebarTags,
-  }), [taskEntities, taskIdsByDate, taskExecutions, taskDeferrals, plannedEndTimes, defaultPlannedEndTime, defaultTaskEstimateMinutes, priorityEntries, defaultPriorityId, breakPeriods, workplaceSettings, defaultWorkplace, tagSettings, nonWorkingDates, workplaceByDate, routines, projects, sidebarTags]);
+  }), [taskEntities, taskIdsByDate, taskExecutions, taskDeferrals, plannedEndTimes, defaultPlannedEndTime, defaultTaskEstimateMinutes, theme, priorityEntries, defaultPriorityId, breakPeriods, workplaceSettings, defaultWorkplace, tagSettings, nonWorkingDates, workplaceByDate, routines, projects, sidebarTags]);
 
   useEffect(() => {
     if (!persistenceReady || !persistenceAvailableRef.current) return;
@@ -975,7 +985,7 @@ function App() {
   if (startupError) return <div className="app-loading" role="alert">{startupError}</div>;
 
   return (
-    <div className="app-shell">
+    <div className="app-shell" data-theme={theme}>
       <aside className="sidebar">
         <div className="brand"><div className="brand-mark"><span /></div><span className="brand-name">mytasks</span>{!isPersistentApplication && <span className="mock-pill">MOCK</span>}</div>
         <div className="workspace-label">ワークスペース</div>
@@ -1017,7 +1027,7 @@ function App() {
           <section className="date-toolbar">
             <div className="date-controls"><button className="subtle-icon-button" onClick={() => changeDate(-1)} aria-label="前の日">‹</button><button className="subtle-icon-button" onClick={() => changeDate(1)} aria-label="次の日">›</button><label className="date-picker"><span className="calendar-icon">▦</span><span>{dateLabel}</span><input aria-label="日付を選択" type="date" value={selectedDate} onChange={(event) => setSelectedDate(event.target.value)} /></label><button className="today-button" onClick={() => setSelectedDate(localDate(today))}>今日</button></div>
             <div className="date-toolbar-time-group">
-              <label className="planned-end-time"><span>予定終業時刻</span><input ref={plannedEndTimeInputRef} type="text" inputMode="numeric" maxLength={5} aria-label="予定終業時刻（HH:MM）" title="HH:MMまたはHHMMで入力" value={plannedEndTime} disabled={isReadOnly} onChange={(event) => updatePlannedEndTime(event.target.value)} onBlur={(event) => commitPlannedEndTime(event.currentTarget.value)} /></label>
+              <label className="planned-end-time"><span>予定終業時刻</span><input ref={plannedEndTimeInputRef} type="text" inputMode="numeric" maxLength={5} aria-label="予定終業時刻（HH:MM）" title="HH:MMまたはHHMMで入力" value={plannedEndTimeDraft} disabled={isReadOnly} onChange={(event) => updatePlannedEndTime(event.target.value)} onBlur={(event) => commitPlannedEndTime(event.currentTarget.value)} /></label>
               {selectedDate === localDate(currentTime) && <div className="workday-time-status" aria-label="現在時刻と予定終業時刻までの時間">
                 <span className="workday-time-item"><span>現在</span><strong>{currentClockLabel}</strong></span>
                 <span className={`workday-time-difference ${timeUntilPlannedEnd < 0 ? "is-overtime" : ""}`}>
@@ -1055,7 +1065,7 @@ function App() {
             <div className="task-panel-footer"><span><span className="footer-dot" /> 見込時刻は作業中タスクを先頭に、休憩時間を除いて見積作業時間を加算</span><span>{isPersistentApplication ? "変更はSQLiteデータベースに保存" : "変更はブラウザー内の仮データに反映"}</span></div>
           </section>
           <footer className="page-footer"><span>mytasks <b>·</b> 自分のペースで進めよう</span><span>{isPersistentApplication ? "ローカルデータベース" : "モック画面 · データは保存されません"}</span></footer>
-        </> : activeView === "カレンダー" ? <CalendarAdminView year={calendarYear} currentYear={currentTime.getFullYear()} onYearChange={setCalendarYear} selectedDate={calendarSelectedDate} onSelectedDateChange={setCalendarSelectedDate} nonWorkingDates={nonWorkingDates} setNonWorkingDates={setNonWorkingDates} workplaceByDate={workplaceByDate} setWorkplaceByDate={setWorkplaceByDate} workplaces={activeWorkplaces} deletedWorkplaces={deletedWorkplaceNames} defaultPlace={defaultWorkplace} /> : activeView === "ルーチンタスク" ? <RoutineManagementView routines={routines} setRoutines={setRoutines} workplaces={activeWorkplaces} deletedWorkplaces={deletedWorkplaceNames} deletedTags={deletedTagNames} projects={projects} priorities={priorityEntries} defaultPriorityId={defaultPriorityId} onTagsChanged={registerTags} defaultTaskEstimateMinutes={defaultTaskEstimateMinutes} /> : activeView === "アプリ設定" ? <AppSettingsView defaultPlannedEndTime={defaultPlannedEndTime} onDefaultPlannedEndTimeChange={setDefaultPlannedEndTime} defaultTaskEstimateMinutes={defaultTaskEstimateMinutes} onDefaultTaskEstimateMinutesChange={setDefaultTaskEstimateMinutes} priorities={priorityEntries} defaultPriorityId={defaultPriorityId} onDefaultPriorityChange={setDefaultPriorityId} onAddPriority={addPriority} onUpdatePriority={updatePriority} onDeletePriority={deletePriority} onRestorePriority={restorePriority} onMovePriority={movePriority} breakPeriods={breakPeriods} onAddBreakPeriod={addBreakPeriod} onUpdateBreakPeriod={updateBreakPeriod} onDeleteBreakPeriod={deleteBreakPeriod} workplaces={sortedWorkplaceSettings} defaultWorkplace={defaultWorkplace} onDefaultWorkplaceChange={setDefaultWorkplace} onAddWorkplace={addWorkplace} onRenameWorkplace={renameWorkplace} onDeleteWorkplace={deleteWorkplace} onRestoreWorkplace={restoreWorkplace} tags={tagSettings} onAddTag={addTag} onRenameTag={renameTag} onDeleteTag={deleteTag} onRestoreTag={restoreTag} databasePath={databasePath} onDatabasePathChange={setDatabasePath} /> : <section className="placeholder-view"><div className="placeholder-icon">▥</div><div className="eyebrow">COMING SOON</div><h1>レポート</h1><p>タスクの実施状況を振り返る画面を、これから一緒に考えていきましょう。</p><button className="secondary-button" onClick={() => setActiveView("今日のタスク")}>今日のタスクに戻る</button></section>}
+        </> : activeView === "カレンダー" ? <CalendarAdminView year={calendarYear} currentYear={currentTime.getFullYear()} onYearChange={setCalendarYear} selectedDate={calendarSelectedDate} onSelectedDateChange={setCalendarSelectedDate} nonWorkingDates={nonWorkingDates} setNonWorkingDates={setNonWorkingDates} workplaceByDate={workplaceByDate} setWorkplaceByDate={setWorkplaceByDate} workplaces={activeWorkplaces} deletedWorkplaces={deletedWorkplaceNames} defaultPlace={defaultWorkplace} /> : activeView === "ルーチンタスク" ? <RoutineManagementView routines={routines} setRoutines={setRoutines} workplaces={activeWorkplaces} deletedWorkplaces={deletedWorkplaceNames} deletedTags={deletedTagNames} projects={projects} priorities={priorityEntries} defaultPriorityId={defaultPriorityId} onTagsChanged={registerTags} defaultTaskEstimateMinutes={defaultTaskEstimateMinutes} /> : activeView === "アプリ設定" ? <AppSettingsView theme={theme} onThemeChange={setTheme} defaultPlannedEndTime={defaultPlannedEndTime} onDefaultPlannedEndTimeChange={setDefaultPlannedEndTime} defaultTaskEstimateMinutes={defaultTaskEstimateMinutes} onDefaultTaskEstimateMinutesChange={setDefaultTaskEstimateMinutes} priorities={priorityEntries} defaultPriorityId={defaultPriorityId} onDefaultPriorityChange={setDefaultPriorityId} onAddPriority={addPriority} onUpdatePriority={updatePriority} onDeletePriority={deletePriority} onRestorePriority={restorePriority} onMovePriority={movePriority} breakPeriods={breakPeriods} onAddBreakPeriod={addBreakPeriod} onUpdateBreakPeriod={updateBreakPeriod} onDeleteBreakPeriod={deleteBreakPeriod} workplaces={sortedWorkplaceSettings} defaultWorkplace={defaultWorkplace} onDefaultWorkplaceChange={setDefaultWorkplace} onAddWorkplace={addWorkplace} onRenameWorkplace={renameWorkplace} onDeleteWorkplace={deleteWorkplace} onRestoreWorkplace={restoreWorkplace} tags={tagSettings} onAddTag={addTag} onRenameTag={renameTag} onDeleteTag={deleteTag} onRestoreTag={restoreTag} databasePath={databasePath} onDatabasePathChange={setDatabasePath} /> : <section className="placeholder-view"><div className="placeholder-icon">▥</div><div className="eyebrow">COMING SOON</div><h1>レポート</h1><p>タスクの実施状況を振り返る画面を、これから一緒に考えていきましょう。</p><button className="secondary-button" onClick={() => setActiveView("今日のタスク")}>今日のタスクに戻る</button></section>}
       </main>
 
       {(editingTask || isCreating) && editingTask && <TaskDialog key={editingTask.id} task={editingTask} status={getTaskEntry(editingTask, selectedDate, taskExecutions).status} executions={taskExecutions.filter((execution) => execution.taskId === editingTask.id)} isCreating={isCreating} initialFocus={dialogFocus} projects={projects} priorities={priorityEntries} onSave={saveTask} onDelete={isCreating ? undefined : deleteTask} onClose={() => { setEditingTask(null); setIsCreating(false); setInsertPosition(null); }} />}

@@ -48,6 +48,8 @@ PowerShellの実行ポリシーでスクリプトの直接実行が拒否され�
 
 同名の要素が複数ある場合は、`snapshot` で `automationId` や順序を確認し、`-AutomationId` または1始まりの `-Index` で対象を絞る。`click` はUI Automationの操作パターンを優先し、利用できない場合は要素のクリック可能位置を使う。`focus` も必要に応じてクリックでフォーカスする。`type` はValuePatternが利用できる場合はそれを使い、利用できない場合は対象をクリックして全選択後、Unicodeキー入力を送る。ComboBoxには候補文字列を入力してEnterで確定する。`-Commit` を付けるとTabで確定する。`key` はWindows SendKeys形式を受け取る。
 
+`snapshot` の各要素には、UI AutomationのValuePatternで取得できた場合に `value` も含まれる。HTMLの時刻入力など、値が見えにくいコントロールの入力確認に使う。
+
 複数操作は `batch -ActionsJson <JSON配列>` または `batch -ActionsBase64 <Base64化したJSON配列>` でまとめて実行できる。PowerShellから別の `powershell.exe` を起動する場合は、コマンドラインの引用符処理を避けるため、例のようにUTF-8のBase64形式で渡す。配列要素には通常のアクションと同じ指定を使い、`status`、`snapshot`、`focus`、`click`、`type`、`key`、`wait` のみ指定できる。プロセス起動・再起動・終了はバッチ対象外。各操作の結果は最後にまとめてJSONで返り、失敗時はそこで停止して失敗位置・完了済みの結果を返す。
 
 ## 推奨する確認手順

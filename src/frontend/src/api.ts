@@ -6,6 +6,7 @@ export type PersistedAppState = {
   plannedEndTimes: Record<string, string>;
   defaultPlannedEndTime: string;
   defaultTaskEstimateMinutes: number;
+  theme?: string;
   priorityEntries: unknown[];
   defaultPriorityId: number;
   breakPeriods: unknown[];

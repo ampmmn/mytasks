@@ -7,6 +7,7 @@ import "./workdayTimeStatus.css";
 import "./calendarReadOnly.css";
 import "./projectManagement.css";
 import "./taskExecutionHistory.css";
+import "./themes.css";
 
 ReactDOM.createRoot(document.getElementById("root")!).render(
   <React.StrictMode>

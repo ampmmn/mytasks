@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
-import type { BreakPeriod, PriorityEntry, SettingsEntry } from "./appSettings";
+import type { AppTheme, BreakPeriod, PriorityEntry, SettingsEntry } from "./appSettings";
 import { vacuumDatabase } from "./api";
 
 type ManagedNameListProps = {
@@ -294,6 +294,8 @@ function BreakPeriodRow({ period, periods, onUpdate, onDelete }: BreakPeriodRowP
 }
 
 type AppSettingsViewProps = {
+  theme: AppTheme;
+  onThemeChange: (value: AppTheme) => void;
   defaultPlannedEndTime: string;
   onDefaultPlannedEndTimeChange: (value: string) => void;
   defaultTaskEstimateMinutes: number;
@@ -327,7 +329,7 @@ type AppSettingsViewProps = {
   isPersistentApplication?: boolean;
 };
 
-export function AppSettingsView({ defaultPlannedEndTime, onDefaultPlannedEndTimeChange, defaultTaskEstimateMinutes, onDefaultTaskEstimateMinutesChange, priorities, defaultPriorityId, onDefaultPriorityChange, onAddPriority, onUpdatePriority, onDeletePriority, onRestorePriority, onMovePriority, breakPeriods, onAddBreakPeriod, onUpdateBreakPeriod, onDeleteBreakPeriod, workplaces, defaultWorkplace, onDefaultWorkplaceChange, onAddWorkplace, onRenameWorkplace, onDeleteWorkplace, onRestoreWorkplace, tags, onAddTag, onRenameTag, onDeleteTag, onRestoreTag, databasePath, isPersistentApplication = new URLSearchParams(window.location.search).has("session") }: AppSettingsViewProps) {
+export function AppSettingsView({ theme, onThemeChange, defaultPlannedEndTime, onDefaultPlannedEndTimeChange, defaultTaskEstimateMinutes, onDefaultTaskEstimateMinutesChange, priorities, defaultPriorityId, onDefaultPriorityChange, onAddPriority, onUpdatePriority, onDeletePriority, onRestorePriority, onMovePriority, breakPeriods, onAddBreakPeriod, onUpdateBreakPeriod, onDeleteBreakPeriod, workplaces, defaultWorkplace, onDefaultWorkplaceChange, onAddWorkplace, onRenameWorkplace, onDeleteWorkplace, onRestoreWorkplace, tags, onAddTag, onRenameTag, onDeleteTag, onRestoreTag, databasePath, isPersistentApplication = new URLSearchParams(window.location.search).has("session") }: AppSettingsViewProps) {
   const [taskEstimateDraft, setTaskEstimateDraft] = useState(String(defaultTaskEstimateMinutes));
   const [vacuumMessage, setVacuumMessage] = useState("");
   const [isVacuuming, setIsVacuuming] = useState(false);
@@ -364,6 +366,12 @@ export function AppSettingsView({ defaultPlannedEndTime, onDefaultPlannedEndTime
   return <section className="admin-page settings-page">
     <div className="page-heading admin-page-heading"><div className="heading-copy"><h1>アプリ設定</h1><p>アプリ全体で使用する既定値や一覧を管理します。</p></div></div>
     <div className="settings-grid">
+      <section className="admin-card settings-card">
+        <div className="admin-card-heading settings-card-heading"><div><h2>カラーテーマ</h2><p>アプリ全体の配色を設定します。</p></div></div>
+        <label className="settings-time-field settings-theme-field"><span>テーマ</span><select value={theme} onChange={(event) => onThemeChange(event.target.value as AppTheme)}><option value="light">ライト</option><option value="dark">ダーク</option><option value="zenburn">Zenburn（低コントラスト）</option></select></label>
+        <p className="settings-help-text">{isPersistentApplication ? "変更はすぐに反映され、アプリの設定として保存されます。" : "変更はすぐに反映されます。Mock画面ではブラウザー内の仮データです。"}</p>
+      </section>
+
       <section className="admin-card settings-card">
         <div className="admin-card-heading settings-card-heading"><div><h2>予定終業時刻</h2><p>日ごとに個別の時刻が設定されている場合は、その設定が優先されます。</p></div></div>
         <label className="settings-time-field"><span>デフォルトの予定終業時刻</span><input type="time" value={defaultPlannedEndTime} onChange={(event) => onDefaultPlannedEndTimeChange(event.target.value)} /></label>

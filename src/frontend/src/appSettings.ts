@@ -1,7 +1,13 @@
 export const appSettings = {
   defaultPlannedEndTime: "17:30",
   defaultTaskEstimateMinutes: 30,
+  defaultTheme: "light",
 } as const;
+
+export type AppTheme = "light" | "dark" | "zenburn";
+
+export const isAppTheme = (value: unknown): value is AppTheme =>
+  value === "light" || value === "dark" || value === "zenburn";
 
 export const defaultDatabasePath = "%USERPROFILE%\\.config\\mytasks\\data.sqlite3";
 
