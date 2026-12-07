@@ -1275,7 +1275,11 @@ function TaskDialog({ task, status, executions, isCreating, initialFocus, projec
     onSave({ ...draft, tags: tagInput.split(",").map((tag) => tag.trim()).filter(Boolean) });
   };
 
-  return <div className="modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}><form className="task-dialog" onSubmit={submit}>
+  return <div className="modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}><form className="task-dialog" onSubmit={submit} onKeyDown={(event) => {
+    if (event.key !== "Enter" || event.shiftKey || event.ctrlKey || event.altKey || event.metaKey || event.nativeEvent.isComposing || (event.target as HTMLElement).closest("button")) return;
+    event.preventDefault();
+    event.currentTarget.requestSubmit();
+  }}>
     <div className="dialog-heading"><div><span className="dialog-kicker">TASK DETAILS</span><h2>{isCreating ? "タスクを追加" : "タスクを編集"}</h2></div><button type="button" className="dialog-close" onClick={onClose} aria-label="閉じる">×</button></div>
     <label className="form-field"><span>タスク名 <i>*</i></span><input ref={nameInputRef} required value={draft.name} onChange={(event) => setDraft({ ...draft, name: event.target.value })} placeholder="例：資料を作成する" /></label>
     <div className="form-row"><label className="form-field"><span>プロジェクト</span><select value={draft.projectId} onChange={(event) => setDraft({ ...draft, projectId: Number(event.target.value) })}>{availableProjects.map((project) => <option key={project.id} value={project.id}>{project.name}{project.isEnded ? "（終了）" : ""}</option>)}</select></label><label className="form-field"><span>優先度</span><select value={draft.priorityId} onChange={(event) => setDraft({ ...draft, priorityId: Number(event.target.value) })}>{availablePriorities.map((priority) => <option key={priority.id} value={priority.id}>{priority.name}{priority.isDeleted ? "（削除済み）" : ""}</option>)}</select></label></div>
@@ -1290,7 +1294,7 @@ function TaskDialog({ task, status, executions, isCreating, initialFocus, projec
         <span>終了 {formatExecutionClock(execution.endedAt) || "—"}</span>
       </li>)}</ol> : <p className="task-execution-empty">実行履歴はありません。</p>}
     </section>}
-    <div className="dialog-footer">{onDelete ? <button type="button" className="delete-button" onClick={() => { onDelete(task); onClose(); }}>削除</button> : <span className="required-note"><i>*</i> 必須項目</span>}<div><button type="button" className="cancel-button" onClick={onClose}>キャンセル</button><button type="submit" className="primary-button">{isCreating ? "追加する" : "変更を保存"}</button></div></div>
+    <div className="dialog-footer">{onDelete && <button type="button" className="delete-button" onClick={() => { onDelete(task); onClose(); }}>削除</button>}<span className="required-note">{onDelete ? "Enterで確定（Shift+Enterで改行）" : <><i>*</i> 必須項目 ・ Enterで確定（Shift+Enterで改行）</>}</span><div><button type="button" className="cancel-button" onClick={onClose}>キャンセル</button><button type="submit" className="primary-button">{isCreating ? "追加する" : "変更を保存"}</button></div></div>
   </form></div>;
 }
 
@@ -1322,6 +1326,18 @@ function RoutineLoadDialog({ targetDate, occurrences, taskSets, projects, priori
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
       const target = event.target as HTMLElement | null;
+      if (target?.closest(".dialog-close, .cancel-button, .task-load-tabs button")) return;
+
+      if (event.key === "Enter" && !event.shiftKey && !event.ctrlKey && !event.altKey && !event.metaKey && !event.isComposing) {
+        event.preventDefault();
+        if (activeTab === "routines") {
+          if (availableCount > 0) onConfirm();
+        } else if (selectedTaskSet && selectedTaskSet.tasks.length > 0) {
+          onConfirmTaskSet(selectedTaskSet.id);
+        }
+        return;
+      }
+
       if (target?.closest("input, textarea, select, [contenteditable='true']") || event.ctrlKey || event.metaKey || event.altKey) return;
 
       const key = event.key.toLowerCase();
@@ -1349,7 +1365,7 @@ function RoutineLoadDialog({ targetDate, occurrences, taskSets, projects, priori
 
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [activeTab, selectedTaskSetId, taskSets]);
+  }, [activeTab, availableCount, onConfirm, onConfirmTaskSet, selectedTaskSet, selectedTaskSetId, taskSets]);
 
   return <div className="modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}><section className="task-dialog routine-load-dialog" role="dialog" aria-modal="true" aria-labelledby="routine-load-title">
     <div className="dialog-heading"><div><span className="dialog-kicker">LOAD TASKS</span><h2 id="routine-load-title">タスクをロード</h2></div><button type="button" className="dialog-close" onClick={onClose} aria-label="閉じる">×</button></div>
@@ -1365,7 +1381,7 @@ function RoutineLoadDialog({ targetDate, occurrences, taskSets, projects, priori
         {routine.note && <p className="routine-load-item-note">{routine.note}</p>}
         {scheduledDate !== targetDate && <span className="routine-shift-note">{dateLabel(scheduledDate)}分を{scheduledDate < targetDate ? "延期" : "前倒し"}</span>}
       </article>)}</div> : <div className="routine-load-empty"><strong>追加できるルーチンタスクはありません</strong><p>日付条件、作業場所、非稼働日の設定をご確認ください。</p></div>}
-      <div className="dialog-footer"><span className="required-note">新規追加 {availableCount} 件 / ロード済み {loadedCount} 件 ・ ←/H・→/Lで切替 ・ Escでキャンセル</span><div><button type="button" className="cancel-button" onClick={onClose}>キャンセル</button><button type="button" className="primary-button" onClick={onConfirm} disabled={availableCount === 0}>追加する</button></div></div>
+      <div className="dialog-footer"><span className="required-note">新規追加 {availableCount} 件 / ロード済み {loadedCount} 件 ・ Enterで追加 ・ ←/H・→/Lで切替 ・ Escでキャンセル</span><div><button type="button" className="cancel-button" onClick={onClose}>キャンセル</button><button type="button" className="primary-button" onClick={onConfirm} disabled={availableCount === 0}>追加する</button></div></div>
     </> : <>
       {taskSets.length > 0 ? <div className="task-set-load-layout">
         <div className="task-set-load-options" aria-label="タスクセット一覧">{taskSets.map((taskSet) => <button type="button" aria-pressed={selectedTaskSetId === taskSet.id} key={taskSet.id} className={selectedTaskSetId === taskSet.id ? "selected" : ""} onClick={() => setSelectedTaskSetId(taskSet.id)}><strong>{taskSet.name}</strong><span>{taskSet.tasks.length} 件</span></button>)}</div>
@@ -1375,7 +1391,7 @@ function RoutineLoadDialog({ targetDate, occurrences, taskSets, projects, priori
           {task.note && <p className="routine-load-item-note">{task.note}</p>}
         </article>)}</div> : <div className="routine-load-empty"><strong>このセットにタスクがありません</strong><p>タスクセット管理画面でタスクを追加してください。</p></div>}</div> : null}
       </div> : <div className="routine-load-empty"><strong>タスクセットがありません</strong><p>左ペインの「タスクセット」からセットを登録してください。</p></div>}
-      <div className="dialog-footer"><span className="required-note">セット内の {selectedTaskSet?.tasks.length ?? 0} 件を追加します ・ ↑/K・↓/Jで選択 ・ ←/H・→/Lで切替</span><div><button type="button" className="cancel-button" onClick={onClose}>キャンセル</button><button type="button" className="primary-button" onClick={() => selectedTaskSet && onConfirmTaskSet(selectedTaskSet.id)} disabled={!selectedTaskSet || selectedTaskSet.tasks.length === 0}>追加する</button></div></div>
+      <div className="dialog-footer"><span className="required-note">セット内の {selectedTaskSet?.tasks.length ?? 0} 件を追加します ・ Enterで追加 ・ ↑/K・↓/Jで選択 ・ ←/H・→/Lで切替</span><div><button type="button" className="cancel-button" onClick={onClose}>キャンセル</button><button type="button" className="primary-button" onClick={() => selectedTaskSet && onConfirmTaskSet(selectedTaskSet.id)} disabled={!selectedTaskSet || selectedTaskSet.tasks.length === 0}>追加する</button></div></div>
     </>}
   </section></div>;
 }

@@ -1,5 +1,6 @@
 #include <winsock2.h>
 #include <windows.h>
+#include <imm.h>
 #include <shellapi.h>
 #include <shlobj.h>
 
@@ -25,6 +26,7 @@ namespace {
 constexpr wchar_t kWindowClassName[] = L"MyTasksMainWindow";
 constexpr wchar_t kWindowTitle[] = L"mytasks";
 constexpr wchar_t kSingleInstanceName[] = L"Local\\mytasks-desktop-application";
+constexpr UINT kDisableImeMessage = WM_APP + 1;
 
 std::filesystem::path KnownFolderPath(REFKNOWNFOLDERID folderId) {
     PWSTR path = nullptr;
@@ -145,6 +147,12 @@ public:
         case WM_SETFOCUS:
             if (controller_) controller_->MoveFocus(COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC);
             return 0;
+        case WM_ACTIVATE:
+            if (LOWORD(wParam) != WA_INACTIVE) PostMessageW(window_, kDisableImeMessage, 0, 0);
+            return DefWindowProcW(window_, message, wParam, lParam);
+        case kDisableImeMessage:
+            DisableImeForFocusedWindow();
+            return 0;
         case WM_CLOSE:
             CaptureWindowPlacement();
             return DefWindowProcW(window_, message, wParam, lParam);
@@ -158,6 +166,22 @@ public:
     }
 
 private:
+    void DisableImeForFocusedWindow() {
+        if (!window_ || GetForegroundWindow() != window_) return;
+
+        HWND contextWindow = GetFocus();
+        if (!contextWindow) contextWindow = window_;
+        HIMC inputContext = ImmGetContext(contextWindow);
+        if (!inputContext && contextWindow != window_) {
+            contextWindow = window_;
+            inputContext = ImmGetContext(contextWindow);
+        }
+        if (!inputContext) return;
+
+        ImmSetOpenStatus(inputContext, FALSE);
+        ImmReleaseContext(contextWindow, inputContext);
+    }
+
     void CaptureWindowPlacement() {
         if (lastWindowPlacement_ || !window_) return;
         WINDOWPLACEMENT placement{};
