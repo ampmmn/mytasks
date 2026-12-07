@@ -20,6 +20,19 @@ const getPeriodsForDate = (date: Date, periods: BreakPeriod[]) => periods
     return { start, end, id: period.id };
   });
 
+export function getWorkingTimeDifference(start: Date, end: Date, periods: BreakPeriod[]) {
+  const difference = end.getTime() - start.getTime();
+  if (difference <= 0) return difference;
+
+  const breakMilliseconds = getPeriodsForDate(start, periods).reduce((total, period) => {
+    const overlapStart = Math.max(start.getTime(), period.start.getTime());
+    const overlapEnd = Math.min(end.getTime(), period.end.getTime());
+    return total + Math.max(0, overlapEnd - overlapStart);
+  }, 0);
+
+  return difference - breakMilliseconds;
+}
+
 export function moveToNextWorkTime(value: Date, periods: BreakPeriod[]) {
   let cursor = new Date(value);
   while (true) {

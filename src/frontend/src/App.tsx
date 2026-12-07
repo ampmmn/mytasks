@@ -4,7 +4,7 @@ import { appSettings, defaultDatabasePath, initialBreakPeriods, initialDefaultPr
 import { AppSettingsView } from "./AppSettingsView";
 import { BackendUnavailableError, loadApplicationState, saveApplicationState, type PersistedAppState } from "./api";
 import "./appSettings.css";
-import { addWorkingMinutes, moveToNextWorkTime } from "./breakSchedule";
+import { addWorkingMinutes, getWorkingTimeDifference, moveToNextWorkTime } from "./breakSchedule";
 import { getRoutineOccurrencesForDate, type RoutineOccurrence } from "./routineSchedule";
 import { TaskSetManagementView, type TaskSet } from "./TaskSetManagementView";
 
@@ -257,7 +257,8 @@ function App() {
   const parsedPlannedEndTime = parseClockTime(plannedEndTime) ?? parseClockTime(defaultPlannedEndTime)!;
   const plannedEndDateTime = new Date(currentTime);
   plannedEndDateTime.setHours(parsedPlannedEndTime.hours, parsedPlannedEndTime.minutes, 0, 0);
-  const timeUntilPlannedEnd = plannedEndDateTime.getTime() - currentTime.getTime();
+  const clockTimeUntilPlannedEnd = plannedEndDateTime.getTime() - currentTime.getTime();
+  const timeUntilPlannedEnd = getWorkingTimeDifference(currentTime, plannedEndDateTime, breakPeriods);
   const timeDifferenceMinutes = Math.ceil(Math.abs(timeUntilPlannedEnd) / 60_000);
   const currentClockLabel = currentTime.toLocaleTimeString("ja-JP", { hour: "2-digit", minute: "2-digit", hour12: false });
   const updatePlannedEndTime = (value: string) => {
@@ -1084,8 +1085,8 @@ function App() {
               <label className="planned-end-time"><span>予定終業時刻</span><input ref={plannedEndTimeInputRef} type="text" inputMode="numeric" maxLength={5} aria-label="予定終業時刻（HH:MM）" title="HH:MMまたはHHMMで入力" value={plannedEndTimeDraft} disabled={isReadOnly} onChange={(event) => updatePlannedEndTime(event.target.value)} onBlur={(event) => commitPlannedEndTime(event.currentTarget.value)} /></label>
               {selectedDate === localDate(currentTime) && <div className="workday-time-status" aria-label="現在時刻と予定終業時刻までの時間">
                 <span className="workday-time-item"><span>現在</span><strong>{currentClockLabel}</strong></span>
-                <span className={`workday-time-difference ${timeUntilPlannedEnd < 0 ? "is-overtime" : ""}`}>
-                  {timeUntilPlannedEnd === 0 ? "予定時刻です" : `${timeUntilPlannedEnd > 0 ? "残り" : "超過"} ${formatDuration(timeDifferenceMinutes)}`}
+                <span className={`workday-time-difference ${clockTimeUntilPlannedEnd < 0 ? "is-overtime" : ""}`}>
+                  {clockTimeUntilPlannedEnd === 0 ? "予定時刻です" : `${clockTimeUntilPlannedEnd > 0 ? "残り" : "超過"} ${formatDuration(timeDifferenceMinutes)}`}
                 </span>
               </div>}
             </div>
