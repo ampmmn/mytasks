@@ -98,11 +98,11 @@
   border-color: var(--theme-border);
 }
 
-.app-shell[data-theme="dark"] :is(h1, h2, h3, p, label, button, input, select, textarea, option, th, td, li, summary, strong, small, kbd, a, .brand-name, .breadcrumb, .nav-item, .project-nav-item, .tag-nav-item, .workspace-label, .sidebar-section-heading, .page-footer, .task-panel-footer, .settings-help-text, .settings-field, .settings-time-field, .priority-entry-copy, .break-period-copy, .project-management-name, .project-management-description, .task-title, .project-cell, .estimate-cell, .time-cell, .status-pill, .routine-table, .calendar-day, .calendar-month) {
+.app-shell[data-theme="dark"] :is(h1, h2, h3, p, label, button, input, select, textarea, option, th, td, li, summary, strong, small, kbd, a, .brand-name, .breadcrumb, .nav-item, .project-nav-item, .tag-nav-item, .workspace-label, .sidebar-section-heading, .page-footer, .task-panel-footer, .settings-help-text, .settings-field, .settings-time-field, .priority-entry-copy, .break-period-copy, .project-management-name, .project-management-description, .task-title, .project-cell, .estimate-cell, .summary-value, .time-cell, .status-pill, .routine-table, .calendar-day, .calendar-month) {
   color: var(--theme-text);
 }
 
-.app-shell[data-theme="zenburn"] :is(h1, h2, h3, p, label, button, input, select, textarea, option, th, td, li, summary, strong, small, kbd, a, .brand-name, .breadcrumb, .nav-item, .project-nav-item, .tag-nav-item, .workspace-label, .sidebar-section-heading, .page-footer, .task-panel-footer, .settings-help-text, .settings-field, .settings-time-field, .priority-entry-copy, .break-period-copy, .project-management-name, .project-management-description, .task-title, .project-cell, .estimate-cell, .time-cell, .status-pill, .routine-table, .calendar-day, .calendar-month) {
+.app-shell[data-theme="zenburn"] :is(h1, h2, h3, p, label, button, input, select, textarea, option, th, td, li, summary, strong, small, kbd, a, .brand-name, .breadcrumb, .nav-item, .project-nav-item, .tag-nav-item, .workspace-label, .sidebar-section-heading, .page-footer, .task-panel-footer, .settings-help-text, .settings-field, .settings-time-field, .priority-entry-copy, .break-period-copy, .project-management-name, .project-management-description, .task-title, .project-cell, .estimate-cell, .summary-value, .time-cell, .status-pill, .routine-table, .calendar-day, .calendar-month) {
   color: var(--theme-text);
 }
 
