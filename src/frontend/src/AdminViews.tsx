@@ -347,6 +347,7 @@ export function RoutineManagementView({ routines, setRoutines, workplaces, delet
     const matchesWorkplace = workplaceFilter === "all" || (workplaceFilter === "any" ? routine.workplaceId === null : routine.workplaceId === workplaceFilter);
     return matchesQuery && matchesDate && matchesWorkplace;
   }), [routines, query, dateFilter, workplaceFilter, projects]);
+  const canReorderRoutines = query.trim().length === 0 && dateFilter === "all" && workplaceFilter === "all";
   const activePriorities = [...priorities].filter((priority) => !priority.isDeleted).sort((left, right) => left.sortOrder - right.sortOrder);
   const priorityById = new Map(priorities.map((priority) => [priority.id, priority]));
   const priorityRankClass = (priorityId: number) => {
@@ -370,6 +371,17 @@ export function RoutineManagementView({ routines, setRoutines, workplaces, delet
     setIsCreating(false);
   };
 
+  const moveRoutine = (routineId: number, offset: -1 | 1) => {
+    setRoutines((current) => {
+      const index = current.findIndex((item) => item.id === routineId);
+      const target = index + offset;
+      if (index < 0 || target < 0 || target >= current.length) return current;
+      const next = [...current];
+      [next[index], next[target]] = [next[target], next[index]];
+      return next;
+    });
+  };
+
   const deleteRoutine = (routine: RoutineTemplate) => {
     setRoutines((current) => current.filter((item) => item.id !== routine.id));
     setEditingRoutine(null);
@@ -389,18 +401,26 @@ export function RoutineManagementView({ routines, setRoutines, workplaces, delet
         <select value={workplaceFilter} onChange={(event) => setWorkplaceFilter(event.target.value)} aria-label="作業場所で絞り込み"><option value="all">すべての作業場所</option><option value="any">場所を問わない</option>{workplaces.map((place) => <option key={place} value={place}>{place}</option>)}</select>
       </div>
       <div className="routine-table-wrap"><table className="routine-table"><thead><tr><th>タスクテンプレート</th><th>日付条件</th><th>作業場所</th><th>非稼働日の扱い</th><th>優先度</th><th>操作</th></tr></thead><tbody>
-        {filteredRoutines.map((routine) => <tr key={routine.id}>
-          <td><div className="routine-task-name">{routine.name}</div><div className="routine-task-meta">{getProjectLabel(projects, routine.projectId)} ・ {routine.estimate}分{routine.tags.length > 0 ? ` ・ ${routine.tags.map((tag) => `${tag}${deletedTags.includes(tag) ? "（削除済み）" : ""}`).join("、")}` : ""}</div></td>
-          <td><span className="routine-condition-pill">{dateRuleDescription(routine.dateRule)}</span></td>
-          <td>{routine.workplaceId ? `${routine.workplaceId}${deletedWorkplaces.includes(routine.workplaceId) ? "（削除済み）" : ""}` : <span className="muted-text">場所を問わない</span>}</td>
-          <td>{nonWorkingPolicyLabels[routine.nonWorkingPolicy]}</td>
-          <td><span className={`priority ${priorityRankClass(routine.priorityId)}`}>{priorityById.get(routine.priorityId)?.name ?? "不明"}{priorityById.get(routine.priorityId)?.isDeleted ? "（削除済み）" : ""}</span></td>
-          <td><div className="routine-actions"><button type="button" onClick={() => { setEditingRoutine(routine); setIsCreating(false); }}>編集</button><button type="button" className="routine-delete" onClick={() => deleteRoutine(routine)}>削除</button></div></td>
-        </tr>)}
+        {filteredRoutines.map((routine) => {
+          const routineIndex = routines.findIndex((item) => item.id === routine.id);
+          return <tr key={routine.id}>
+            <td><div className="routine-task-name">{routine.name}</div><div className="routine-task-meta">{getProjectLabel(projects, routine.projectId)} ・ {routine.estimate}分{routine.tags.length > 0 ? ` ・ ${routine.tags.map((tag) => `${tag}${deletedTags.includes(tag) ? "（削除済み）" : ""}`).join("、")}` : ""}</div></td>
+            <td><span className="routine-condition-pill">{dateRuleDescription(routine.dateRule)}</span></td>
+            <td>{routine.workplaceId ? `${routine.workplaceId}${deletedWorkplaces.includes(routine.workplaceId) ? "（削除済み）" : ""}` : <span className="muted-text">場所を問わない</span>}</td>
+            <td>{nonWorkingPolicyLabels[routine.nonWorkingPolicy]}</td>
+            <td><span className={`priority ${priorityRankClass(routine.priorityId)}`}>{priorityById.get(routine.priorityId)?.name ?? "不明"}{priorityById.get(routine.priorityId)?.isDeleted ? "（削除済み）" : ""}</span></td>
+            <td><div className="task-set-item-actions routine-actions">
+              <button type="button" onClick={() => moveRoutine(routine.id, -1)} disabled={!canReorderRoutines || routineIndex <= 0} aria-label={`${routine.name}を上へ移動`}>↑</button>
+              <button type="button" onClick={() => moveRoutine(routine.id, 1)} disabled={!canReorderRoutines || routineIndex === routines.length - 1} aria-label={`${routine.name}を下へ移動`}>↓</button>
+              <button type="button" onClick={() => { setEditingRoutine(routine); setIsCreating(false); }}>編集</button>
+              <button type="button" className="routine-delete" onClick={() => deleteRoutine(routine)}>削除</button>
+            </div></td>
+          </tr>;
+        })}
       </tbody></table>
       {filteredRoutines.length === 0 && <div className="admin-empty-state"><strong>ルーチンタスクがありません</strong><p>検索条件を変えるか、新しいルーチンタスクを追加してください。</p><button type="button" className="text-button" onClick={() => { setQuery(""); setDateFilter("all"); setWorkplaceFilter("all"); }}>絞り込みをクリア</button></div>}
       </div>
-      <div className="routine-panel-footer"><span>{filteredRoutines.length} 件を表示</span><span>テンプレートの状態と時刻は、ロード時に未着手・未設定で作成されます。</span></div>
+      <div className="routine-panel-footer"><span>{filteredRoutines.length} 件を表示{!canReorderRoutines && " ・ 絞り込み中は並べ替えできません"}</span><span>テンプレートの状態と時刻は、ロード時に未着手・未設定で作成されます。</span></div>
     </section>
     {editingRoutine && <RoutineDialog routine={editingRoutine} isCreating={isCreating} projects={projects} priorities={priorities} workplaces={workplaces} deletedWorkplaces={deletedWorkplaces} onSave={saveRoutine} onDelete={isCreating ? undefined : deleteRoutine} onClose={() => { setEditingRoutine(null); setIsCreating(false); }} />}
   </section>;
