@@ -1,0 +1,68 @@
+.execution-status-indicator {
+  display: inline-flex;
+  align-items: center;
+}
+
+.execution-status-indicator-dot {
+  width: 14px;
+  height: 14px;
+  flex: 0 0 14px;
+  border-radius: 50%;
+  background: #858796;
+  box-shadow: 0 0 0 4px #8587961a;
+}
+
+.execution-status-indicator.is-safe .execution-status-indicator-dot {
+  background: #2f9560;
+  box-shadow: 0 0 0 4px #2f95601a;
+}
+
+.execution-status-indicator.is-near .execution-status-indicator-dot {
+  background: #d39216;
+  box-shadow: 0 0 0 4px #d392161a;
+}
+
+.execution-status-indicator.is-over .execution-status-indicator-dot {
+  background: #c65d50;
+  box-shadow: 0 0 0 4px #c65d501a;
+}
+
+.app-shell[data-theme="dark"] .execution-status-indicator.is-idle .execution-status-indicator-dot {
+  background: var(--theme-muted);
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--theme-muted) 10%, transparent);
+}
+
+.app-shell[data-theme="dark"] .execution-status-indicator.is-safe .execution-status-indicator-dot {
+  background: var(--theme-success);
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--theme-success) 12%, transparent);
+}
+
+.app-shell[data-theme="dark"] .execution-status-indicator.is-near .execution-status-indicator-dot {
+  background: #e2bd68;
+  box-shadow: 0 0 0 4px #e2bd681f;
+}
+
+.app-shell[data-theme="dark"] .execution-status-indicator.is-over .execution-status-indicator-dot {
+  background: var(--theme-danger);
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--theme-danger) 12%, transparent);
+}
+
+.app-shell[data-theme="zenburn"] .execution-status-indicator.is-idle .execution-status-indicator-dot {
+  background: var(--theme-muted);
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--theme-muted) 10%, transparent);
+}
+
+.app-shell[data-theme="zenburn"] .execution-status-indicator.is-safe .execution-status-indicator-dot {
+  background: var(--theme-success);
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--theme-success) 12%, transparent);
+}
+
+.app-shell[data-theme="zenburn"] .execution-status-indicator.is-near .execution-status-indicator-dot {
+  background: #e1c17b;
+  box-shadow: 0 0 0 4px #e1c17b1f;
+}
+
+.app-shell[data-theme="zenburn"] .execution-status-indicator.is-over .execution-status-indicator-dot {
+  background: var(--theme-danger);
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--theme-danger) 12%, transparent);
+}

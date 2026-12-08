@@ -10,6 +10,7 @@ import "./projectManagement.css";
 import "./taskExecutionHistory.css";
 import "./taskListTypography.css";
 import "./themes.css";
+import "./taskExecutionStatus.css";
 
 ReactDOM.createRoot(document.getElementById("root")!).render(
   <React.StrictMode>

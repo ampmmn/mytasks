@@ -161,6 +161,24 @@ const formatDuration = (totalMinutes: number) => {
   return `${hours}時間${minutes}分`;
 };
 
+const getTaskWorkedMilliseconds = (taskId: number, executions: TaskExecution[], currentTime: Date, breakPeriods: BreakPeriod[]) => executions.reduce((total, execution) => {
+  if (execution.taskId !== taskId || !execution.startedAt) return total;
+  const startMilliseconds = Date.parse(execution.startedAt);
+  const endMilliseconds = execution.endedAt ? Date.parse(execution.endedAt) : currentTime.getTime();
+  if (!Number.isFinite(startMilliseconds) || !Number.isFinite(endMilliseconds) || endMilliseconds <= startMilliseconds) return total;
+
+  let cursor = new Date(startMilliseconds);
+  let workedMilliseconds = 0;
+  while (cursor.getTime() < endMilliseconds) {
+    const nextDay = new Date(cursor);
+    nextDay.setHours(24, 0, 0, 0);
+    const segmentEnd = Math.min(endMilliseconds, nextDay.getTime());
+    workedMilliseconds += getWorkingTimeDifference(cursor, new Date(segmentEnd), breakPeriods);
+    cursor = new Date(segmentEnd);
+  }
+  return total + workedMilliseconds;
+}, 0);
+
 function App() {
   const [currentTime, setCurrentTime] = useState(() => new Date());
   const [selectedTaskId, setSelectedTaskId] = useState<number | null>(initialTasks[0]?.id ?? null);
@@ -426,6 +444,28 @@ function App() {
 
     return { forecastTimes: forecasts, forecastCompletionTime: cursor };
   }, [tasks, currentTime, selectedDate, parsedPlannedEndTime.hours, parsedPlannedEndTime.minutes, breakPeriods]);
+
+  const executionStatusIndicator = useMemo(() => {
+    const activeExecution = taskExecutions
+      .filter((execution) => execution.status === "作業中" && execution.endedAt === null)
+      .sort((left, right) => (left.startedAt ?? "").localeCompare(right.startedAt ?? ""))
+      .at(-1);
+    const activeTask = activeExecution ? taskEntities[activeExecution.taskId] : null;
+    if (!activeTask || activeTask.isDeleted) {
+      return { state: "idle" as const, label: "作業中のタスクなし" };
+    }
+
+    const estimateMilliseconds = Math.max(1, activeTask.estimate) * 60_000;
+    const workedMilliseconds = getTaskWorkedMilliseconds(activeTask.id, taskExecutions, currentTime, breakPeriods);
+    const remainingMilliseconds = estimateMilliseconds - workedMilliseconds;
+    if (workedMilliseconds >= estimateMilliseconds) {
+      return { state: "over" as const, label: `作業中・見積超過：${activeTask.name}` };
+    }
+    if (remainingMilliseconds <= Math.max(60_000, estimateMilliseconds * 0.2)) {
+      return { state: "near" as const, label: `作業中・見積残り少：${activeTask.name}` };
+    }
+    return { state: "safe" as const, label: `作業中・余裕あり：${activeTask.name}` };
+  }, [breakPeriods, currentTime, taskEntities, taskExecutions]);
 
   useEffect(() => {
     if (selectedTask && selectedTask.id !== selectedTaskId) setSelectedTaskId(selectedTask.id);
@@ -1117,7 +1157,7 @@ function App() {
       </aside>
 
       <main className="main-area">
-        <header className="topbar"><div className="breadcrumb"><span>ワークスペース</span><span className="crumb-separator">/</span><strong>{activeView}</strong></div><div className="topbar-actions"><button className="icon-button help-button" aria-label="ヘルプ" onClick={() => setIsHelpOpen(true)}>?</button></div></header>
+        <header className="topbar"><div className="breadcrumb"><span>ワークスペース</span><span className="crumb-separator">/</span><strong>{activeView}</strong></div><div className="topbar-actions"><div className={`execution-status-indicator is-${executionStatusIndicator.state}`} role="img" aria-label={executionStatusIndicator.label} title={executionStatusIndicator.label}><span className="execution-status-indicator-dot" aria-hidden="true" /></div><button className="icon-button help-button" aria-label="ヘルプ" onClick={() => setIsHelpOpen(true)}>?</button></div></header>
 
         {activeView === "今日のタスク" ? <>
           <section className="page-heading">
