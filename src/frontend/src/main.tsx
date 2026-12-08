@@ -8,6 +8,7 @@ import "./workdayTimeStatus.css";
 import "./calendarReadOnly.css";
 import "./projectManagement.css";
 import "./taskExecutionHistory.css";
+import "./taskListTypography.css";
 import "./themes.css";
 
 ReactDOM.createRoot(document.getElementById("root")!).render(

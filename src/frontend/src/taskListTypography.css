@@ -1,0 +1,56 @@
+.task-table th,
+.task-table td {
+  font-size: calc(9px + 2pt);
+}
+
+.task-table .task-title {
+  font-size: calc(10px + 2pt);
+}
+
+.task-table .tag {
+  font-size: calc(8px + 2pt);
+}
+
+.task-table .priority {
+  font-size: calc(10px + 2pt);
+}
+
+.task-table .priority span {
+  font-size: calc(9px + 2pt);
+}
+
+.task-table .status-pill {
+  font-size: calc(8px + 2pt);
+}
+
+.task-table .task-deferred-badge {
+  font-size: calc(10px + 2pt);
+}
+
+.task-table th:nth-child(3) {
+  width: 80px;
+}
+
+.task-table th:nth-child(4) {
+  width: 48px;
+}
+
+.task-table th:nth-child(5) {
+  width: 58px;
+}
+
+.task-table th:nth-child(10) {
+  width: 68px;
+}
+
+.task-table .priority {
+  max-width: 100%;
+  overflow: hidden;
+}
+
+.task-table .priority span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
