@@ -1,0 +1,3 @@
+.task-dialog:not(.routine-dialog) textarea {
+  resize: vertical;
+}
