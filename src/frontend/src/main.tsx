@@ -12,6 +12,7 @@ import "./taskExecutionHistory.css";
 import "./taskListTypography.css";
 import "./themes.css";
 import "./taskExecutionStatus.css";
+import "./dailyTimeline.css";
 
 ReactDOM.createRoot(document.getElementById("root")!).render(
   <React.StrictMode>

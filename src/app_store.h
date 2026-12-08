@@ -1,6 +1,7 @@
 #pragma once
 
 #include <filesystem>
+#include <cstdint>
 #include <optional>
 #include <string>
 
@@ -27,6 +28,9 @@ public:
 
     std::optional<nlohmann::json> LoadState();
     void SaveState(const nlohmann::json& state);
+    std::int64_t StartApplicationSession();
+    void EndApplicationSession(std::int64_t sessionId);
+    nlohmann::json LoadApplicationSessions();
     std::optional<WindowPlacement> LoadWindowPlacement();
     void SaveWindowPlacement(const WindowPlacement& placement);
     void Vacuum();

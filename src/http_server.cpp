@@ -253,7 +253,11 @@ void HttpServer::HandleClient(SOCKET client) {
                 return;
             }
             const auto state = store_.LoadState();
-            const auto body = nlohmann::json{{"state", state ? *state : nlohmann::json(nullptr)}, {"databasePath", PathToUtf8(databasePath_)}}.dump();
+            const auto body = nlohmann::json{
+                {"state", state ? *state : nlohmann::json(nullptr)},
+                {"databasePath", PathToUtf8(databasePath_)},
+                {"applicationSessions", store_.LoadApplicationSessions()},
+            }.dump();
             SendResponse(client, 200, "OK", "application/json; charset=utf-8", body);
             return;
         }

@@ -150,7 +150,7 @@ void AppStore::InitializeSchema() {
     }
     const int schemaVersion = sqlite3_column_int(versionStatement, 0);
     sqlite3_finalize(versionStatement);
-    if (schemaVersion > 3) {
+    if (schemaVersion > 4) {
         throw std::runtime_error("このデータベースのスキーマバージョンには対応していません。");
     }
 
@@ -288,10 +288,16 @@ void AppStore::InitializeSchema() {
             bottom INTEGER NOT NULL,
             maximized INTEGER NOT NULL DEFAULT 0 CHECK (maximized IN (0, 1))
         );
+        CREATE TABLE IF NOT EXISTS application_sessions (
+            id INTEGER PRIMARY KEY,
+            started_at TEXT NOT NULL,
+            ended_at TEXT
+        );
         CREATE INDEX IF NOT EXISTS idx_task_executions_task_date ON task_executions(task_id, work_date);
         CREATE INDEX IF NOT EXISTS idx_task_deferrals_task_dates ON task_deferrals(task_id, from_date, to_date);
+        CREATE INDEX IF NOT EXISTS idx_application_sessions_started_at ON application_sessions(started_at);
     )sql");
-        Execute("PRAGMA user_version = 3;");
+        Execute("PRAGMA user_version = 4;");
         Execute("COMMIT;");
     } catch (...) {
         try { Execute("ROLLBACK;"); } catch (...) {}
@@ -333,6 +339,46 @@ void AppStore::SaveState(const nlohmann::json& state) {
         try { Execute("ROLLBACK;"); } catch (...) {}
         throw;
     }
+}
+
+std::int64_t AppStore::StartApplicationSession() {
+    Statement statement(database_, "INSERT INTO application_sessions(started_at) VALUES(strftime('%Y-%m-%dT%H:%M:%fZ', 'now'));");
+    statement.Run();
+    return sqlite3_last_insert_rowid(database_);
+}
+
+void AppStore::EndApplicationSession(std::int64_t sessionId) {
+    Statement statement(database_, "UPDATE application_sessions SET ended_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ?1 AND ended_at IS NULL;");
+    statement.BindInteger(1, sessionId);
+    statement.Run();
+}
+
+nlohmann::json AppStore::LoadApplicationSessions() {
+    sqlite3_stmt* statement = nullptr;
+    if (sqlite3_prepare_v2(database_, "SELECT id, started_at, ended_at FROM application_sessions ORDER BY started_at, id;", -1, &statement, nullptr) != SQLITE_OK) {
+        throw std::runtime_error(sqlite3_errmsg(database_));
+    }
+
+    nlohmann::json sessions = nlohmann::json::array();
+    while (true) {
+        const int result = sqlite3_step(statement);
+        if (result == SQLITE_DONE) break;
+        if (result != SQLITE_ROW) {
+            const std::string message = sqlite3_errmsg(database_);
+            sqlite3_finalize(statement);
+            throw std::runtime_error(message);
+        }
+
+        const auto* startedAt = reinterpret_cast<const char*>(sqlite3_column_text(statement, 1));
+        const auto* endedAt = reinterpret_cast<const char*>(sqlite3_column_text(statement, 2));
+        sessions.push_back({
+            {"id", sqlite3_column_int64(statement, 0)},
+            {"startedAt", startedAt ? startedAt : ""},
+            {"endedAt", endedAt ? nlohmann::json(endedAt) : nlohmann::json(nullptr)},
+        });
+    }
+    sqlite3_finalize(statement);
+    return sessions;
 }
 
 std::optional<AppStore::WindowPlacement> AppStore::LoadWindowPlacement() {

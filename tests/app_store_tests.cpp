@@ -310,11 +310,49 @@ void RunPersistenceTest() {
     std::filesystem::remove(databasePath, ignored);
 }
 
+void RunApplicationSessionPersistenceTest() {
+    const auto uniqueSuffix = std::chrono::steady_clock::now().time_since_epoch().count();
+    const auto databasePath = std::filesystem::temp_directory_path() / (L"mytasks-app-session-test-" + std::to_wstring(uniqueSuffix) + L".sqlite3");
+    std::error_code ignored;
+    std::filesystem::remove(databasePath, ignored);
+
+    std::int64_t sessionId = 0;
+    std::string startedAt;
+    std::string endedAt;
+    {
+        AppStore store(databasePath);
+        sessionId = store.StartApplicationSession();
+        const auto openSessions = store.LoadApplicationSessions();
+        Expect(openSessions.size() == 1, "アプリ起動記録が保存されていません。");
+        startedAt = openSessions.at(0).at("startedAt").get<std::string>();
+        Expect(openSessions.at(0).at("endedAt").is_null(), "起動直後のアプリ終了時刻が空ではありません。");
+
+        store.SaveState(CreateState());
+        store.EndApplicationSession(sessionId);
+        const auto closedSessions = store.LoadApplicationSessions();
+        Expect(closedSessions.size() == 1, "状態保存後にアプリ起動記録が失われました。");
+        endedAt = closedSessions.at(0).at("endedAt").get<std::string>();
+        Expect(!endedAt.empty() && endedAt >= startedAt, "アプリ終了時刻が正しく保存されていません。");
+        store.EndApplicationSession(sessionId);
+        Expect(store.LoadApplicationSessions().at(0).at("endedAt").get<std::string>() == endedAt, "終了済みアプリ記録の時刻が上書きされました。");
+    }
+
+    {
+        AppStore store(databasePath);
+        const auto sessions = store.LoadApplicationSessions();
+        Expect(sessions.size() == 1, "アプリ起動・終了記録を再起動後に読み戻せません。");
+        Expect(sessions.at(0).at("startedAt").get<std::string>() == startedAt, "アプリ起動時刻が再起動後に一致しません。");
+        Expect(sessions.at(0).at("endedAt").get<std::string>() == endedAt, "アプリ終了時刻が再起動後に一致しません。");
+    }
+
+    std::filesystem::remove(databasePath, ignored);
+}
+
 void RunSchemaVersionTest() {
     const auto uniqueSuffix = std::chrono::steady_clock::now().time_since_epoch().count();
     const auto initialDatabasePath = std::filesystem::temp_directory_path() / (L"mytasks-schema-v0-test-" + std::to_wstring(uniqueSuffix) + L".sqlite3");
     const auto existingDatabasePath = std::filesystem::temp_directory_path() / (L"mytasks-schema-v2-test-" + std::to_wstring(uniqueSuffix) + L".sqlite3");
-    const auto newerDatabasePath = std::filesystem::temp_directory_path() / (L"mytasks-schema-v4-test-" + std::to_wstring(uniqueSuffix) + L".sqlite3");
+    const auto newerDatabasePath = std::filesystem::temp_directory_path() / (L"mytasks-schema-v5-test-" + std::to_wstring(uniqueSuffix) + L".sqlite3");
     std::error_code ignored;
     std::filesystem::remove(initialDatabasePath, ignored);
     std::filesystem::remove(existingDatabasePath, ignored);
@@ -330,10 +368,11 @@ void RunSchemaVersionTest() {
         Expect(!store.LoadState().has_value(), "初期スキーマ移行後に存在しない状態が返されました。");
     }
     if (sqlite3_open16(initialDatabasePath.c_str(), &database) != SQLITE_OK) throw std::runtime_error("初期スキーマ移行後のDBを開けません。");
-    Expect(QueryInteger(database, "PRAGMA user_version;") == 3, "初期スキーマがバージョン3へ移行されていません。");
+    Expect(QueryInteger(database, "PRAGMA user_version;") == 4, "初期スキーマがバージョン4へ移行されていません。");
     Expect(QueryInteger(database, "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'app_state';") == 1, "初期スキーマに状態テーブルがありません。");
     Expect(QueryInteger(database, "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'window_placement';") == 1, "初期スキーマにウィンドウ配置テーブルがありません。");
     Expect(QueryInteger(database, "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'task_set_items';") == 1, "初期スキーマにセット内タスクテーブルがありません。");
+    Expect(QueryInteger(database, "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'application_sessions';") == 1, "初期スキーマにアプリ起動記録テーブルがありません。");
     sqlite3_close(database);
     database = nullptr;
 
@@ -347,13 +386,13 @@ void RunSchemaVersionTest() {
         Expect(!store.LoadWindowPlacement().has_value(), "スキーマ移行前のDBにウィンドウ配置が存在しています。");
     }
     if (sqlite3_open16(existingDatabasePath.c_str(), &database) != SQLITE_OK) throw std::runtime_error("既存スキーマ移行後のDBを開けません。");
-    Expect(QueryInteger(database, "PRAGMA user_version;") == 3, "既存スキーマがバージョン3へ移行されていません。");
+    Expect(QueryInteger(database, "PRAGMA user_version;") == 4, "既存スキーマがバージョン4へ移行されていません。");
     Expect(QueryText(database, "SELECT snapshot_json FROM app_state WHERE id = 1;") == "{\"retained\":true}", "移行後に既存の状態JSONが変更されました。");
     sqlite3_close(database);
     database = nullptr;
 
     if (sqlite3_open16(newerDatabasePath.c_str(), &database) != SQLITE_OK) throw std::runtime_error("将来スキーマテスト用DBを作成できません。");
-    ExecuteSql(database, "CREATE TABLE preserved_data(value TEXT NOT NULL); INSERT INTO preserved_data VALUES('preserved'); PRAGMA user_version = 4;");
+    ExecuteSql(database, "CREATE TABLE preserved_data(value TEXT NOT NULL); INSERT INTO preserved_data VALUES('preserved'); PRAGMA user_version = 5;");
     sqlite3_close(database);
     database = nullptr;
     bool newerVersionRejected = false;
@@ -364,7 +403,7 @@ void RunSchemaVersionTest() {
     }
     Expect(newerVersionRejected, "未対応の将来スキーマを拒否していません。");
     if (sqlite3_open16(newerDatabasePath.c_str(), &database) != SQLITE_OK) throw std::runtime_error("将来スキーマのDBを再確認できません。");
-    Expect(QueryInteger(database, "PRAGMA user_version;") == 4, "未対応の将来スキーマのバージョンが書き換わりました。");
+    Expect(QueryInteger(database, "PRAGMA user_version;") == 5, "未対応の将来スキーマのバージョンが書き換わりました。");
     Expect(QueryText(database, "SELECT value FROM preserved_data;") == "preserved", "未対応の将来スキーマのデータが変更されました。");
     sqlite3_close(database);
 
@@ -426,6 +465,7 @@ void RunHttpApiTest() {
 
     {
         AppStore store(databasePath);
+        const auto applicationSessionId = store.StartApplicationSession();
         HttpServer server(store, databasePath);
         Expect(server.Start(), "HTTPサーバーを起動できません。");
         const auto origin = NarrowAscii(server.Origin());
@@ -435,14 +475,20 @@ void RunHttpApiTest() {
 
         const auto initialResponse = SendRequest(port, origin, "GET", "/api/state", firstSession);
         Expect(initialResponse.status == 200, "初回の状態取得APIが200を返しません。");
-        Expect(Json::parse(initialResponse.body).at("state").is_null(), "初回の状態取得APIが空状態を返しません。");
+        const Json initialPayload = Json::parse(initialResponse.body);
+        Expect(initialPayload.at("state").is_null(), "初回の状態取得APIが空状態を返しません。");
+        Expect(initialPayload.at("applicationSessions").is_array(), "初回の状態取得APIがアプリ起動記録を返しません。");
+        Expect(initialPayload.at("applicationSessions").size() == 1, "状態取得APIがアプリ起動記録を返しません。");
+        Expect(initialPayload.at("applicationSessions").at(0).at("endedAt").is_null(), "起動中のアプリ終了時刻が空ではありません。");
 
         const auto saveResponse = SendRequest(port, origin, "PUT", "/api/state", firstSession, expected.dump());
         Expect(saveResponse.status == 204, "状態保存APIが204を返しません。");
 
         const auto loadedResponse = SendRequest(port, origin, "GET", "/api/state", firstSession);
         Expect(loadedResponse.status == 200, "保存後の状態取得APIが200を返しません。");
-        Expect(Json::parse(loadedResponse.body).at("state") == expected, "状態API経由の保存後に状態が一致しません。");
+        const Json loadedPayload = Json::parse(loadedResponse.body);
+        Expect(loadedPayload.at("state") == expected, "状態API経由の保存後に状態が一致しません。");
+        Expect(loadedPayload.at("applicationSessions").size() == 1, "状態保存後にアプリ起動記録が失われました。");
 
         const auto unauthorizedResponse = SendRequest(port, origin, "GET", "/api/state", "");
         Expect(unauthorizedResponse.status == 403, "セッションなしの状態取得APIが拒否されません。");
@@ -457,6 +503,9 @@ void RunHttpApiTest() {
         expectedAfterShutdown["taskEntities"]["101"]["note"] = "saved before shutdown";
         const auto finalSaveResponse = SendRequest(port, origin, "PUT", "/api/state", firstSession, expectedAfterShutdown.dump());
         Expect(finalSaveResponse.status == 204, "終了直前の状態保存が完了しません。");
+        store.EndApplicationSession(applicationSessionId);
+        const auto endedSessionResponse = SendRequest(port, origin, "GET", "/api/state", firstSession);
+        Expect(Json::parse(endedSessionResponse.body).at("applicationSessions").at(0).at("endedAt").is_string(), "アプリ終了時刻が状態APIから取得できません。");
         server.Stop();
     }
 
@@ -487,6 +536,7 @@ int main() {
     try {
         WinsockSession winsock;
         RunPersistenceTest();
+        RunApplicationSessionPersistenceTest();
         RunSchemaVersionTest();
         RunDatabaseErrorTest();
         RunCorruptStateApiTest();

@@ -9,6 +9,7 @@ import "./dragReorder.css";
 import { getRoutineOccurrencesForDate, type RoutineOccurrence } from "./routineSchedule";
 import { moveItemRelative, moveItemRelativeAmongVisible, type DropPosition } from "./reorder";
 import { TaskSetManagementView, type TaskSet } from "./TaskSetManagementView";
+import { DailyTimeline } from "./DailyTimeline";
 
 type Status = "未着手" | "作業中" | "中断" | "完了";
 type Task = {
@@ -163,6 +164,12 @@ const formatDuration = (totalMinutes: number) => {
   return `${hours}時間${minutes}分`;
 };
 
+type ApplicationSession = {
+  id: number;
+  startedAt: string;
+  endedAt: string | null;
+};
+
 const postWarningState = (warningState: { idle: boolean; overrunTaskId: number | null; overrunTaskName: string }) => {
   const webview = (window as Window & { chrome?: { webview?: { postMessage: (message: string) => void } } }).chrome?.webview;
   webview?.postMessage(JSON.stringify({ type: "warning-state", ...warningState }));
@@ -193,6 +200,7 @@ function App() {
   const [taskEntities, setTaskEntities] = useState<Record<number, Task>>(() => Object.fromEntries(initialTasks.map((task) => [task.id, task])));
   const [taskIdsByDate, setTaskIdsByDate] = useState<Record<string, number[]>>(() => ({ [localDate(today)]: initialTasks.map((task) => task.id) }));
   const [taskExecutions, setTaskExecutions] = useState<TaskExecution[]>(initialTaskExecutions);
+  const [applicationSessions, setApplicationSessions] = useState<ApplicationSession[]>([]);
   const [taskDeferrals, setTaskDeferrals] = useState<TaskDeferral[]>([]);
   const [plannedEndTimes, setPlannedEndTimes] = useState<Record<string, string>>({});
   const [plannedEndTimeDraft, setPlannedEndTimeDraft] = useState<string>(appSettings.defaultPlannedEndTime);
@@ -285,6 +293,24 @@ function App() {
   const plannedEndDateTime = new Date(currentTime);
   plannedEndDateTime.setHours(parsedPlannedEndTime.hours, parsedPlannedEndTime.minutes, 0, 0);
   const clockTimeUntilPlannedEnd = plannedEndDateTime.getTime() - currentTime.getTime();
+  const timelineStart = applicationSessions
+    .map((session) => session.startedAt)
+    .filter((timestamp) => Number.isFinite(Date.parse(timestamp)) && localDate(new Date(timestamp)) === selectedDate)
+    .map((timestamp) => new Date(timestamp))
+    .sort((left, right) => left.getTime() - right.getTime())[0] ?? null;
+  const isSelectedToday = selectedDate === localDate(currentTime);
+  const timelineEnd = isSelectedToday
+    ? new Date(Math.max(plannedEndDateTime.getTime(), currentTime.getTime()))
+    : applicationSessions
+      .flatMap((session) => {
+        if (!session.endedAt) return [];
+        const endedAt = new Date(session.endedAt);
+        return Number.isFinite(endedAt.getTime()) && localDate(endedAt) === selectedDate ? [endedAt] : [];
+      })
+      .sort((left, right) => right.getTime() - left.getTime())[0] ?? null;
+  const dailyTimeline = timelineStart && timelineEnd && timelineEnd.getTime() > timelineStart.getTime()
+    ? { start: timelineStart, end: timelineEnd }
+    : null;
   const timeUntilPlannedEnd = getWorkingTimeDifference(currentTime, plannedEndDateTime, breakPeriods);
   const timeDifferenceMinutes = Math.ceil(Math.abs(timeUntilPlannedEnd) / 60_000);
   const currentClockLabel = currentTime.toLocaleTimeString("ja-JP", { hour: "2-digit", minute: "2-digit", hour12: false });
@@ -319,6 +345,7 @@ function App() {
         persistenceAvailableRef.current = true;
         setIsPersistentApplication(true);
         setDatabasePath(startup.databasePath);
+        setApplicationSessions(startup.applicationSessions ?? []);
 
         if (startup.state) {
           const state = startup.state;
@@ -1266,9 +1293,10 @@ function App() {
             {isReadOnly && <span className="readonly-note"><span>◉</span> 過去の日付は閲覧のみ（未完了タスクはPで今日に移動できます）</span>}
           </section>
 
-          <section className="summary-grid" aria-label={`${dateLabel}のサマリー`}>
+          <section className={`summary-grid ${dailyTimeline ? "has-daily-timeline" : ""}`} aria-label={`${dateLabel}のサマリー`}>
             <article className="summary-card"><div className="summary-top"><span>完了</span><span className="summary-icon done-icon">✓</span></div><div className="summary-value">{completedCount}<small> / {totalTaskCount} 件</small></div><div className="progress-track"><span style={{ width: `${totalTaskCount ? completedCount / totalTaskCount * 100 : 0}%` }} /></div></article>
             <article className="summary-card"><div className="summary-top"><span title={selectedDate === localDate(currentTime) ? "現在時刻から未完了タスクを完了するまでの経過時間。設定した休憩時間を含みます。" : "選択日の未完了タスクの見積時間合計"}>見積もり合計</span><span className="summary-icon estimate-icon">◷</span></div><div className="summary-value">{Math.floor(totalEstimate / 60)}<small> 時間 </small>{totalEstimate % 60}<small> 分</small></div></article>
+            {dailyTimeline && <DailyTimeline date={selectedDate} start={dailyTimeline.start} end={dailyTimeline.end} currentTime={currentTime} tasks={Object.values(taskEntities)} executions={taskExecutions} />}
           </section>
 
           <section ref={taskPanelRef} className="task-panel" aria-label="タスク一覧" tabIndex={-1}>

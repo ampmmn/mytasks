@@ -24,6 +24,7 @@ export type PersistedAppState = {
 export type ApplicationStartup = {
   state: PersistedAppState | null;
   databasePath: string;
+  applicationSessions: { id: number; startedAt: string; endedAt: string | null }[];
 };
 
 const sessionToken = new URLSearchParams(window.location.search).get("session") ?? "";

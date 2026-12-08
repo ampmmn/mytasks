@@ -385,6 +385,26 @@ private:
     std::optional<AppStore::WindowPlacement> lastWindowPlacement_;
 };
 
+class ApplicationSession final {
+public:
+    explicit ApplicationSession(AppStore& store) : store_(store), sessionId_(store_.StartApplicationSession()) {
+    }
+
+    ~ApplicationSession() {
+        try {
+            store_.EndApplicationSession(sessionId_);
+        } catch (...) {
+        }
+    }
+
+    ApplicationSession(const ApplicationSession&) = delete;
+    ApplicationSession& operator=(const ApplicationSession&) = delete;
+
+private:
+    AppStore& store_;
+    std::int64_t sessionId_ = 0;
+};
+
 LRESULT CALLBACK WindowProcedure(HWND window, UINT message, WPARAM wParam, LPARAM lParam) {
     Application* application = reinterpret_cast<Application*>(GetWindowLongPtrW(window, GWLP_USERDATA));
     if (message == WM_NCCREATE) {
@@ -504,6 +524,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int showCommand) {
         std::filesystem::create_directories(webViewDataPath);
 
         AppStore store(databasePath);
+        ApplicationSession applicationSession(store);
         const auto savedWindowPlacement = store.LoadWindowPlacement();
         HttpServer server(store, databasePath);
         if (!server.Start()) throw std::runtime_error("ループバックHTTPサーバーを開始できませんでした。");
