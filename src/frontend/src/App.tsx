@@ -1042,7 +1042,7 @@ function App() {
         return;
       }
 
-      if (key === "e" && selectedTask && !isReadOnly) {
+      if (key === "e" && selectedTask) {
         openTaskEditor(selectedTask);
         event.preventDefault();
         return;
@@ -1256,7 +1256,7 @@ function App() {
                  const rowClassName = `${task.status === "完了" ? "is-complete" : ""} ${task.status === "作業中" ? "is-working" : ""} ${task.isDeferred ? "is-deferred" : ""} ${forecastTimes.get(task.id)?.exceedsPlannedEnd ? "is-after-planned-end" : ""} ${selectedTask?.id === task.id ? "is-selected" : ""} ${draggedTaskId === task.id ? "dragging-row" : ""} ${dropPosition ? `drag-drop-${dropPosition}` : ""}`;
                  return <tr key={`${task.id}:${task.isDeferred ? "deferred" : "scheduled"}`} ref={selectedTask?.id === task.id ? selectedRowRef : null} aria-selected={selectedTask?.id === task.id} className={rowClassName} onClick={() => setSelectedTaskId(task.id)} onDragOver={(event) => handleTaskDragOver(event, task)} onDrop={(event) => handleTaskDrop(event, task)}>
                  <td className="drag-cell">{task.isDeferred ? <span className="deferred-row-mark">↪</span> : <button type="button" className="drag-reorder-handle" aria-label={`${task.name}の順序を変更`} title={canReorderTaskList ? "ドラッグして順序変更（Shift+J/Kも利用できます）" : isReadOnly ? "過去日は並べ替えできません" : "検索・絞り込み中は並べ替えできません"} draggable={canReorderTaskList} disabled={!canReorderTaskList} onDragStart={(event) => handleTaskDragStart(event, task.id)} onDragEnd={clearTaskDrag}>⠿</button>}<span className="row-number">{String(index + 1).padStart(2, "0")}</span></td>
-                <td className="task-name-cell"><div className={`task-check ${task.status === "完了" ? "checked" : ""}`}>{task.status === "完了" ? "✓" : task.status === "作業中" ? <span /> : ""}</div><div className="task-title-wrap"><button className="task-title" title={task.name} onClick={() => !isReadOnly && openTaskEditor(task)}>{task.name}</button><div className="tag-list">{task.tags.map((tag) => <span className={`tag ${isDeletedTag(tag) ? "is-deleted" : ""}`} key={tag}>{getTagLabel(tag)}</span>)}{task.isDeferred && <span className="task-deferred-badge">{task.deferredToDate ? `${formatShortDate(task.deferredToDate)}へ延期` : "延期済み"}</span>}</div></div></td>
+                <td className="task-name-cell"><div className={`task-check ${task.status === "完了" ? "checked" : ""}`}>{task.status === "完了" ? "✓" : task.status === "作業中" ? <span /> : ""}</div><div className="task-title-wrap"><button className="task-title" title={task.name} onClick={() => openTaskEditor(task)}>{task.name}</button><div className="tag-list">{task.tags.map((tag) => <span className={`tag ${isDeletedTag(tag) ? "is-deleted" : ""}`} key={tag}>{getTagLabel(tag)}</span>)}{task.isDeferred && <span className="task-deferred-badge">{task.deferredToDate ? `${formatShortDate(task.deferredToDate)}へ延期` : "延期済み"}</span>}</div></div></td>
                 <td><span className="project-cell" title={getProjectLabel(task.projectId)}><span className={`project-dot ${projectColors[getProject(task.projectId)?.name ?? ""] ?? "gray"}`} />{getProjectLabel(task.projectId)}</span></td>
                 <td><span className={`priority ${getPriorityRankClass(task.priorityId)}`}>{getPriorityRankIndicator(task.priorityId)}<span>{getPriorityLabel(task.priorityId)}</span></span></td>
                 <td className="estimate-cell">◷ <span>{task.estimate}分</span></td><td className="time-cell forecast-time-cell">{forecastTimes.get(task.id)?.start ?? "—"}</td><td className="time-cell forecast-time-cell">{forecastTimes.get(task.id)?.end ?? "—"}</td><td className="time-cell">{task.start || "—"}</td><td className="time-cell">{task.end || "—"}</td>
@@ -1273,7 +1273,7 @@ function App() {
         </> : activeView === "カレンダー" ? <CalendarAdminView year={calendarYear} currentYear={currentTime.getFullYear()} onYearChange={setCalendarYear} selectedDate={calendarSelectedDate} onSelectedDateChange={setCalendarSelectedDate} nonWorkingDates={nonWorkingDates} setNonWorkingDates={setNonWorkingDates} workplaceByDate={workplaceByDate} setWorkplaceByDate={setWorkplaceByDate} workplaces={activeWorkplaces} deletedWorkplaces={deletedWorkplaceNames} defaultPlace={defaultWorkplace} /> : activeView === "ルーチンタスク" ? <RoutineManagementView routines={routines} setRoutines={setRoutines} workplaces={activeWorkplaces} deletedWorkplaces={deletedWorkplaceNames} deletedTags={deletedTagNames} projects={projects} priorities={priorityEntries} defaultPriorityId={defaultPriorityId} onTagsChanged={registerTags} defaultTaskEstimateMinutes={defaultTaskEstimateMinutes} /> : activeView === "タスクセット" ? <TaskSetManagementView taskSets={taskSets} setTaskSets={setTaskSets} projects={projects} priorities={priorityEntries} defaultPriorityId={defaultPriorityId} defaultTaskEstimateMinutes={defaultTaskEstimateMinutes} onTagsChanged={registerTags} /> : activeView === "アプリ設定" ? <AppSettingsView theme={theme} onThemeChange={setTheme} defaultPlannedEndTime={defaultPlannedEndTime} onDefaultPlannedEndTimeChange={setDefaultPlannedEndTime} defaultTaskEstimateMinutes={defaultTaskEstimateMinutes} onDefaultTaskEstimateMinutesChange={setDefaultTaskEstimateMinutes} priorities={priorityEntries} defaultPriorityId={defaultPriorityId} onDefaultPriorityChange={setDefaultPriorityId} onAddPriority={addPriority} onUpdatePriority={updatePriority} onDeletePriority={deletePriority} onRestorePriority={restorePriority} onMovePriority={movePriority} breakPeriods={breakPeriods} onAddBreakPeriod={addBreakPeriod} onUpdateBreakPeriod={updateBreakPeriod} onDeleteBreakPeriod={deleteBreakPeriod} workplaces={sortedWorkplaceSettings} defaultWorkplace={defaultWorkplace} onDefaultWorkplaceChange={setDefaultWorkplace} onAddWorkplace={addWorkplace} onRenameWorkplace={renameWorkplace} onDeleteWorkplace={deleteWorkplace} onRestoreWorkplace={restoreWorkplace} tags={tagSettings} onAddTag={addTag} onRenameTag={renameTag} onDeleteTag={deleteTag} onRestoreTag={restoreTag} databasePath={databasePath} onDatabasePathChange={setDatabasePath} /> : <section className="placeholder-view"><div className="placeholder-icon">▥</div><div className="eyebrow">COMING SOON</div><h1>レポート</h1><p>タスクの実施状況を振り返る画面を、これから一緒に考えていきましょう。</p><button className="secondary-button" onClick={() => setActiveView("今日のタスク")}>今日のタスクに戻る</button></section>}
       </main>
 
-      {(editingTask || isCreating) && editingTask && <TaskDialog key={editingTask.id} task={editingTask} status={getTaskEntry(editingTask, selectedDate, taskExecutions).status} executions={taskExecutions.filter((execution) => execution.taskId === editingTask.id)} isCreating={isCreating} initialFocus={dialogFocus} projects={projects} priorities={priorityEntries} onSave={saveTask} onDelete={isCreating ? undefined : deleteTask} onClose={() => { setEditingTask(null); setIsCreating(false); setInsertPosition(null); }} />}
+      {(editingTask || isCreating) && editingTask && <TaskDialog key={editingTask.id} task={editingTask} status={getTaskEntry(editingTask, selectedDate, taskExecutions).status} executions={taskExecutions.filter((execution) => execution.taskId === editingTask.id)} isCreating={isCreating} isReadOnlyView={isReadOnly && !isCreating} initialFocus={dialogFocus} projects={projects} priorities={priorityEntries} onSave={saveTask} onDelete={isCreating || isReadOnly ? undefined : deleteTask} onClose={() => { setEditingTask(null); setIsCreating(false); setInsertPosition(null); }} />}
       {isHelpOpen && <ShortcutHelpDialog routineLoadShortcut={isPersistentApplication ? "Ctrl+L" : "Alt+L"} onClose={() => setIsHelpOpen(false)} />}
       {isTagManagerOpen && <TagVisibilityDialog tags={activeTags} visibleTags={sidebarTags} onToggle={toggleSidebarTag} onClose={() => setIsTagManagerOpen(false)} />}
       {isProjectManagerOpen && <ProjectManagerDialog projects={projects} onAdd={addProject} onUpdate={updateProject} onEnd={endProject} onRestore={restoreProject} onClose={() => setIsProjectManagerOpen(false)} />}
@@ -1399,6 +1399,7 @@ type TaskDialogProps = {
   status: Status;
   executions: TaskExecution[];
   isCreating: boolean;
+  isReadOnlyView: boolean;
   initialFocus: "name" | "tags";
   projects: Project[];
   priorities: PriorityEntry[];
@@ -1407,37 +1408,44 @@ type TaskDialogProps = {
   onClose: () => void;
 };
 
-function TaskDialog({ task, status, executions, isCreating, initialFocus, projects, priorities, onSave, onDelete, onClose }: TaskDialogProps) {
+function TaskDialog({ task, status, executions, isCreating, isReadOnlyView, initialFocus, projects, priorities, onSave, onDelete, onClose }: TaskDialogProps) {
   const [draft, setDraft] = useState(task);
   const [tagInput, setTagInput] = useState(task.tags.join(", "));
   const nameInputRef = useRef<HTMLInputElement>(null);
   const tagInputRef = useRef<HTMLInputElement>(null);
+  const closeButtonRef = useRef<HTMLButtonElement>(null);
   const availableProjects = projects.filter((project) => !project.isEnded || project.id === task.projectId);
   const availablePriorities = [...priorities].filter((priority) => !priority.isDeleted || priority.id === task.priorityId).sort((left, right) => left.sortOrder - right.sortOrder);
   const executionHistory = [...executions].sort((left, right) => (left.startedAt ?? left.endedAt ?? "").localeCompare(right.startedAt ?? right.endedAt ?? ""));
   const executionDateLabel = (date: string) => new Date(`${date}T00:00:00`).toLocaleDateString("ja-JP", { year: "numeric", month: "numeric", day: "numeric" });
 
   useEffect(() => {
-    if (initialFocus === "tags") tagInputRef.current?.focus();
+    if (isReadOnlyView) closeButtonRef.current?.focus();
+    else if (initialFocus === "tags") tagInputRef.current?.focus();
     else nameInputRef.current?.focus();
-  }, [initialFocus]);
+  }, [initialFocus, isReadOnlyView]);
 
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    if (isReadOnlyView) return;
     onSave({ ...draft, tags: tagInput.split(",").map((tag) => tag.trim()).filter(Boolean) });
   };
 
   return <div className="modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}><form className="task-dialog" onSubmit={submit} onKeyDown={(event) => {
+    if (isReadOnlyView) {
+      if (event.key === "Enter") event.preventDefault();
+      return;
+    }
     if (event.key !== "Enter" || event.shiftKey || event.ctrlKey || event.altKey || event.metaKey || event.nativeEvent.isComposing || (event.target as HTMLElement).closest("button")) return;
     event.preventDefault();
     event.currentTarget.requestSubmit();
   }}>
-    <div className="dialog-heading"><div><span className="dialog-kicker">TASK DETAILS</span><h2>{isCreating ? "タスクを追加" : "タスクを編集"}</h2></div><button type="button" className="dialog-close" onClick={onClose} aria-label="閉じる">×</button></div>
-    <label className="form-field"><span>タスク名 <i>*</i></span><input ref={nameInputRef} required value={draft.name} onChange={(event) => setDraft({ ...draft, name: event.target.value })} placeholder="例：資料を作成する" /></label>
-    <div className="form-row"><label className="form-field"><span>プロジェクト</span><select value={draft.projectId} onChange={(event) => setDraft({ ...draft, projectId: Number(event.target.value) })}>{availableProjects.map((project) => <option key={project.id} value={project.id}>{project.name}{project.isEnded ? "（終了）" : ""}</option>)}</select></label><label className="form-field"><span>優先度</span><select value={draft.priorityId} onChange={(event) => setDraft({ ...draft, priorityId: Number(event.target.value) })}>{availablePriorities.map((priority) => <option key={priority.id} value={priority.id}>{priority.name}{priority.isDeleted ? "（削除済み）" : ""}</option>)}</select></label></div>
-    <div className="form-row"><label className="form-field"><span>見積もり（分）</span><input type="number" min="1" value={draft.estimate} onChange={(event) => setDraft({ ...draft, estimate: Number(event.target.value) })} /></label><label className="form-field"><span>状態</span><input value={status} readOnly /></label></div>
-    <label className="form-field"><span>タグ <small>カンマ区切り</small></span><input ref={tagInputRef} value={tagInput} onChange={(event) => setTagInput(event.target.value)} placeholder="設計, 集中" /></label>
-    <label className="form-field"><span>備考（メモ）</span><textarea rows={2} value={draft.note} onChange={(event) => setDraft({ ...draft, note: event.target.value })} placeholder="タスクの補足情報" /></label>
+    <div className="dialog-heading"><div><span className="dialog-kicker">TASK DETAILS</span><h2>{isCreating ? "タスクを追加" : isReadOnlyView ? "タスク情報" : "タスクを編集"}</h2></div><button ref={closeButtonRef} type="button" className="dialog-close" onClick={onClose} aria-label="閉じる">×</button></div>
+    <label className="form-field"><span>タスク名 {!isReadOnlyView && <i>*</i>}</span><input ref={nameInputRef} required={!isReadOnlyView} readOnly={isReadOnlyView} value={draft.name} onChange={(event) => setDraft({ ...draft, name: event.target.value })} placeholder="例：資料を作成する" /></label>
+    <div className="form-row"><label className="form-field"><span>プロジェクト</span><select disabled={isReadOnlyView} value={draft.projectId} onChange={(event) => setDraft({ ...draft, projectId: Number(event.target.value) })}>{availableProjects.map((project) => <option key={project.id} value={project.id}>{project.name}{project.isEnded ? "（終了）" : ""}</option>)}</select></label><label className="form-field"><span>優先度</span><select disabled={isReadOnlyView} value={draft.priorityId} onChange={(event) => setDraft({ ...draft, priorityId: Number(event.target.value) })}>{availablePriorities.map((priority) => <option key={priority.id} value={priority.id}>{priority.name}{priority.isDeleted ? "（削除済み）" : ""}</option>)}</select></label></div>
+    <div className="form-row"><label className="form-field"><span>見積もり（分）</span><input type="number" min="1" disabled={isReadOnlyView} value={draft.estimate} onChange={(event) => setDraft({ ...draft, estimate: Number(event.target.value) })} /></label><label className="form-field"><span>状態</span><input value={status} readOnly /></label></div>
+    <label className="form-field"><span>タグ <small>カンマ区切り</small></span><input ref={tagInputRef} readOnly={isReadOnlyView} value={tagInput} onChange={(event) => setTagInput(event.target.value)} placeholder="設計, 集中" /></label>
+    <label className="form-field"><span>備考（メモ）</span><textarea rows={2} readOnly={isReadOnlyView} value={draft.note} onChange={(event) => setDraft({ ...draft, note: event.target.value })} placeholder="タスクの補足情報" /></label>
     {!isCreating && <section className="task-execution-history" aria-label="実行履歴">
       <h3>実行履歴</h3>
       {executionHistory.length > 0 ? <ol className="task-execution-list">{executionHistory.map((execution) => <li className="task-execution-row" key={execution.id}>
@@ -1446,7 +1454,7 @@ function TaskDialog({ task, status, executions, isCreating, initialFocus, projec
         <span>終了 {formatExecutionClock(execution.endedAt) || "—"}</span>
       </li>)}</ol> : <p className="task-execution-empty">実行履歴はありません。</p>}
     </section>}
-    <div className="dialog-footer">{onDelete && <button type="button" className="delete-button" onClick={() => { onDelete(task); onClose(); }}>削除</button>}<span className="required-note">{onDelete ? "Enterで確定（Shift+Enterで改行）" : <><i>*</i> 必須項目 ・ Enterで確定（Shift+Enterで改行）</>}</span><div><button type="button" className="cancel-button" onClick={onClose}>キャンセル</button><button type="submit" className="primary-button">{isCreating ? "追加する" : "変更を保存"}</button></div></div>
+    <div className="dialog-footer">{!isReadOnlyView && onDelete && <button type="button" className="delete-button" onClick={() => { onDelete(task); onClose(); }}>削除</button>}<span className="required-note">{isReadOnlyView ? "過去日のタスク情報を表示しています" : onDelete ? "Enterで確定（Shift+Enterで改行）" : <><i>*</i> 必須項目 ・ Enterで確定（Shift+Enterで改行）</>}</span><div>{isReadOnlyView ? <button type="button" className="cancel-button" onClick={onClose}>閉じる</button> : <><button type="button" className="cancel-button" onClick={onClose}>キャンセル</button><button type="submit" className="primary-button">{isCreating ? "追加する" : "変更を保存"}</button></>}</div></div>
   </form></div>;
 }
 
