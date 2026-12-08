@@ -589,6 +589,44 @@ function App() {
     });
   };
 
+  const movePastTaskToToday = (task: TaskEntry) => {
+    const todayDate = localDate(currentTime);
+    const fromDate = selectedDate;
+    if (task.isDeferred || activeView !== "今日のタスク" || fromDate >= todayDate || task.status === "完了") return;
+
+    const savedEndTime = plannedEndTimes[fromDate];
+    const endTime = savedEndTime && parseClockTime(savedEndTime) ? savedEndTime : defaultPlannedEndTime;
+    const plannedEndAt = timestampAt(fromDate, endTime);
+    const plannedEndMilliseconds = Date.parse(plannedEndAt);
+
+    setTaskIdsByDate((current) => {
+      const sourceTaskIds = current[fromDate] ?? [];
+      if (!sourceTaskIds.includes(task.id)) return current;
+
+      const todayTaskIds = current[todayDate] ?? [];
+      return {
+        ...current,
+        [fromDate]: sourceTaskIds.filter((taskId) => taskId !== task.id),
+        [todayDate]: todayTaskIds.includes(task.id) ? todayTaskIds : [...todayTaskIds, task.id],
+      };
+    });
+
+    setTaskDeferrals((current) => {
+      if (current.some((deferral) => deferral.taskId === task.id && deferral.fromDate === fromDate && deferral.toDate === todayDate)) return current;
+      const nextId = current.reduce((maximum, deferral) => Math.max(maximum, deferral.id), 0) + 1;
+      return [...current, { id: nextId, taskId: task.id, fromDate, toDate: todayDate, deferredAt: new Date().toISOString() }];
+    });
+
+    if (task.status === "作業中") {
+      setTaskExecutions((current) => current.map((execution) => {
+        if (execution.taskId !== task.id || execution.workDate !== fromDate || execution.status !== "作業中" || execution.endedAt !== null) return execution;
+        const startedAtMilliseconds = execution.startedAt ? Date.parse(execution.startedAt) : Number.NEGATIVE_INFINITY;
+        const endedAt = startedAtMilliseconds > plannedEndMilliseconds ? execution.startedAt! : plannedEndAt;
+        return { ...execution, status: "中断", endedAt };
+      }));
+    }
+  };
+
   const openRoutineLoad = () => {
     if (isReadOnly) return;
     setIsRoutineLoadOpen(true);
@@ -809,10 +847,18 @@ function App() {
         return;
       }
 
-      if (key === "p" && !event.shiftKey && selectedTask && !selectedTask.isDeferred && (selectedTask.status === "未着手" || selectedTask.status === "中断") && activeView === "今日のタスク" && selectedDate === localDate(currentTime)) {
-        deferTaskToTomorrow(selectedTask);
-        event.preventDefault();
-        return;
+      if (key === "p" && !event.shiftKey && selectedTask && !selectedTask.isDeferred && activeView === "今日のタスク") {
+        const todayDate = localDate(currentTime);
+        if (selectedDate < todayDate && selectedTask.status !== "完了") {
+          movePastTaskToToday(selectedTask);
+          event.preventDefault();
+          return;
+        }
+        if (selectedDate === todayDate && (selectedTask.status === "未着手" || selectedTask.status === "中断")) {
+          deferTaskToTomorrow(selectedTask);
+          event.preventDefault();
+          return;
+        }
       }
 
       const isArrowNavigation = key === "arrowup" || key === "arrowdown" || key === "arrowleft" || key === "arrowright";
@@ -916,7 +962,7 @@ function App() {
 
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [activeView, changeDate, currentTime, deferTaskToTomorrow, deleteTask, editingTask, isCreating, isHelpOpen, isPersistentApplication, isProjectManagerOpen, isReadOnly, isRoutineLoadOpen, isTagManagerOpen, openNewTask, openRoutineLoad, openTaskAtPosition, openTaskEditor, pauseTask, selectedDate, selectedTask, selectedTaskId, startTask, visibleTasks]);
+  }, [activeView, changeDate, currentTime, deferTaskToTomorrow, deleteTask, editingTask, isCreating, isHelpOpen, isPersistentApplication, isProjectManagerOpen, isReadOnly, isRoutineLoadOpen, isTagManagerOpen, movePastTaskToToday, openNewTask, openRoutineLoad, openTaskAtPosition, openTaskEditor, pauseTask, selectedDate, selectedTask, selectedTaskId, startTask, visibleTasks]);
 
   const allTags = Array.from(new Set([
     ...Object.values(taskEntities).filter((task) => !task.isDeleted).flatMap((task) => task.tags),
@@ -1090,7 +1136,7 @@ function App() {
                 </span>
               </div>}
             </div>
-            {isReadOnly && <span className="readonly-note"><span>◉</span> 過去の日付は閲覧のみ</span>}
+            {isReadOnly && <span className="readonly-note"><span>◉</span> 過去の日付は閲覧のみ（未完了タスクはPで今日に移動できます）</span>}
           </section>
 
           <section className="summary-grid" aria-label={`${dateLabel}のサマリー`}>
@@ -1403,7 +1449,7 @@ function ShortcutHelpDialog({ routineLoadShortcut, onClose }: { routineLoadShort
     ["↑ / ← / k", "前のタスクを選択"],
     ["Shift+J", "選択タスクを一つ下へ移動"],
     ["Shift+K", "選択タスクを一つ上へ移動"],
-    ["p", "今日の未着手・中断タスクを翌日に延期"],
+    ["p", "今日の未着手・中断タスクを翌日に延期／過去日の未完了タスクを今日に移動"],
     ["gg", "先頭のタスクを選択"],
     ["Shift+G", "末尾のタスクを選択"],
     ["Home", "先頭のタスクを選択"],
