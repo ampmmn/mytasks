@@ -423,6 +423,7 @@ function App() {
   const { forecastTimes, forecastCompletionTime } = useMemo(() => {
     if (selectedDate !== localDate(currentTime)) return { forecastTimes: new Map<number, { start: string; end: string; exceedsPlannedEnd: boolean }>(), forecastCompletionTime: null as Date | null };
     const pendingTasks = tasks.filter((task) => task.status !== "完了");
+    if (pendingTasks.length === 0) return { forecastTimes: new Map<number, { start: string; end: string; exceedsPlannedEnd: boolean }>(), forecastCompletionTime: null as Date | null };
     const activeTask = pendingTasks.find((task) => task.status === "作業中");
     const orderedTasks = activeTask
       ? [activeTask, ...pendingTasks.filter((task) => task.id !== activeTask.id)]
@@ -1169,11 +1170,12 @@ function App() {
             <div className="date-controls"><button className="subtle-icon-button" onClick={() => changeDate(-1)} aria-label="前の日">‹</button><button className="subtle-icon-button" onClick={() => changeDate(1)} aria-label="次の日">›</button><label className="date-picker"><span className="calendar-icon">▦</span><span>{dateLabel}</span><input aria-label="日付を選択" type="date" value={selectedDate} onChange={(event) => setSelectedDate(event.target.value)} /></label><button className="today-button" onClick={() => setSelectedDate(localDate(today))}>今日</button></div>
             <div className="date-toolbar-time-group">
               <label className="planned-end-time"><span>予定終業時刻</span><input ref={plannedEndTimeInputRef} type="text" inputMode="numeric" maxLength={5} aria-label="予定終業時刻（HH:MM）" title="HH:MMまたはHHMMで入力" value={plannedEndTimeDraft} disabled={isReadOnly} onChange={(event) => updatePlannedEndTime(event.target.value)} onBlur={(event) => commitPlannedEndTime(event.currentTarget.value)} /></label>
-              {selectedDate === localDate(currentTime) && <div className="workday-time-status" aria-label="現在時刻と予定終業時刻までの時間">
+              {selectedDate === localDate(currentTime) && <div className="workday-time-status" aria-label="現在時刻、予定終業時刻までの時間、全タスク完了見込">
                 <span className="workday-time-item"><span>現在</span><strong>{currentClockLabel}</strong></span>
                 <span className={`workday-time-difference ${clockTimeUntilPlannedEnd < 0 ? "is-overtime" : ""}`}>
                   {clockTimeUntilPlannedEnd === 0 ? "予定時刻です" : `${clockTimeUntilPlannedEnd > 0 ? "残り" : "超過"} ${formatDuration(timeDifferenceMinutes)}`}
                 </span>
+                <span className="workday-time-item"><span>全タスク完了見込</span><strong>{forecastCompletionTime ? forecastTimeLabel(forecastCompletionTime, currentTime) : "—"}</strong></span>
               </div>}
             </div>
             {isReadOnly && <span className="readonly-note"><span>◉</span> 過去の日付は閲覧のみ（未完了タスクはPで今日に移動できます）</span>}
