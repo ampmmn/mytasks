@@ -571,12 +571,19 @@ function App() {
   const startTask = (task: TaskEntry) => {
     if (isReadOnly || task.isDeferred || task.status === "完了" || task.status === "作業中") return;
     const now = new Date().toISOString();
+    const nowMilliseconds = Date.parse(now);
     setTaskExecutions((current) => {
-      const pausedExecutions = current.map((execution) => execution.status === "作業中" && execution.endedAt === null
-        ? { ...execution, status: "中断" as const, endedAt: now }
-        : execution);
+      const transitionedExecutions = current.flatMap((execution) => {
+        if (execution.status !== "作業中" || execution.endedAt !== null) return [execution];
+
+        const startedAtMilliseconds = execution.startedAt ? Date.parse(execution.startedAt) : Number.NaN;
+        const elapsedMilliseconds = nowMilliseconds - startedAtMilliseconds;
+        if (elapsedMilliseconds >= 0 && elapsedMilliseconds <= 2 * 60 * 1000) return [];
+
+        return [{ ...execution, status: "中断" as const, endedAt: now }];
+      });
       const nextId = current.reduce((maximum, execution) => Math.max(maximum, execution.id), 0) + 1;
-      return [...pausedExecutions, {
+      return [...transitionedExecutions, {
         id: nextId,
         taskId: task.id,
         workDate: selectedDate,
