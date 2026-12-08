@@ -1,11 +1,13 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent as ReactDragEvent, type FormEvent } from "react";
 import { CalendarAdminView, RoutineManagementView, defaultWorkplace as initialDefaultWorkplace, initialProjects, initialRoutineTemplates, initialWorkplaces, type Project, type RoutineTemplate } from "./AdminViews";
 import { appSettings, defaultDatabasePath, initialBreakPeriods, initialDefaultPriorityId, initialPriorityEntries, isAppTheme, type AppTheme, type BreakPeriod, type PriorityEntry, type SettingsEntry } from "./appSettings";
 import { AppSettingsView } from "./AppSettingsView";
 import { BackendUnavailableError, loadApplicationState, saveApplicationState, type PersistedAppState } from "./api";
 import "./appSettings.css";
 import { addWorkingMinutes, getWorkingTimeDifference, moveToNextWorkTime } from "./breakSchedule";
+import "./dragReorder.css";
 import { getRoutineOccurrencesForDate, type RoutineOccurrence } from "./routineSchedule";
+import { moveItemRelative, moveItemRelativeAmongVisible, type DropPosition } from "./reorder";
 import { TaskSetManagementView, type TaskSet } from "./TaskSetManagementView";
 
 type Status = "未着手" | "作業中" | "中断" | "完了";
@@ -220,6 +222,8 @@ function App() {
   const [isProjectManagerOpen, setIsProjectManagerOpen] = useState(false);
   const [dialogFocus, setDialogFocus] = useState<"name" | "tags">("name");
   const [insertPosition, setInsertPosition] = useState<{ taskId: number | null; position: "before" | "after" } | null>(null);
+  const [draggedTaskId, setDraggedTaskId] = useState<number | null>(null);
+  const [taskDropIndicator, setTaskDropIndicator] = useState<{ taskId: number; position: DropPosition } | null>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
   const plannedEndTimeInputRef = useRef<HTMLInputElement>(null);
   const taskPanelRef = useRef<HTMLElement>(null);
@@ -406,6 +410,54 @@ function App() {
     const matchesTag = selectedTag === null || task.tags.includes(selectedTag);
     return matchesText && matchesProject && matchesTag;
   }), [displayedTasks, query, selectedProjectId, selectedTag, projects]);
+  const canReorderTaskList = !isReadOnly && query.trim().length === 0 && selectedProjectId === null && selectedTag === null;
+  const reorderableTaskIds = new Set(tasks
+    .filter((task) => !hideCompleted || task.status !== "完了")
+    .map((task) => task.id));
+
+  const handleTaskDragStart = (event: ReactDragEvent<HTMLButtonElement>, taskId: number) => {
+    if (!canReorderTaskList) {
+      event.preventDefault();
+      return;
+    }
+    event.dataTransfer.effectAllowed = "move";
+    event.dataTransfer.setData("text/plain", String(taskId));
+    setDraggedTaskId(taskId);
+    setTaskDropIndicator(null);
+  };
+
+  const handleTaskDragOver = (event: ReactDragEvent<HTMLTableRowElement>, task: TaskEntry) => {
+    if (!canReorderTaskList || draggedTaskId === null || draggedTaskId === task.id || task.isDeferred) return;
+    event.preventDefault();
+    event.dataTransfer.dropEffect = "move";
+    const bounds = event.currentTarget.getBoundingClientRect();
+    const position = event.clientY < bounds.top + bounds.height / 2 ? "before" : "after";
+    setTaskDropIndicator((current) => current?.taskId === task.id && current.position === position
+      ? current
+      : { taskId: task.id, position });
+  };
+
+  const handleTaskDrop = (event: ReactDragEvent<HTMLTableRowElement>, task: TaskEntry) => {
+    event.preventDefault();
+    if (!canReorderTaskList || draggedTaskId === null || draggedTaskId === task.id || task.isDeferred) return;
+    const bounds = event.currentTarget.getBoundingClientRect();
+    const position = event.clientY < bounds.top + bounds.height / 2 ? "before" : "after";
+    setTaskIdsByDate((current) => {
+      const currentIds = current[selectedDate] ?? [];
+      const nextIds = hideCompleted
+        ? moveItemRelativeAmongVisible(currentIds, draggedTaskId, task.id, (id) => id, (id) => reorderableTaskIds.has(id), position)
+        : moveItemRelative(currentIds, draggedTaskId, task.id, (id) => id, position);
+      return nextIds === currentIds ? current : { ...current, [selectedDate]: nextIds };
+    });
+    setSelectedTaskId(draggedTaskId);
+    setDraggedTaskId(null);
+    setTaskDropIndicator(null);
+  };
+
+  const clearTaskDrag = () => {
+    setDraggedTaskId(null);
+    setTaskDropIndicator(null);
+  };
 
   const selectedTask = visibleTasks.find((task) => task.id === selectedTaskId) ?? visibleTasks[0] ?? null;
 
@@ -905,7 +957,7 @@ function App() {
       const isArrowNavigation = key === "arrowup" || key === "arrowdown" || key === "arrowleft" || key === "arrowright";
       if (key === "j" || key === "k" || isArrowNavigation) {
         if (event.shiftKey && (key === "j" || key === "k")) {
-          if (selectedTask && !selectedTask.isDeferred && !isReadOnly && taskIndex >= 0) {
+          if (selectedTask && !selectedTask.isDeferred && canReorderTaskList && taskIndex >= 0) {
             const adjacentIndex = taskIndex + (key === "j" ? 1 : -1);
             const adjacentTask = visibleTasks[adjacentIndex];
             if (adjacentTask && !adjacentTask.isDeferred) {
@@ -1003,7 +1055,7 @@ function App() {
 
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [activeView, changeDate, currentTime, deferTaskToTomorrow, deleteTask, editingTask, isCreating, isHelpOpen, isPersistentApplication, isProjectManagerOpen, isReadOnly, isRoutineLoadOpen, isTagManagerOpen, movePastTaskToToday, openNewTask, openRoutineLoad, openTaskAtPosition, openTaskEditor, pauseTask, selectedDate, selectedTask, selectedTaskId, startTask, visibleTasks]);
+  }, [activeView, canReorderTaskList, changeDate, currentTime, deferTaskToTomorrow, deleteTask, editingTask, isCreating, isHelpOpen, isPersistentApplication, isProjectManagerOpen, isReadOnly, isRoutineLoadOpen, isTagManagerOpen, movePastTaskToToday, openNewTask, openRoutineLoad, openTaskAtPosition, openTaskEditor, pauseTask, selectedDate, selectedTask, selectedTaskId, startTask, visibleTasks]);
 
   const allTags = Array.from(new Set([
     ...Object.values(taskEntities).filter((task) => !task.isDeleted).flatMap((task) => task.tags),
@@ -1189,18 +1241,22 @@ function App() {
           <section ref={taskPanelRef} className="task-panel" aria-label="タスク一覧" tabIndex={-1}>
             <div className="task-panel-heading compact-task-header">
               <div className="task-panel-title"><h2>タスク一覧</h2><span className="task-total">{visibleTasks.length} 件</span></div>
-              <div className="task-toolbar compact-task-toolbar"><label className="search-box"><span>⌕</span><input ref={searchInputRef} value={query} onChange={(event) => setQuery(event.target.value)} placeholder="タスクを検索..." /><kbd>/</kbd></label><div className="task-toolbar-right"><label className="completed-toggle"><input type="checkbox" checked={hideCompleted} onChange={(event) => setHideCompleted(event.target.checked)} /><span className="toggle-track"><span /></span><span>完了・延期分を非表示</span></label><button className="filter-button" title="プロジェクト・タグで絞り込み" onClick={() => setSelectedProjectId(selectedProjectId === null ? activeProjects[0]?.id ?? null : null)}>☷<span>フィルター</span>{selectedProjectId !== null || selectedTag !== null ? <i /> : null}</button><button className="reorder-hint" title="Shift+Jで下へ、Shift+Kで上へ移動">↕ <span>Shift+J/K</span></button></div></div>
+              <div className="task-toolbar compact-task-toolbar"><label className="search-box"><span>⌕</span><input ref={searchInputRef} value={query} onChange={(event) => setQuery(event.target.value)} placeholder="タスクを検索..." /><kbd>/</kbd></label><div className="task-toolbar-right"><label className="completed-toggle"><input type="checkbox" checked={hideCompleted} onChange={(event) => setHideCompleted(event.target.checked)} /><span className="toggle-track"><span /></span><span>完了・延期分を非表示</span></label><button className="filter-button" title="プロジェクト・タグで絞り込み" onClick={() => setSelectedProjectId(selectedProjectId === null ? activeProjects[0]?.id ?? null : null)}>☷<span>フィルター</span>{selectedProjectId !== null || selectedTag !== null ? <i /> : null}</button><button className="reorder-hint" title={canReorderTaskList ? "Shift+J/Kまたは左端の⠿をドラッグして順序変更" : isReadOnly ? "過去日は並べ替えできません" : "検索・絞り込み中は並べ替えできません"}>↕ <span>Shift+J/K</span></button></div></div>
             </div>
             <div className="task-table-wrap"><table className="task-table"><thead><tr><th className="drag-column" aria-label="並べ替え" /><th>タスク</th><th>プロジェクト</th><th>優先度</th><th>見積もり</th><th title="現在時刻から見積もり作業時間を順に加算">見込開始</th><th title="現在時刻から見積もり作業時間を順に加算">見込終了</th><th>開始</th><th>終了</th><th>状態</th><th aria-label="操作" /></tr></thead><tbody>
-              {visibleTasks.map((task, index) => <tr key={`${task.id}:${task.isDeferred ? "deferred" : "scheduled"}`} ref={selectedTask?.id === task.id ? selectedRowRef : null} aria-selected={selectedTask?.id === task.id} className={`${task.status === "完了" ? "is-complete" : ""} ${task.status === "作業中" ? "is-working" : ""} ${task.isDeferred ? "is-deferred" : ""} ${forecastTimes.get(task.id)?.exceedsPlannedEnd ? "is-after-planned-end" : ""} ${selectedTask?.id === task.id ? "is-selected" : ""}`} onClick={() => setSelectedTaskId(task.id)}>
-                <td className="drag-cell">{task.isDeferred ? <span className="deferred-row-mark">↪</span> : <button aria-label={`${task.name}の順序を変更`} title="順序変更はShift+J/Kを使用">⠿</button>}<span className="row-number">{String(index + 1).padStart(2, "0")}</span></td>
+               {visibleTasks.map((task, index) => {
+                 const dropPosition = taskDropIndicator?.taskId === task.id ? taskDropIndicator.position : null;
+                 const rowClassName = `${task.status === "完了" ? "is-complete" : ""} ${task.status === "作業中" ? "is-working" : ""} ${task.isDeferred ? "is-deferred" : ""} ${forecastTimes.get(task.id)?.exceedsPlannedEnd ? "is-after-planned-end" : ""} ${selectedTask?.id === task.id ? "is-selected" : ""} ${draggedTaskId === task.id ? "dragging-row" : ""} ${dropPosition ? `drag-drop-${dropPosition}` : ""}`;
+                 return <tr key={`${task.id}:${task.isDeferred ? "deferred" : "scheduled"}`} ref={selectedTask?.id === task.id ? selectedRowRef : null} aria-selected={selectedTask?.id === task.id} className={rowClassName} onClick={() => setSelectedTaskId(task.id)} onDragOver={(event) => handleTaskDragOver(event, task)} onDrop={(event) => handleTaskDrop(event, task)}>
+                 <td className="drag-cell">{task.isDeferred ? <span className="deferred-row-mark">↪</span> : <button type="button" className="drag-reorder-handle" aria-label={`${task.name}の順序を変更`} title={canReorderTaskList ? "ドラッグして順序変更（Shift+J/Kも利用できます）" : isReadOnly ? "過去日は並べ替えできません" : "検索・絞り込み中は並べ替えできません"} draggable={canReorderTaskList} disabled={!canReorderTaskList} onDragStart={(event) => handleTaskDragStart(event, task.id)} onDragEnd={clearTaskDrag}>⠿</button>}<span className="row-number">{String(index + 1).padStart(2, "0")}</span></td>
                 <td className="task-name-cell"><div className={`task-check ${task.status === "完了" ? "checked" : ""}`}>{task.status === "完了" ? "✓" : task.status === "作業中" ? <span /> : ""}</div><div className="task-title-wrap"><button className="task-title" title={task.name} onClick={() => !isReadOnly && openTaskEditor(task)}>{task.name}</button><div className="tag-list">{task.tags.map((tag) => <span className={`tag ${isDeletedTag(tag) ? "is-deleted" : ""}`} key={tag}>{getTagLabel(tag)}</span>)}{task.isDeferred && <span className="task-deferred-badge">{task.deferredToDate ? `${formatShortDate(task.deferredToDate)}へ延期` : "延期済み"}</span>}</div></div></td>
                 <td><span className="project-cell" title={getProjectLabel(task.projectId)}><span className={`project-dot ${projectColors[getProject(task.projectId)?.name ?? ""] ?? "gray"}`} />{getProjectLabel(task.projectId)}</span></td>
                 <td><span className={`priority ${getPriorityRankClass(task.priorityId)}`}>{getPriorityRankIndicator(task.priorityId)}<span>{getPriorityLabel(task.priorityId)}</span></span></td>
                 <td className="estimate-cell">◷ <span>{task.estimate}分</span></td><td className="time-cell forecast-time-cell">{forecastTimes.get(task.id)?.start ?? "—"}</td><td className="time-cell forecast-time-cell">{forecastTimes.get(task.id)?.end ?? "—"}</td><td className="time-cell">{task.start || "—"}</td><td className="time-cell">{task.end || "—"}</td>
                 <td><span className={`status-pill status-${task.status}`}>{task.status === "作業中" && <i />}{task.status}</span></td>
                 <td className="row-actions"><button className="row-action-button" disabled={isReadOnly || task.isDeferred || task.status === "完了"} onClick={() => updateStatus(task)} title={task.status === "作業中" ? "中断" : task.status === "完了" ? "完了済み" : "着手"}>{task.status === "作業中" ? "Ⅱ" : task.status === "完了" ? "✓" : "▶"}</button><button className="row-complete-button" disabled={isReadOnly || task.isDeferred || task.status === "完了"} onClick={() => finishTask(task)} title="終了">✓</button><button className="row-more" disabled={isReadOnly} onClick={() => openTaskEditor(task)} aria-label="タスクを編集">···</button></td>
-              </tr>)}
+               </tr>;
+               })}
             </tbody></table>
             {visibleTasks.length === 0 && <div className="empty-state"><span>{tasks.length === 0 && !hasOnlyHiddenTasks ? "▤" : "⌕"}</span><strong>{hasOnlyHiddenTasks ? "完了・延期分は非表示です" : tasks.length === 0 ? "この日のタスクはありません" : "タスクが見つかりません"}</strong><p>{hasOnlyHiddenTasks ? "「完了・延期分を非表示」をオフにすると、該当タスクを表示できます。" : tasks.length === 0 ? "ルーチンタスクまたはタスクセットをロードするか、新しいタスクを追加してください。" : "検索条件を変えるか、新しいタスクを追加してください。"}</p>{tasks.length === 0 && !hasOnlyHiddenTasks ? !isReadOnly && <button onClick={openRoutineLoad}>タスクをロード</button> : !hasOnlyHiddenTasks && <button onClick={() => { setQuery(""); setSelectedProjectId(null); setSelectedTag(null); }}>検索条件をクリア</button>}</div>}
             </div>

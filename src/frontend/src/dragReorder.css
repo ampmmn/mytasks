@@ -1,0 +1,76 @@
+.drag-reorder-handle {
+  width: 30px;
+  height: 30px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: #858697;
+  font-size: 17px;
+  cursor: grab;
+}
+
+.drag-reorder-handle:hover:not(:disabled) {
+  background: #f1effb;
+  color: #5d4bc7;
+}
+
+.drag-reorder-handle:active:not(:disabled) {
+  cursor: grabbing;
+}
+
+.drag-reorder-handle:focus-visible {
+  outline: 2px solid #7863e8;
+  outline-offset: 1px;
+}
+
+.drag-reorder-handle:disabled {
+  color: #b7b7c1;
+  cursor: not-allowed;
+}
+
+.routine-table th.drag-column,
+.routine-table td.drag-cell {
+  width: 36px;
+  padding-right: 0;
+  padding-left: 4px;
+  text-align: center;
+}
+
+.routine-table .drag-reorder-handle {
+  width: 28px;
+  padding: 0;
+}
+
+.routine-table.task-set-table {
+  min-width: 690px;
+}
+
+.task-table .drag-reorder-handle {
+  width: 18px;
+  height: 24px;
+  padding: 0;
+  font-size: 15px;
+}
+
+.dragging-row {
+  opacity: 0.45;
+}
+
+.drag-drop-before > td {
+  border-top: 2px solid #6e5bd4 !important;
+}
+
+.drag-drop-after > td {
+  border-bottom: 2px solid #6e5bd4 !important;
+}
+
+.app-shell[data-theme="dark"] .drag-reorder-handle:hover:not(:disabled),
+.app-shell[data-theme="zenburn"] .drag-reorder-handle:hover:not(:disabled) {
+  background: #3a3557;
+  color: #c9c1ff;
+}
+
+.app-shell[data-theme="dark"] .drag-reorder-handle:disabled,
+.app-shell[data-theme="zenburn"] .drag-reorder-handle:disabled {
+  color: #676873;
+}

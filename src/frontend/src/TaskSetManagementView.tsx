@@ -1,6 +1,7 @@
-import { useState, type Dispatch, type FormEvent, type SetStateAction } from "react";
+import { useState, type Dispatch, type DragEvent as ReactDragEvent, type FormEvent, type SetStateAction } from "react";
 import type { PriorityEntry } from "./appSettings";
 import type { Project } from "./AdminViews";
+import { moveItemRelative, type DropPosition } from "./reorder";
 import "./taskSets.css";
 
 export type TaskSetTask = {
@@ -45,6 +46,8 @@ export function TaskSetManagementView({ taskSets, setTaskSets, projects, priorit
   const [editingSet, setEditingSet] = useState<TaskSet | null>(null);
   const [isCreatingSet, setIsCreatingSet] = useState(false);
   const [editingTask, setEditingTask] = useState<{ taskSetId: number; task: TaskSetTask } | null>(null);
+  const [draggedTask, setDraggedTask] = useState<{ taskSetId: number; taskId: number } | null>(null);
+  const [taskDropIndicator, setTaskDropIndicator] = useState<{ taskSetId: number; taskId: number; position: DropPosition } | null>(null);
 
   const openNewSet = () => {
     setEditingSet({ id: nextId(taskSets.map((taskSet) => taskSet.id)), name: "", tasks: [] });
@@ -107,6 +110,41 @@ export function TaskSetManagementView({ taskSets, setTaskSets, projects, priorit
     }));
   };
 
+  const handleTaskDragStart = (event: ReactDragEvent<HTMLButtonElement>, taskSetId: number, taskId: number) => {
+    event.dataTransfer.effectAllowed = "move";
+    event.dataTransfer.setData("text/plain", `${taskSetId}:${taskId}`);
+    setDraggedTask({ taskSetId, taskId });
+    setTaskDropIndicator(null);
+  };
+
+  const handleTaskDragOver = (event: ReactDragEvent<HTMLTableRowElement>, taskSetId: number, taskId: number) => {
+    if (!draggedTask || draggedTask.taskSetId !== taskSetId || draggedTask.taskId === taskId) return;
+    event.preventDefault();
+    event.dataTransfer.dropEffect = "move";
+    const bounds = event.currentTarget.getBoundingClientRect();
+    const position = event.clientY < bounds.top + bounds.height / 2 ? "before" : "after";
+    setTaskDropIndicator((current) => current?.taskSetId === taskSetId && current.taskId === taskId && current.position === position
+      ? current
+      : { taskSetId, taskId, position });
+  };
+
+  const handleTaskDrop = (event: ReactDragEvent<HTMLTableRowElement>, taskSetId: number, taskId: number) => {
+    event.preventDefault();
+    if (!draggedTask || draggedTask.taskSetId !== taskSetId || draggedTask.taskId === taskId) return;
+    const bounds = event.currentTarget.getBoundingClientRect();
+    const position = event.clientY < bounds.top + bounds.height / 2 ? "before" : "after";
+    setTaskSets((current) => current.map((taskSet) => taskSet.id === taskSetId
+      ? { ...taskSet, tasks: moveItemRelative(taskSet.tasks, draggedTask.taskId, taskId, (item) => item.id, position) }
+      : taskSet));
+    setDraggedTask(null);
+    setTaskDropIndicator(null);
+  };
+
+  const clearTaskDrag = () => {
+    setDraggedTask(null);
+    setTaskDropIndicator(null);
+  };
+
   return <section className="admin-page task-set-page">
     <div className="page-heading admin-page-heading">
       <div className="heading-copy"><h1>タスクセット</h1><p>不定期に発生する一連の作業をセットとして登録し、必要なときにまとめて追加します。</p></div>
@@ -122,10 +160,12 @@ export function TaskSetManagementView({ taskSets, setTaskSets, projects, priorit
             <button type="button" className="task-set-delete" onClick={() => deleteSet(taskSet)}>削除</button>
           </div>
         </div>
-        {taskSet.tasks.length > 0 ? <div className="routine-table-wrap"><table className="routine-table task-set-table"><thead><tr><th>タスク</th><th>プロジェクト</th><th>優先度</th><th>見積もり</th><th>操作</th></tr></thead><tbody>
+        {taskSet.tasks.length > 0 ? <div className="routine-table-wrap"><table className="routine-table task-set-table"><thead><tr><th className="drag-column" aria-label="並べ替え" /><th>タスク</th><th>プロジェクト</th><th>優先度</th><th>見積もり</th><th>操作</th></tr></thead><tbody>
           {taskSet.tasks.map((task, index) => {
             const priority = priorities.find((item) => item.id === task.priorityId);
-            return <tr key={task.id}>
+            const dropPosition = taskDropIndicator?.taskSetId === taskSet.id && taskDropIndicator.taskId === task.id ? taskDropIndicator.position : null;
+            return <tr key={task.id} className={`${draggedTask?.taskSetId === taskSet.id && draggedTask.taskId === task.id ? "dragging-row" : ""} ${dropPosition ? `drag-drop-${dropPosition}` : ""}`} onDragOver={(event) => handleTaskDragOver(event, taskSet.id, task.id)} onDrop={(event) => handleTaskDrop(event, taskSet.id, task.id)}>
+              <td className="drag-cell"><button type="button" className="drag-reorder-handle" draggable aria-label={`${task.name}の順序を変更`} title="ドラッグして順序変更" onDragStart={(event) => handleTaskDragStart(event, taskSet.id, task.id)} onDragEnd={clearTaskDrag}>⠿</button></td>
               <td><div className="routine-task-name">{task.name}</div>{task.tags.length > 0 && <div className="routine-task-meta">{task.tags.join("、")}</div>}</td>
               <td>{getProjectLabel(projects, task.projectId)}</td>
               <td>{priority ? `${priority.name}${priority.isDeleted ? "（削除済み）" : ""}` : "不明"}</td>

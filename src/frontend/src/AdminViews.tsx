@@ -1,5 +1,6 @@
-import { useEffect, useMemo, useState, type Dispatch, type FormEvent, type SetStateAction } from "react";
+import { useEffect, useMemo, useState, type Dispatch, type DragEvent as ReactDragEvent, type FormEvent, type SetStateAction } from "react";
 import type { PriorityEntry } from "./appSettings";
+import { moveItemRelative, type DropPosition } from "./reorder";
 
 export type Project = {
   id: number;
@@ -333,6 +334,8 @@ export function RoutineManagementView({ routines, setRoutines, workplaces, delet
   const [workplaceFilter, setWorkplaceFilter] = useState("all");
   const [editingRoutine, setEditingRoutine] = useState<RoutineTemplate | null>(null);
   const [isCreating, setIsCreating] = useState(false);
+  const [draggedRoutineId, setDraggedRoutineId] = useState<number | null>(null);
+  const [routineDropIndicator, setRoutineDropIndicator] = useState<{ routineId: number; position: DropPosition } | null>(null);
 
   const dateFilterOptions = Array.from(new Map(routines.map((routine) => {
     const value = JSON.stringify(routine.dateRule);
@@ -382,6 +385,43 @@ export function RoutineManagementView({ routines, setRoutines, workplaces, delet
     });
   };
 
+  const handleRoutineDragStart = (event: ReactDragEvent<HTMLButtonElement>, routineId: number) => {
+    if (!canReorderRoutines) {
+      event.preventDefault();
+      return;
+    }
+    event.dataTransfer.effectAllowed = "move";
+    event.dataTransfer.setData("text/plain", String(routineId));
+    setDraggedRoutineId(routineId);
+    setRoutineDropIndicator(null);
+  };
+
+  const handleRoutineDragOver = (event: ReactDragEvent<HTMLTableRowElement>, routineId: number) => {
+    if (!canReorderRoutines || draggedRoutineId === null || draggedRoutineId === routineId) return;
+    event.preventDefault();
+    event.dataTransfer.dropEffect = "move";
+    const bounds = event.currentTarget.getBoundingClientRect();
+    const position = event.clientY < bounds.top + bounds.height / 2 ? "before" : "after";
+    setRoutineDropIndicator((current) => current?.routineId === routineId && current.position === position
+      ? current
+      : { routineId, position });
+  };
+
+  const handleRoutineDrop = (event: ReactDragEvent<HTMLTableRowElement>, routineId: number) => {
+    event.preventDefault();
+    if (!canReorderRoutines || draggedRoutineId === null || draggedRoutineId === routineId) return;
+    const bounds = event.currentTarget.getBoundingClientRect();
+    const position = event.clientY < bounds.top + bounds.height / 2 ? "before" : "after";
+    setRoutines((current) => moveItemRelative(current, draggedRoutineId, routineId, (item) => item.id, position));
+    setDraggedRoutineId(null);
+    setRoutineDropIndicator(null);
+  };
+
+  const clearRoutineDrag = () => {
+    setDraggedRoutineId(null);
+    setRoutineDropIndicator(null);
+  };
+
   const deleteRoutine = (routine: RoutineTemplate) => {
     setRoutines((current) => current.filter((item) => item.id !== routine.id));
     setEditingRoutine(null);
@@ -400,10 +440,12 @@ export function RoutineManagementView({ routines, setRoutines, workplaces, delet
         <select value={dateFilter} onChange={(event) => setDateFilter(event.target.value)} aria-label="日付条件で絞り込み"><option value="all">すべての日付条件</option>{dateFilterOptions.map(({ value, label }) => <option key={value} value={value}>{label}</option>)}</select>
         <select value={workplaceFilter} onChange={(event) => setWorkplaceFilter(event.target.value)} aria-label="作業場所で絞り込み"><option value="all">すべての作業場所</option><option value="any">場所を問わない</option>{workplaces.map((place) => <option key={place} value={place}>{place}</option>)}</select>
       </div>
-      <div className="routine-table-wrap"><table className="routine-table"><thead><tr><th>タスクテンプレート</th><th>日付条件</th><th>作業場所</th><th>非稼働日の扱い</th><th>優先度</th><th>操作</th></tr></thead><tbody>
+      <div className="routine-table-wrap"><table className="routine-table"><thead><tr><th className="drag-column" aria-label="並べ替え" /><th>タスクテンプレート</th><th>日付条件</th><th>作業場所</th><th>非稼働日の扱い</th><th>優先度</th><th>操作</th></tr></thead><tbody>
         {filteredRoutines.map((routine) => {
           const routineIndex = routines.findIndex((item) => item.id === routine.id);
-          return <tr key={routine.id}>
+          const dropPosition = routineDropIndicator?.routineId === routine.id ? routineDropIndicator.position : null;
+          return <tr key={routine.id} className={`${draggedRoutineId === routine.id ? "dragging-row" : ""} ${dropPosition ? `drag-drop-${dropPosition}` : ""}`} onDragOver={(event) => handleRoutineDragOver(event, routine.id)} onDrop={(event) => handleRoutineDrop(event, routine.id)}>
+            <td className="drag-cell"><button type="button" className="drag-reorder-handle" draggable={canReorderRoutines} disabled={!canReorderRoutines} aria-label={`${routine.name}の順序を変更`} title={canReorderRoutines ? "ドラッグして順序変更" : "絞り込み中は並べ替えできません"} onDragStart={(event) => handleRoutineDragStart(event, routine.id)} onDragEnd={clearRoutineDrag}>⠿</button></td>
             <td><div className="routine-task-name">{routine.name}</div><div className="routine-task-meta">{getProjectLabel(projects, routine.projectId)} ・ {routine.estimate}分{routine.tags.length > 0 ? ` ・ ${routine.tags.map((tag) => `${tag}${deletedTags.includes(tag) ? "（削除済み）" : ""}`).join("、")}` : ""}</div></td>
             <td><span className="routine-condition-pill">{dateRuleDescription(routine.dateRule)}</span></td>
             <td>{routine.workplaceId ? `${routine.workplaceId}${deletedWorkplaces.includes(routine.workplaceId) ? "（削除済み）" : ""}` : <span className="muted-text">場所を問わない</span>}</td>

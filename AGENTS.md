@@ -2,6 +2,11 @@
 
 All files in this repository must use **LF** line endings.
 
+## 外部ライブラリについて
+
+- 利用している外部ライブラリのライセンスを `notices.txt`に記載している。新たにライブラリの利用を開始する場合は当該ライブラリのライセンス文を追記すること
+- 利用ライブラリについて、コピーレフトライセンスのライブラリを利用しないこと
+
 ## UI確認スキルの保守
 
 - IssueでWindowsアプリのUI操作や画面確認を行う場合は、まず `.opencode/skills/mytasks-ui-check/SKILL.md` と `scripts/ui-check.ps1` を使用する。
