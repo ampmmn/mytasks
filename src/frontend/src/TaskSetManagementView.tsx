@@ -98,18 +98,6 @@ export function TaskSetManagementView({ taskSets, setTaskSets, projects, priorit
       : taskSet));
   };
 
-  const moveTask = (taskSetId: number, taskId: number, offset: -1 | 1) => {
-    setTaskSets((current) => current.map((taskSet) => {
-      if (taskSet.id !== taskSetId) return taskSet;
-      const index = taskSet.tasks.findIndex((item) => item.id === taskId);
-      const target = index + offset;
-      if (index < 0 || target < 0 || target >= taskSet.tasks.length) return taskSet;
-      const tasks = [...taskSet.tasks];
-      [tasks[index], tasks[target]] = [tasks[target], tasks[index]];
-      return { ...taskSet, tasks };
-    }));
-  };
-
   const handleTaskDragStart = (event: ReactDragEvent<HTMLButtonElement>, taskSetId: number, taskId: number) => {
     event.dataTransfer.effectAllowed = "move";
     event.dataTransfer.setData("text/plain", `${taskSetId}:${taskId}`);
@@ -161,7 +149,7 @@ export function TaskSetManagementView({ taskSets, setTaskSets, projects, priorit
           </div>
         </div>
         {taskSet.tasks.length > 0 ? <div className="routine-table-wrap"><table className="routine-table task-set-table"><thead><tr><th className="drag-column" aria-label="並べ替え" /><th>タスク</th><th>プロジェクト</th><th>優先度</th><th>見積もり</th><th>操作</th></tr></thead><tbody>
-          {taskSet.tasks.map((task, index) => {
+          {taskSet.tasks.map((task) => {
             const priority = priorities.find((item) => item.id === task.priorityId);
             const dropPosition = taskDropIndicator?.taskSetId === taskSet.id && taskDropIndicator.taskId === task.id ? taskDropIndicator.position : null;
             return <tr key={task.id} className={`${draggedTask?.taskSetId === taskSet.id && draggedTask.taskId === task.id ? "dragging-row" : ""} ${dropPosition ? `drag-drop-${dropPosition}` : ""}`} onDragOver={(event) => handleTaskDragOver(event, taskSet.id, task.id)} onDrop={(event) => handleTaskDrop(event, taskSet.id, task.id)}>
@@ -171,8 +159,6 @@ export function TaskSetManagementView({ taskSets, setTaskSets, projects, priorit
               <td>{priority ? `${priority.name}${priority.isDeleted ? "（削除済み）" : ""}` : "不明"}</td>
               <td>{task.estimate}分</td>
               <td><div className="task-set-item-actions">
-                <button type="button" onClick={() => moveTask(taskSet.id, task.id, -1)} disabled={index === 0} aria-label={`${task.name}を上へ移動`}>↑</button>
-                <button type="button" onClick={() => moveTask(taskSet.id, task.id, 1)} disabled={index === taskSet.tasks.length - 1} aria-label={`${task.name}を下へ移動`}>↓</button>
                 <button type="button" onClick={() => setEditingTask({ taskSetId: taskSet.id, task })}>編集</button>
                 <button type="button" className="task-set-delete" onClick={() => deleteTask(taskSet.id, task.id)}>削除</button>
               </div></td>

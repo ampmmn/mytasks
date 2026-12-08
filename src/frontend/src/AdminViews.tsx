@@ -374,17 +374,6 @@ export function RoutineManagementView({ routines, setRoutines, workplaces, delet
     setIsCreating(false);
   };
 
-  const moveRoutine = (routineId: number, offset: -1 | 1) => {
-    setRoutines((current) => {
-      const index = current.findIndex((item) => item.id === routineId);
-      const target = index + offset;
-      if (index < 0 || target < 0 || target >= current.length) return current;
-      const next = [...current];
-      [next[index], next[target]] = [next[target], next[index]];
-      return next;
-    });
-  };
-
   const handleRoutineDragStart = (event: ReactDragEvent<HTMLButtonElement>, routineId: number) => {
     if (!canReorderRoutines) {
       event.preventDefault();
@@ -442,7 +431,6 @@ export function RoutineManagementView({ routines, setRoutines, workplaces, delet
       </div>
       <div className="routine-table-wrap"><table className="routine-table"><thead><tr><th className="drag-column" aria-label="並べ替え" /><th>タスクテンプレート</th><th>日付条件</th><th>作業場所</th><th>非稼働日の扱い</th><th>優先度</th><th>操作</th></tr></thead><tbody>
         {filteredRoutines.map((routine) => {
-          const routineIndex = routines.findIndex((item) => item.id === routine.id);
           const dropPosition = routineDropIndicator?.routineId === routine.id ? routineDropIndicator.position : null;
           return <tr key={routine.id} className={`${draggedRoutineId === routine.id ? "dragging-row" : ""} ${dropPosition ? `drag-drop-${dropPosition}` : ""}`} onDragOver={(event) => handleRoutineDragOver(event, routine.id)} onDrop={(event) => handleRoutineDrop(event, routine.id)}>
             <td className="drag-cell"><button type="button" className="drag-reorder-handle" draggable={canReorderRoutines} disabled={!canReorderRoutines} aria-label={`${routine.name}の順序を変更`} title={canReorderRoutines ? "ドラッグして順序変更" : "絞り込み中は並べ替えできません"} onDragStart={(event) => handleRoutineDragStart(event, routine.id)} onDragEnd={clearRoutineDrag}>⠿</button></td>
@@ -452,8 +440,6 @@ export function RoutineManagementView({ routines, setRoutines, workplaces, delet
             <td>{nonWorkingPolicyLabels[routine.nonWorkingPolicy]}</td>
             <td><span className={`priority ${priorityRankClass(routine.priorityId)}`}>{priorityById.get(routine.priorityId)?.name ?? "不明"}{priorityById.get(routine.priorityId)?.isDeleted ? "（削除済み）" : ""}</span></td>
             <td><div className="task-set-item-actions routine-actions">
-              <button type="button" onClick={() => moveRoutine(routine.id, -1)} disabled={!canReorderRoutines || routineIndex <= 0} aria-label={`${routine.name}を上へ移動`}>↑</button>
-              <button type="button" onClick={() => moveRoutine(routine.id, 1)} disabled={!canReorderRoutines || routineIndex === routines.length - 1} aria-label={`${routine.name}を下へ移動`}>↓</button>
               <button type="button" onClick={() => { setEditingRoutine(routine); setIsCreating(false); }}>編集</button>
               <button type="button" className="routine-delete" onClick={() => deleteRoutine(routine)}>削除</button>
             </div></td>
