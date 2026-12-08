@@ -6,6 +6,8 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cstdint>
+#include <cwchar>
 #include <filesystem>
 #include <memory>
 #include <optional>
@@ -13,10 +15,13 @@
 #include <string>
 #include <string_view>
 #include <thread>
+#include <utility>
 
 #include <wrl.h>
 #include <wrl/event.h>
 #include <WebView2.h>
+
+#include "third_party/nlohmann/json.hpp"
 
 #include "app_store.h"
 #include "http_server.h"
@@ -27,6 +32,11 @@ constexpr wchar_t kWindowClassName[] = L"MyTasksMainWindow";
 constexpr wchar_t kWindowTitle[] = L"mytasks";
 constexpr wchar_t kSingleInstanceName[] = L"Local\\mytasks-desktop-application";
 constexpr UINT kDisableImeMessage = WM_APP + 1;
+constexpr UINT kTrayIconMessage = WM_APP + 2;
+constexpr UINT kTrayIconId = 1;
+constexpr UINT_PTR kIdleWarningTimerId = 1;
+constexpr UINT_PTR kOverrunWarningTimerId = 2;
+constexpr UINT kWarningDelayMilliseconds = 5 * 60 * 1000;
 
 std::filesystem::path KnownFolderPath(REFKNOWNFOLDERID folderId) {
     PWSTR path = nullptr;
@@ -78,6 +88,15 @@ void ShowStartupError(const std::string& error) {
     MessageBoxW(nullptr, message.c_str(), kWindowTitle, MB_OK | MB_ICONERROR);
 }
 
+std::string Utf8FromWide(std::wstring_view value) {
+    if (value.empty()) return {};
+    const int size = WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, value.data(), static_cast<int>(value.size()), nullptr, 0, nullptr, nullptr);
+    if (size <= 0) return {};
+    std::string result(static_cast<std::size_t>(size), '\0');
+    if (WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, value.data(), static_cast<int>(value.size()), result.data(), size, nullptr, nullptr) <= 0) return {};
+    return result;
+}
+
 void BringExistingWindowToFront() {
     HWND existingWindow = nullptr;
     for (int attempt = 0; attempt < 20 && !existingWindow; ++attempt) {
@@ -102,6 +121,22 @@ public:
 
     std::optional<AppStore::WindowPlacement> LastWindowPlacement() const {
         return lastWindowPlacement_;
+    }
+
+    bool InitializeTrayIcon() {
+        if (!window_) return false;
+
+        trayIconData_ = {};
+        trayIconData_.cbSize = sizeof(trayIconData_);
+        trayIconData_.hWnd = window_;
+        trayIconData_.uID = kTrayIconId;
+        trayIconData_.uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP;
+        trayIconData_.uCallbackMessage = kTrayIconMessage;
+        trayIconData_.hIcon = LoadIconW(nullptr, IDI_APPLICATION);
+        wcscpy_s(trayIconData_.szTip, L"mytasks");
+
+        trayIconRegistered_ = Shell_NotifyIconW(NIM_ADD, &trayIconData_) != FALSE;
+        return trayIconRegistered_;
     }
 
     void InitializeWebView() {
@@ -153,11 +188,34 @@ public:
         case kDisableImeMessage:
             DisableImeForFocusedWindow();
             return 0;
+        case kTrayIconMessage:
+            if (static_cast<UINT>(wParam) == kTrayIconId && LOWORD(lParam) == WM_LBUTTONDBLCLK) {
+                ShowWindow(window_, IsIconic(window_) ? SW_RESTORE : SW_SHOW);
+                SetForegroundWindow(window_);
+            }
+            return 0;
+        case WM_TIMER:
+            if (wParam == kIdleWarningTimerId) {
+                KillTimer(window_, kIdleWarningTimerId);
+                if (idleWarningActive_) ShowNotification(L"作業を開始していません", L"未完了タスクがあります。作業を始めるタイミングです。");
+                return 0;
+            }
+            if (wParam == kOverrunWarningTimerId) {
+                KillTimer(window_, kOverrunWarningTimerId);
+                if (overrunWarningTaskId_) {
+                    ShowNotification(L"見積時間を超過しています", overrunWarningTaskName_ + L" の見積時間を超過しています。");
+                }
+                return 0;
+            }
+            return DefWindowProcW(window_, message, wParam, lParam);
         case WM_CLOSE:
             CaptureWindowPlacement();
             return DefWindowProcW(window_, message, wParam, lParam);
         case WM_DESTROY:
             CaptureWindowPlacement();
+            KillTimer(window_, kIdleWarningTimerId);
+            KillTimer(window_, kOverrunWarningTimerId);
+            RemoveTrayIcon();
             PostQuitMessage(0);
             return 0;
         default:
@@ -221,6 +279,82 @@ private:
                     return S_OK;
                 }).Get(),
             &navigationToken_);
+        webView_->add_WebMessageReceived(
+            Microsoft::WRL::Callback<ICoreWebView2WebMessageReceivedEventHandler>(
+                [this](ICoreWebView2*, ICoreWebView2WebMessageReceivedEventArgs* arguments) -> HRESULT {
+                    HandleWebMessage(arguments);
+                    return S_OK;
+                }).Get(),
+            &webMessageToken_);
+    }
+
+    void HandleWebMessage(ICoreWebView2WebMessageReceivedEventArgs* arguments) {
+        LPWSTR rawSource = nullptr;
+        if (FAILED(arguments->get_Source(&rawSource)) || !rawSource) return;
+        const std::wstring source(rawSource);
+        CoTaskMemFree(rawSource);
+        const std::wstring originPrefix = origin_ + L"/";
+        if (!source.starts_with(originPrefix) && !source.starts_with(origin_ + L"?")) return;
+
+        LPWSTR rawMessage = nullptr;
+        if (FAILED(arguments->TryGetWebMessageAsString(&rawMessage)) || !rawMessage) return;
+        const auto messageText = Utf8FromWide(rawMessage);
+        CoTaskMemFree(rawMessage);
+
+        const auto message = nlohmann::json::parse(messageText, nullptr, false);
+        if (message.is_discarded() || !message.is_object()) return;
+        const auto type = message.find("type");
+        if (type == message.end() || !type->is_string() || type->get<std::string>() != "warning-state") return;
+
+        const auto idleField = message.find("idle");
+        const bool idle = idleField != message.end() && idleField->is_boolean() && idleField->get<bool>();
+        if (idle != idleWarningActive_) {
+            KillTimer(window_, kIdleWarningTimerId);
+            idleWarningActive_ = idle;
+            if (idleWarningActive_) SetTimer(window_, kIdleWarningTimerId, kWarningDelayMilliseconds, nullptr);
+        }
+
+        std::optional<std::int64_t> nextOverrunTaskId;
+        std::wstring nextOverrunTaskName;
+        const auto taskId = message.find("overrunTaskId");
+        const auto taskName = message.find("overrunTaskName");
+        if (taskId != message.end() && taskId->is_number_integer() && taskName != message.end() && taskName->is_string()) {
+            nextOverrunTaskId = taskId->get<std::int64_t>();
+            const auto utf8Name = taskName->get<std::string>();
+            const int wideSize = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, utf8Name.c_str(), static_cast<int>(utf8Name.size()), nullptr, 0);
+            if (wideSize > 0) {
+                nextOverrunTaskName.resize(static_cast<std::size_t>(wideSize));
+                MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, utf8Name.c_str(), static_cast<int>(utf8Name.size()), nextOverrunTaskName.data(), wideSize);
+            }
+        }
+
+        if (nextOverrunTaskId != overrunWarningTaskId_) {
+            KillTimer(window_, kOverrunWarningTimerId);
+            overrunWarningTaskId_ = nextOverrunTaskId;
+            overrunWarningTaskName_ = std::move(nextOverrunTaskName);
+            if (overrunWarningTaskId_) SetTimer(window_, kOverrunWarningTimerId, kWarningDelayMilliseconds, nullptr);
+        } else if (overrunWarningTaskId_) {
+            overrunWarningTaskName_ = std::move(nextOverrunTaskName);
+        }
+    }
+
+    void ShowNotification(const std::wstring& title, const std::wstring& message) {
+        if (!trayIconRegistered_) return;
+        NOTIFYICONDATAW notification{};
+        notification.cbSize = sizeof(notification);
+        notification.hWnd = window_;
+        notification.uID = kTrayIconId;
+        notification.uFlags = NIF_INFO;
+        notification.dwInfoFlags = NIIF_WARNING;
+        wcsncpy_s(notification.szInfoTitle, title.c_str(), _TRUNCATE);
+        wcsncpy_s(notification.szInfo, message.c_str(), _TRUNCATE);
+        Shell_NotifyIconW(NIM_MODIFY, &notification);
+    }
+
+    void RemoveTrayIcon() {
+        if (!trayIconRegistered_) return;
+        Shell_NotifyIconW(NIM_DELETE, &trayIconData_);
+        trayIconRegistered_ = false;
     }
 
     void ResizeWebView() {
@@ -242,6 +376,12 @@ private:
     Microsoft::WRL::ComPtr<ICoreWebView2Controller> controller_;
     Microsoft::WRL::ComPtr<ICoreWebView2> webView_;
     EventRegistrationToken navigationToken_{};
+    EventRegistrationToken webMessageToken_{};
+    NOTIFYICONDATAW trayIconData_{};
+    bool trayIconRegistered_ = false;
+    bool idleWarningActive_ = false;
+    std::optional<std::int64_t> overrunWarningTaskId_;
+    std::wstring overrunWarningTaskName_;
     std::optional<AppStore::WindowPlacement> lastWindowPlacement_;
 };
 
@@ -371,6 +511,9 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int showCommand) {
         Application application(server, webViewDataPath);
         HWND window = CreateMainWindow(instance, application);
         if (!window) throw std::runtime_error("アプリケーションウィンドウを作成できませんでした。");
+        if (!application.InitializeTrayIcon()) {
+            MessageBoxW(window, L"通知領域のアイコンを登録できませんでした。Windows通知を表示できない場合があります。", kWindowTitle, MB_OK | MB_ICONWARNING);
+        }
         if (savedWindowPlacement) {
             const auto placement = NativeWindowPlacement(*savedWindowPlacement);
             SetWindowPlacement(window, &placement);

@@ -163,6 +163,11 @@ const formatDuration = (totalMinutes: number) => {
   return `${hours}時間${minutes}分`;
 };
 
+const postWarningState = (warningState: { idle: boolean; overrunTaskId: number | null; overrunTaskName: string }) => {
+  const webview = (window as Window & { chrome?: { webview?: { postMessage: (message: string) => void } } }).chrome?.webview;
+  webview?.postMessage(JSON.stringify({ type: "warning-state", ...warningState }));
+};
+
 const getTaskWorkedMilliseconds = (taskId: number, executions: TaskExecution[], currentTime: Date, breakPeriods: BreakPeriod[]) => executions.reduce((total, execution) => {
   if (execution.taskId !== taskId || !execution.startedAt) return total;
   const startMilliseconds = Date.parse(execution.startedAt);
@@ -472,6 +477,19 @@ function App() {
       }));
   }, [defaultWorkplace, nonWorkingDates, routines, selectedDate, taskEntities, workplaceByDate]);
 
+  const activeExecution = useMemo(() => taskExecutions
+    .filter((execution) => execution.status === "作業中" && execution.endedAt === null)
+    .sort((left, right) => (left.startedAt ?? "").localeCompare(right.startedAt ?? ""))
+    .at(-1) ?? null, [taskExecutions]);
+  const activeTask = activeExecution ? taskEntities[activeExecution.taskId] : null;
+  const hasPendingTasksForToday = useMemo(() => {
+    const todayDate = localDate(currentTime);
+    return (taskIdsByDate[todayDate] ?? []).some((taskId) => {
+      const task = taskEntities[taskId];
+      return task && !task.isDeleted && getTaskEntry(task, todayDate, taskExecutions).status !== "完了";
+    });
+  }, [currentTime, taskEntities, taskExecutions, taskIdsByDate]);
+
   const { forecastTimes, forecastCompletionTime } = useMemo(() => {
     if (selectedDate !== localDate(currentTime)) return { forecastTimes: new Map<number, { start: string; end: string; exceedsPlannedEnd: boolean }>(), forecastCompletionTime: null as Date | null };
     const pendingTasks = tasks.filter((task) => task.status !== "完了");
@@ -499,11 +517,6 @@ function App() {
   }, [tasks, currentTime, selectedDate, parsedPlannedEndTime.hours, parsedPlannedEndTime.minutes, breakPeriods]);
 
   const executionStatusIndicator = useMemo(() => {
-    const activeExecution = taskExecutions
-      .filter((execution) => execution.status === "作業中" && execution.endedAt === null)
-      .sort((left, right) => (left.startedAt ?? "").localeCompare(right.startedAt ?? ""))
-      .at(-1);
-    const activeTask = activeExecution ? taskEntities[activeExecution.taskId] : null;
     if (!activeTask || activeTask.isDeleted) {
       return { state: "idle" as const, label: "作業中のタスクなし" };
     }
@@ -518,7 +531,20 @@ function App() {
       return { state: "near" as const, label: `作業中・見積残り少：${activeTask.name}` };
     }
     return { state: "safe" as const, label: `作業中・余裕あり：${activeTask.name}` };
-  }, [breakPeriods, currentTime, taskEntities, taskExecutions]);
+  }, [activeTask, breakPeriods, currentTime, taskExecutions]);
+
+  const warningState = useMemo(() => ({
+    idle: persistenceReady && hasPendingTasksForToday && (!activeTask || activeTask.isDeleted === true),
+    overrunTaskId: persistenceReady && executionStatusIndicator.state === "over" && activeTask && !activeTask.isDeleted
+      ? activeTask.id
+      : null,
+    overrunTaskName: activeTask && !activeTask.isDeleted ? activeTask.name : "",
+  }), [activeTask, executionStatusIndicator.state, hasPendingTasksForToday, persistenceReady]);
+
+  useEffect(() => {
+    if (!persistenceReady || !isPersistentApplication) return;
+    postWarningState(warningState);
+  }, [isPersistentApplication, persistenceReady, warningState]);
 
   useEffect(() => {
     if (selectedTask && selectedTask.id !== selectedTaskId) setSelectedTaskId(selectedTask.id);
