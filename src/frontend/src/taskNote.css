@@ -1,0 +1,98 @@
+.task-note {
+  display: block;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.task-note--cell {
+  color: #686a7c;
+  font-size: calc(9px + 2pt);
+}
+
+.task-note--preview {
+  margin: 7px 0 0;
+  color: #686a7c;
+  font-size: 11px;
+}
+
+.task-note a {
+  color: #5d4bc7;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.task-note a:focus-visible {
+  outline: 2px solid #7863e8;
+  outline-offset: 2px;
+}
+
+.task-table th.task-name-column,
+.task-table td.task-name-column,
+.task-table th.task-note-column,
+.task-table td.task-note-column {
+  width: auto;
+  min-width: 0;
+}
+
+.task-table th:nth-child(4) {
+  width: 72px;
+}
+
+.task-table th:nth-child(5) {
+  width: 48px;
+}
+
+.task-table th:nth-child(6) {
+  width: 58px;
+}
+
+.task-table th:nth-child(7),
+.task-table th:nth-child(8) {
+  width: 58px;
+}
+
+.task-table th:nth-child(9),
+.task-table th:nth-child(10) {
+  width: 42px;
+}
+
+.task-table th:nth-child(11) {
+  width: 52px;
+}
+
+.task-table th:nth-child(12) {
+  width: 66px;
+}
+
+.routine-table th.task-note-column,
+.routine-table td.task-note-column {
+  width: 150px;
+  min-width: 120px;
+}
+
+.routine-table th.task-name-column,
+.routine-table td.task-name-column {
+  width: 220px;
+  min-width: 190px;
+  max-width: 220px;
+}
+
+.routine-table td.task-name-column .routine-task-name,
+.routine-table td.task-name-column .routine-task-meta {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.routine-table.task-set-table {
+  min-width: 810px;
+}
+
+@media (max-width: 900px) {
+  .routine-table {
+    min-width: 880px;
+  }
+}

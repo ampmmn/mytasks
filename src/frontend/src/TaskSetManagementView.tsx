@@ -2,6 +2,7 @@ import { useState, type Dispatch, type DragEvent as ReactDragEvent, type FormEve
 import type { PriorityEntry } from "./appSettings";
 import type { Project } from "./AdminViews";
 import { moveItemRelative, type DropPosition } from "./reorder";
+import { TaskNote } from "./TaskNote";
 import "./taskSets.css";
 
 export type TaskSetTask = {
@@ -148,13 +149,14 @@ export function TaskSetManagementView({ taskSets, setTaskSets, projects, priorit
             <button type="button" className="task-set-delete" onClick={() => deleteSet(taskSet)}>削除</button>
           </div>
         </div>
-        {taskSet.tasks.length > 0 ? <div className="routine-table-wrap"><table className="routine-table task-set-table"><thead><tr><th className="drag-column" aria-label="並べ替え" /><th>タスク</th><th>プロジェクト</th><th>優先度</th><th>見積もり</th><th>操作</th></tr></thead><tbody>
+        {taskSet.tasks.length > 0 ? <div className="routine-table-wrap"><table className="routine-table task-set-table"><thead><tr><th className="drag-column" aria-label="並べ替え" /><th className="task-name-column">タスク</th><th className="task-note-column">メモ</th><th>プロジェクト</th><th>優先度</th><th>見積もり</th><th>操作</th></tr></thead><tbody>
           {taskSet.tasks.map((task) => {
             const priority = priorities.find((item) => item.id === task.priorityId);
             const dropPosition = taskDropIndicator?.taskSetId === taskSet.id && taskDropIndicator.taskId === task.id ? taskDropIndicator.position : null;
             return <tr key={task.id} className={`${draggedTask?.taskSetId === taskSet.id && draggedTask.taskId === task.id ? "dragging-row" : ""} ${dropPosition ? `drag-drop-${dropPosition}` : ""}`} onDragOver={(event) => handleTaskDragOver(event, taskSet.id, task.id)} onDrop={(event) => handleTaskDrop(event, taskSet.id, task.id)}>
               <td className="drag-cell"><button type="button" className="drag-reorder-handle" draggable aria-label={`${task.name}の順序を変更`} title="ドラッグして順序変更" onDragStart={(event) => handleTaskDragStart(event, taskSet.id, task.id)} onDragEnd={clearTaskDrag}>⠿</button></td>
-              <td><div className="routine-task-name">{task.name}</div>{task.tags.length > 0 && <div className="routine-task-meta">{task.tags.join("、")}</div>}</td>
+              <td className="task-name-column"><div className="routine-task-name" title={task.name}>{task.name}</div>{task.tags.length > 0 && <div className="routine-task-meta">{task.tags.join("、")}</div>}</td>
+              <td className="task-note-column"><TaskNote note={task.note} /></td>
               <td>{getProjectLabel(projects, task.projectId)}</td>
               <td>{priority ? `${priority.name}${priority.isDeleted ? "（削除済み）" : ""}` : "不明"}</td>
               <td>{task.estimate}分</td>

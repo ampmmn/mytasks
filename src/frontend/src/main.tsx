@@ -10,6 +10,7 @@ import "./calendarReadOnly.css";
 import "./projectManagement.css";
 import "./taskExecutionHistory.css";
 import "./taskListTypography.css";
+import "./taskNote.css";
 import "./themes.css";
 import "./taskExecutionStatus.css";
 import "./dailyTimeline.css";

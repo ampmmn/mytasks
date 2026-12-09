@@ -97,6 +97,18 @@ std::string Utf8FromWide(std::wstring_view value) {
     return result;
 }
 
+void OpenExternalHttpUrl(HWND window, std::string_view url) {
+    if (url.empty() || url.size() > 32760 || url.find('\0') != std::string_view::npos) return;
+    if (!url.starts_with("http://") && !url.starts_with("https://")) return;
+
+    const int wideSize = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, url.data(), static_cast<int>(url.size()), nullptr, 0);
+    if (wideSize <= 0) return;
+
+    std::wstring wideUrl(static_cast<std::size_t>(wideSize), L'\0');
+    if (MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, url.data(), static_cast<int>(url.size()), wideUrl.data(), wideSize) <= 0) return;
+    ShellExecuteW(window, L"open", wideUrl.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+}
+
 void BringExistingWindowToFront() {
     HWND existingWindow = nullptr;
     for (int attempt = 0; attempt < 20 && !existingWindow; ++attempt) {
@@ -304,7 +316,14 @@ private:
         const auto message = nlohmann::json::parse(messageText, nullptr, false);
         if (message.is_discarded() || !message.is_object()) return;
         const auto type = message.find("type");
-        if (type == message.end() || !type->is_string() || type->get<std::string>() != "warning-state") return;
+        if (type == message.end() || !type->is_string()) return;
+        const auto messageType = type->get<std::string>();
+        if (messageType == "open-external-url") {
+            const auto url = message.find("url");
+            if (url != message.end() && url->is_string()) OpenExternalHttpUrl(window_, url->get<std::string>());
+            return;
+        }
+        if (messageType != "warning-state") return;
 
         const auto idleField = message.find("idle");
         const bool idle = idleField != message.end() && idleField->is_boolean() && idleField->get<bool>();
