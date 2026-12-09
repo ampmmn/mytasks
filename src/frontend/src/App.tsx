@@ -7,7 +7,7 @@ import "./appSettings.css";
 import { addWorkingMinutes, getWorkingTimeDifference, moveToNextWorkTime } from "./breakSchedule";
 import "./dragReorder.css";
 import { getRoutineOccurrencesForDate, type RoutineOccurrence } from "./routineSchedule";
-import { moveItemRelative, moveItemRelativeAmongVisible, type DropPosition } from "./reorder";
+import { insertItemsBefore, moveItemRelative, moveItemRelativeAmongVisible, type DropPosition } from "./reorder";
 import { TaskSetManagementView, type TaskSet } from "./TaskSetManagementView";
 import { DailyTimeline } from "./DailyTimeline";
 
@@ -805,7 +805,11 @@ function App() {
     const tasksToAdd = newTasks.filter((task) => !currentKeys.has(`${task.routineId}:${task.routineScheduledDate}`));
     if (tasksToAdd.length > 0) {
       setTaskEntities((current) => ({ ...current, ...Object.fromEntries(tasksToAdd.map((task) => [task.id, task])) }));
-      setTaskIdsByDate((current) => ({ ...current, [selectedDate]: [...(current[selectedDate] ?? []), ...tasksToAdd.map((task) => task.id)] }));
+      setTaskIdsByDate((current) => {
+        const currentIds = current[selectedDate] ?? [];
+        const nextIds = insertItemsBefore(currentIds, tasksToAdd.map((task) => task.id), selectedTask?.id ?? null, (id) => id);
+        return { ...current, [selectedDate]: nextIds };
+      });
       setSelectedTaskId(tasksToAdd[0].id);
     }
     setQuery("");
@@ -828,7 +832,11 @@ function App() {
       note: item.note,
     }));
     setTaskEntities((current) => ({ ...current, ...Object.fromEntries(tasksToAdd.map((task) => [task.id, task])) }));
-    setTaskIdsByDate((current) => ({ ...current, [selectedDate]: [...(current[selectedDate] ?? []), ...tasksToAdd.map((task) => task.id)] }));
+    setTaskIdsByDate((current) => {
+      const currentIds = current[selectedDate] ?? [];
+      const nextIds = insertItemsBefore(currentIds, tasksToAdd.map((task) => task.id), selectedTask?.id ?? null, (id) => id);
+      return { ...current, [selectedDate]: nextIds };
+    });
     setSelectedTaskId(tasksToAdd[0].id);
     setQuery("");
     setSelectedProjectId(null);

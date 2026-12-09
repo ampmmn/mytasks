@@ -1,5 +1,14 @@
 export type DropPosition = "before" | "after";
 
+export function insertItemsBefore<T>(items: T[], insertedItems: T[], anchorId: number | null, getId: (item: T) => number): T[] {
+  if (insertedItems.length === 0) return items;
+  if (anchorId === null) return [...items, ...insertedItems];
+
+  const anchorIndex = items.findIndex((item) => getId(item) === anchorId);
+  if (anchorIndex < 0) return [...items, ...insertedItems];
+  return [...items.slice(0, anchorIndex), ...insertedItems, ...items.slice(anchorIndex)];
+}
+
 export function moveItemRelative<T>(
   items: T[],
   sourceId: number,
