@@ -1498,6 +1498,13 @@ function TaskDialog({ task, status, executions, isCreating, isReadOnlyView, init
       if (event.key === "Enter") event.preventDefault();
       return;
     }
+    if (event.target instanceof HTMLTextAreaElement) {
+      if (event.key === "Enter" && event.ctrlKey && !event.shiftKey && !event.altKey && !event.metaKey && !event.nativeEvent.isComposing) {
+        event.preventDefault();
+        event.currentTarget.requestSubmit();
+      }
+      return;
+    }
     if (event.key !== "Enter" || event.shiftKey || event.ctrlKey || event.altKey || event.metaKey || event.nativeEvent.isComposing || (event.target as HTMLElement).closest("button")) return;
     event.preventDefault();
     event.currentTarget.requestSubmit();
@@ -1516,7 +1523,7 @@ function TaskDialog({ task, status, executions, isCreating, isReadOnlyView, init
         <span>終了 {formatExecutionClock(execution.endedAt) || "—"}</span>
       </li>)}</ol> : <p className="task-execution-empty">実行履歴はありません。</p>}
     </section>}
-    <div className="dialog-footer">{!isReadOnlyView && onDelete && <button type="button" className="delete-button" onClick={() => { onDelete(task); onClose(); }}>削除</button>}<span className="required-note">{isReadOnlyView ? "過去日のタスク情報を表示しています" : onDelete ? "Enterで確定（Shift+Enterで改行）" : <><i>*</i> 必須項目 ・ Enterで確定（Shift+Enterで改行）</>}</span><div>{isReadOnlyView ? <button type="button" className="cancel-button" onClick={onClose}>閉じる</button> : <><button type="button" className="cancel-button" onClick={onClose}>キャンセル</button><button type="submit" className="primary-button">{isCreating ? "追加する" : "変更を保存"}</button></>}</div></div>
+    <div className="dialog-footer">{!isReadOnlyView && onDelete && <button type="button" className="delete-button" onClick={() => { onDelete(task); onClose(); }}>削除</button>}<span className="required-note">{isReadOnlyView ? "過去日のタスク情報を表示しています" : <>{onDelete ? null : <><i>*</i> 必須項目 ・ </>}メモ：Enterで改行／Ctrl+Enterで確定（その他はEnterで確定）</>}</span><div>{isReadOnlyView ? <button type="button" className="cancel-button" onClick={onClose}>閉じる</button> : <><button type="button" className="cancel-button" onClick={onClose}>キャンセル</button><button type="submit" className="primary-button">{isCreating ? "追加する" : "変更を保存"}</button></>}</div></div>
   </form></div>;
 }
 

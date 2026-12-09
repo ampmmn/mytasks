@@ -208,12 +208,17 @@ function TaskSetTaskDialog({ task, projects, priorities, onSave, onClose }: {
     onSave({ ...draft, name, tags: tagInput.split(",").map((tag) => tag.trim()).filter(Boolean) });
   };
 
-  return <div className="modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}><form className="task-dialog task-set-task-dialog" onSubmit={submit}>
+  return <div className="modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}><form className="task-dialog task-set-task-dialog" onSubmit={submit} onKeyDown={(event) => {
+    if (event.target instanceof HTMLTextAreaElement && event.key === "Enter" && event.ctrlKey && !event.shiftKey && !event.altKey && !event.metaKey && !event.nativeEvent.isComposing) {
+      event.preventDefault();
+      event.currentTarget.requestSubmit();
+    }
+  }}>
     <div className="dialog-heading"><div><span className="dialog-kicker">TASK SET ITEM</span><h2>{task.name ? "セット内タスクを編集" : "セット内タスクを追加"}</h2></div><button type="button" className="dialog-close" onClick={onClose} aria-label="閉じる">×</button></div>
     <label className="form-field"><span>タスク名 <i>*</i></span><input required autoFocus value={draft.name} onChange={(event) => setDraft({ ...draft, name: event.target.value })} placeholder="例：状況を確認する" /></label>
     <div className="form-row"><label className="form-field"><span>プロジェクト</span><select value={draft.projectId} onChange={(event) => setDraft({ ...draft, projectId: Number(event.target.value) })}>{availableProjects.map((project) => <option key={project.id} value={project.id}>{project.name}{project.isEnded ? "（終了）" : ""}</option>)}</select></label><label className="form-field"><span>優先度</span><select value={draft.priorityId} onChange={(event) => setDraft({ ...draft, priorityId: Number(event.target.value) })}>{availablePriorities.map((priority) => <option key={priority.id} value={priority.id}>{priority.name}{priority.isDeleted ? "（削除済み）" : ""}</option>)}</select></label></div>
     <div className="form-row"><label className="form-field"><span>見積もり（分）</span><input type="number" min="1" value={draft.estimate} onChange={(event) => setDraft({ ...draft, estimate: Math.max(1, Number(event.target.value)) })} /></label><label className="form-field"><span>タグ <small>カンマ区切り</small></span><input value={tagInput} onChange={(event) => setTagInput(event.target.value)} placeholder="確認, 申請" /></label></div>
     <label className="form-field"><span>備考（メモ）</span><textarea rows={2} value={draft.note} onChange={(event) => setDraft({ ...draft, note: event.target.value })} placeholder="タスクに引き継ぐメモ" /></label>
-    <div className="dialog-footer"><span className="required-note"><i>*</i> 必須項目</span><div><button type="button" className="cancel-button" onClick={onClose}>キャンセル</button><button type="submit" className="primary-button">保存する</button></div></div>
+    <div className="dialog-footer"><span className="required-note"><i>*</i> 必須項目 ・ メモ：Enterで改行／Ctrl+Enterで確定</span><div><button type="button" className="cancel-button" onClick={onClose}>キャンセル</button><button type="submit" className="primary-button">保存する</button></div></div>
   </form></div>;
 }

@@ -496,6 +496,13 @@ function RoutineDialog({ routine, isCreating, projects, priorities, workplaces, 
   const dateRule = draft.dateRule;
 
   return <div className="modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}><form className="task-dialog routine-dialog" onSubmit={submit} onKeyDown={(event) => {
+    if (event.target instanceof HTMLTextAreaElement) {
+      if (event.key === "Enter" && event.ctrlKey && !event.shiftKey && !event.altKey && !event.metaKey && !event.nativeEvent.isComposing) {
+        event.preventDefault();
+        event.currentTarget.requestSubmit();
+      }
+      return;
+    }
     if (event.key !== "Enter" || event.shiftKey || event.ctrlKey || event.altKey || event.metaKey || event.nativeEvent.isComposing || (event.target as HTMLElement).closest("button")) return;
     event.preventDefault();
     event.currentTarget.requestSubmit();
@@ -512,6 +519,6 @@ function RoutineDialog({ routine, isCreating, projects, priorities, workplaces, 
     {dateRule.type === "year-date" && <div className="form-row"><label className="form-field"><span>月</span><select value={dateRule.month} onChange={(event) => updateDateRule({ ...dateRule, month: Number(event.target.value) })}>{Array.from({ length: 12 }, (_, index) => <option value={index + 1} key={index}>{index + 1}月</option>)}</select></label><label className="form-field"><span>日</span><select value={dateRule.day} onChange={(event) => updateDateRule({ ...dateRule, day: Number(event.target.value) })}>{Array.from({ length: 31 }, (_, index) => <option value={index + 1} key={index}>{index + 1}日</option>)}</select></label></div>}
     <label className="form-field"><span>作業場所</span><select value={draft.workplaceId ?? "any"} onChange={(event) => setDraft({ ...draft, workplaceId: event.target.value === "any" ? null : event.target.value })}><option value="any">場所を問わない</option>{draft.workplaceId && deletedWorkplaces.includes(draft.workplaceId) && <option value={draft.workplaceId} disabled>{draft.workplaceId}（削除済み）</option>}{workplaces.map((place) => <option value={place} key={place}>{place}のみ</option>)}</select></label>
     <label className="form-field"><span>該当日が非稼働日の場合</span><select value={draft.nonWorkingPolicy} onChange={(event) => setDraft({ ...draft, nonWorkingPolicy: event.target.value as RoutineTemplate["nonWorkingPolicy"] })}><option value="skip">タスクを追加しない</option><option value="previous">前稼働日に前倒し</option><option value="next">翌稼働日に延期</option></select></label>
-    <div className="dialog-footer">{onDelete && <button type="button" className="delete-button" onClick={() => onDelete(routine)}>削除</button>}<span className="required-note">{onDelete ? "Enterで確定（Shift+Enterで改行）" : <><i>*</i> 必須項目 ・ Enterで確定（Shift+Enterで改行）</>}</span><div><button type="button" className="cancel-button" onClick={onClose}>キャンセル</button><button type="submit" className="primary-button">{isCreating ? "追加する" : "変更を保存"}</button></div></div>
+    <div className="dialog-footer">{onDelete && <button type="button" className="delete-button" onClick={() => onDelete(routine)}>削除</button>}<span className="required-note">{onDelete ? "メモ：Enterで改行／Ctrl+Enterで確定（その他はEnterで確定）" : <><i>*</i> 必須項目 ・ メモ：Enterで改行／Ctrl+Enterで確定（その他はEnterで確定）</>}</span><div><button type="button" className="cancel-button" onClick={onClose}>キャンセル</button><button type="submit" className="primary-button">{isCreating ? "追加する" : "変更を保存"}</button></div></div>
   </form></div>;
 }
