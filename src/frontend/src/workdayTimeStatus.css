@@ -38,6 +38,15 @@
   font-variant-numeric: tabular-nums;
 }
 
+.active-task-elapsed {
+  flex: 0 0 168px;
+}
+
+.active-task-elapsed strong {
+  min-width: 7em;
+  text-align: right;
+}
+
 .workday-time-difference {
   border-radius: 6px;
   background: #f1effb;
