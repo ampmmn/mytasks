@@ -105,6 +105,12 @@ const formatExecutionClock = (timestamp: string | null) => timestamp
 
 const formatShortDate = (date: string) => new Date(`${date}T00:00:00`).toLocaleDateString("ja-JP", { month: "numeric", day: "numeric" });
 
+const isWithinQuickStartWindow = (startedAt: string | null, nowMilliseconds: number) => {
+  const startedAtMilliseconds = startedAt ? Date.parse(startedAt) : Number.NaN;
+  const elapsedMilliseconds = nowMilliseconds - startedAtMilliseconds;
+  return elapsedMilliseconds >= 0 && elapsedMilliseconds <= 2 * 60 * 1000;
+};
+
 const getTaskEntry = (task: Task, date: string, executions: TaskExecution[]): TaskEntry => {
   const dateExecutions = executions
     .filter((execution) => execution.taskId === task.id && execution.workDate === date)
@@ -629,9 +635,7 @@ function App() {
       const transitionedExecutions = current.flatMap((execution) => {
         if (execution.status !== "作業中" || execution.endedAt !== null) return [execution];
 
-        const startedAtMilliseconds = execution.startedAt ? Date.parse(execution.startedAt) : Number.NaN;
-        const elapsedMilliseconds = nowMilliseconds - startedAtMilliseconds;
-        if (elapsedMilliseconds >= 0 && elapsedMilliseconds <= 2 * 60 * 1000) return [];
+        if (isWithinQuickStartWindow(execution.startedAt, nowMilliseconds)) return [];
 
         return [{ ...execution, status: "中断" as const, endedAt: now }];
       });
@@ -650,9 +654,12 @@ function App() {
   const pauseTask = (task: TaskEntry) => {
     if (isReadOnly || task.isDeferred || task.status !== "作業中") return;
     const now = new Date().toISOString();
-    setTaskExecutions((current) => current.map((execution) => execution.taskId === task.id && execution.status === "作業中" && execution.endedAt === null
-      ? { ...execution, status: "中断", endedAt: now }
-      : execution));
+    const nowMilliseconds = Date.parse(now);
+    setTaskExecutions((current) => current.flatMap((execution) => {
+      if (execution.taskId !== task.id || execution.status !== "作業中" || execution.endedAt !== null) return [execution];
+      if (isWithinQuickStartWindow(execution.startedAt, nowMilliseconds)) return [];
+      return [{ ...execution, status: "中断", endedAt: now }];
+    }));
   };
 
   const finishTask = (task: TaskEntry) => {
