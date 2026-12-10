@@ -229,7 +229,7 @@ function App() {
   const [databasePath, setDatabasePath] = useState(defaultDatabasePath);
   const [calendarYear, setCalendarYear] = useState(today.getFullYear());
   const [calendarSelectedDate, setCalendarSelectedDate] = useState(localDate(today));
-  const [nonWorkingDates, setNonWorkingDates] = useState<Set<string>>(new Set());
+  const [nonWorkingDates, setStoredNonWorkingDates] = useState<Set<string>>(new Set());
   const [workplaceByDate, setWorkplaceByDate] = useState<Record<string, string>>({});
   const [routines, setRoutines] = useState<RoutineTemplate[]>(initialRoutineTemplates);
   const [taskSets, setTaskSets] = useState<TaskSet[]>([]);
@@ -283,6 +283,27 @@ function App() {
   const getProject = (projectId: number) => projects.find((project) => project.id === projectId);
   const getProjectLabel = (projectId: number) => getProjectLabelForId(projects, projectId);
   const isReadOnly = selectedDate < localDate(today);
+  const isNonWorkingDate = nonWorkingDates.has(selectedDate);
+  const canAddTasks = !isReadOnly && !isNonWorkingDate;
+  const setNonWorkingDates = (nextDates: Set<string>) => {
+    const todayDate = localDate(new Date());
+    const newlyMarkedToday = !nonWorkingDates.has(todayDate) && nextDates.has(todayDate);
+    setStoredNonWorkingDates(nextDates);
+    if (!newlyMarkedToday) return false;
+
+    const now = new Date();
+    const nowMilliseconds = now.getTime();
+    const endedAt = now.toISOString();
+    const hasActiveTaskToday = taskExecutions.some((execution) => execution.workDate === todayDate && execution.status === "作業中" && execution.endedAt === null);
+    if (!hasActiveTaskToday) return false;
+
+    setTaskExecutions((current) => current.flatMap((execution) => {
+      if (execution.workDate !== todayDate || execution.status !== "作業中" || execution.endedAt !== null) return [execution];
+      if (isWithinQuickStartWindow(execution.startedAt, nowMilliseconds)) return [];
+      return [{ ...execution, status: "中断" as const, endedAt }];
+    }));
+    return true;
+  };
   const tasks = (taskIdsByDate[selectedDate] ?? [])
     .map((taskId) => taskEntities[taskId])
     .filter((task): task is Task => Boolean(task) && !task.isDeleted)
@@ -370,7 +391,7 @@ function App() {
           setWorkplaceSettings((state.workplaceSettings ?? initialWorkplaceSettings) as SettingsEntry[]);
           setDefaultWorkplace(state.defaultWorkplace || initialDefaultWorkplace);
           setTagSettings((state.tagSettings ?? []) as SettingsEntry[]);
-          setNonWorkingDates(new Set(state.nonWorkingDates ?? []));
+          setStoredNonWorkingDates(new Set(state.nonWorkingDates ?? []));
           setWorkplaceByDate(state.workplaceByDate ?? {});
           setRoutines((state.routines ?? []) as RoutineTemplate[]);
           setTaskSets((state.taskSets ?? []) as TaskSet[]);
@@ -392,7 +413,7 @@ function App() {
           setWorkplaceSettings(initialWorkplaceSettings);
           setDefaultWorkplace(initialDefaultWorkplace);
           setTagSettings([]);
-          setNonWorkingDates(new Set());
+          setStoredNonWorkingDates(new Set());
           setWorkplaceByDate({});
           setRoutines([]);
           setTaskSets([]);
@@ -630,13 +651,13 @@ function App() {
   };
 
   const updateStatus = (task: TaskEntry) => {
-    if (isReadOnly) return;
+    if (isReadOnly || isNonWorkingDate) return;
     if (task.status === "未着手" || task.status === "中断") startTask(task);
     else if (task.status === "作業中") pauseTask(task);
   };
 
   const startTask = (task: TaskEntry) => {
-    if (isReadOnly || task.isDeferred || task.status === "完了" || task.status === "作業中") return;
+    if (isReadOnly || isNonWorkingDate || task.isDeferred || task.status === "完了" || task.status === "作業中") return;
     const now = new Date().toISOString();
     const nowMilliseconds = Date.parse(now);
     setTaskExecutions((current) => {
@@ -660,7 +681,7 @@ function App() {
   };
 
   const pauseTask = (task: TaskEntry) => {
-    if (isReadOnly || task.isDeferred || task.status !== "作業中") return;
+    if (isReadOnly || isNonWorkingDate || task.isDeferred || task.status !== "作業中") return;
     const now = new Date().toISOString();
     const nowMilliseconds = Date.parse(now);
     setTaskExecutions((current) => current.flatMap((execution) => {
@@ -671,7 +692,7 @@ function App() {
   };
 
   const finishTask = (task: TaskEntry) => {
-    if (isReadOnly || task.isDeferred) return;
+    if (isReadOnly || isNonWorkingDate || task.isDeferred) return;
     const now = new Date().toISOString();
     setTaskExecutions((current) => {
       const activeIndex = current.findIndex((execution) => execution.taskId === task.id && execution.status === "作業中" && execution.endedAt === null);
@@ -708,6 +729,7 @@ function App() {
   };
 
   const saveTask = (task: Task) => {
+    if (isCreating && isNonWorkingDate) return;
     setTaskEntities((current) => ({ ...current, [task.id]: task }));
     registerTags(task.tags);
     if (isCreating) {
@@ -736,9 +758,11 @@ function App() {
     const todayDate = localDate(currentTime);
     if (task.isDeferred || activeView !== "今日のタスク" || selectedDate !== todayDate || (task.status !== "未着手" && task.status !== "中断")) return;
 
-    const tomorrow = new Date(`${todayDate}T00:00:00`);
-    tomorrow.setDate(tomorrow.getDate() + 1);
-    const tomorrowDate = localDate(tomorrow);
+    const deferredDate = new Date(`${todayDate}T00:00:00`);
+    do {
+      deferredDate.setDate(deferredDate.getDate() + 1);
+    } while (nonWorkingDates.has(localDate(deferredDate)));
+    const tomorrowDate = localDate(deferredDate);
 
     setTaskIdsByDate((current) => {
       const todayTaskIds = current[todayDate] ?? [];
@@ -796,11 +820,12 @@ function App() {
   };
 
   const openRoutineLoad = () => {
-    if (isReadOnly) return;
+    if (!canAddTasks) return;
     setIsRoutineLoadOpen(true);
   };
 
   const confirmRoutineLoad = () => {
+    if (!canAddTasks) return;
     const largestExistingTaskId = Object.keys(taskEntities).reduce((maximum, id) => Math.max(maximum, Number(id)), 0);
     const nextTaskId = Math.max(Date.now() * 100, largestExistingTaskId) + 1;
     const newTasks = routineLoadOccurrences.filter((occurrence) => !occurrence.loaded).map(({ routine, scheduledDate }, index): Task => ({
@@ -833,6 +858,7 @@ function App() {
   };
 
   const confirmTaskSetLoad = (taskSetId: number, selectedTaskIds: number[]) => {
+    if (!canAddTasks) return;
     const taskSet = taskSets.find((item) => item.id === taskSetId);
     if (!taskSet) return;
     const selectedItems = taskSet.tasks.filter((item) => selectedTaskIds.includes(item.id));
@@ -862,6 +888,7 @@ function App() {
   };
 
   const openNewTask = () => {
+    if (!canAddTasks) return;
     const defaultProject = activeProjects[0];
     if (!defaultProject) return;
     setEditingTask({ id: Date.now(), name: "", projectId: defaultProject.id, tags: [], priorityId: defaultPriorityId, estimate: defaultTaskEstimateMinutes, note: "" });
@@ -871,7 +898,7 @@ function App() {
   };
 
   const openTaskAtPosition = (position: "before" | "after") => {
-    if (!selectedTask || selectedTask.isDeferred || isReadOnly || activeProjects.length === 0) return;
+    if (!selectedTask || selectedTask.isDeferred || !canAddTasks || activeProjects.length === 0) return;
     const selectedProject = getProject(selectedTask.projectId);
     const projectId = selectedProject && !selectedProject.isEnded ? selectedProject.id : activeProjects[0].id;
     setEditingTask({ id: Date.now(), name: "", projectId, tags: [], priorityId: defaultPriorityId, estimate: defaultTaskEstimateMinutes, note: "" });
@@ -952,7 +979,7 @@ function App() {
       const isAltL = event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey && event.key.toLowerCase() === "l";
       const canLoadRoutine = isPersistentApplication ? isCtrlL : isAltL;
       if (canLoadRoutine) {
-        if (!isHelpOpen && !isTagManagerOpen && !isProjectManagerOpen && !isRoutineLoadOpen && !editingTask && !isCreating && !isTextEntry && activeView === "今日のタスク" && !isReadOnly) openRoutineLoad();
+        if (!isHelpOpen && !isTagManagerOpen && !isProjectManagerOpen && !isRoutineLoadOpen && !editingTask && !isCreating && !isTextEntry && activeView === "今日のタスク" && canAddTasks) openRoutineLoad();
         event.preventDefault();
         return;
       }
@@ -1299,8 +1326,8 @@ function App() {
 
         {activeView === "今日のタスク" ? <>
           <section className="page-heading">
-            <div className="heading-copy"><h1>{selectedDate === localDate(today) ? "今日のタスク" : `${dateLabel}のタスク`}</h1></div>
-            <div className="page-heading-actions"><button className="secondary-button routine-load-trigger" onClick={openRoutineLoad} disabled={isReadOnly} title={isPersistentApplication ? "Ctrl+L" : "Alt+L"}>↻ タスクをロード</button><button className="primary-button" onClick={openNewTask} disabled={isReadOnly || activeProjects.length === 0}><span className="button-plus">＋</span>タスクを追加</button></div>
+            <div className="heading-copy"><h1>{selectedDate === localDate(today) ? "今日のタスク" : `${dateLabel}のタスク`}{isNonWorkingDate && <span className="nonworking-date-badge">非稼働日</span>}</h1></div>
+            <div className="page-heading-actions"><button className="secondary-button routine-load-trigger" onClick={openRoutineLoad} disabled={!canAddTasks} title={isNonWorkingDate ? "非稼働日のためロードできません" : isPersistentApplication ? "Ctrl+L" : "Alt+L"}>↻ タスクをロード</button><button className="primary-button" onClick={openNewTask} disabled={!canAddTasks || activeProjects.length === 0} title={isNonWorkingDate ? "非稼働日のため追加できません" : undefined}><span className="button-plus">＋</span>タスクを追加</button></div>
           </section>
 
           <section className="date-toolbar">
@@ -1342,13 +1369,13 @@ function App() {
                 <td><span className={`priority ${getPriorityRankClass(task.priorityId)}`}>{getPriorityRankIndicator(task.priorityId)}<span>{getPriorityLabel(task.priorityId)}</span></span></td>
                 <td className="estimate-cell">◷ <span>{task.estimate}分</span></td><td className="time-cell forecast-time-cell">{forecastTimes.get(task.id)?.start ?? "—"}</td><td className="time-cell forecast-time-cell">{forecastTimes.get(task.id)?.end ?? "—"}</td><td className="time-cell">{task.start || "—"}</td><td className="time-cell">{task.end || "—"}</td>
                 <td><span className={`status-pill status-${task.status}`}>{task.status === "作業中" && <i />}{task.status}</span></td>
-                <td className="row-actions"><button className="row-action-button" disabled={isReadOnly || task.isDeferred || task.status === "完了"} onClick={() => updateStatus(task)} title={task.status === "作業中" ? "中断" : task.status === "完了" ? "完了済み" : "着手"}>{task.status === "作業中" ? "Ⅱ" : task.status === "完了" ? "✓" : "▶"}</button><button className="row-complete-button" disabled={isReadOnly || task.isDeferred || task.status === "完了"} onClick={() => finishTask(task)} title="終了">✓</button><button className="row-more" disabled={isReadOnly} onClick={() => openTaskEditor(task)} aria-label="タスクを編集">···</button></td>
+                <td className="row-actions"><button className="row-action-button" disabled={isReadOnly || isNonWorkingDate || task.isDeferred || task.status === "完了"} onClick={() => updateStatus(task)} title={isNonWorkingDate ? "非稼働日のため状態を変更できません" : task.status === "作業中" ? "中断" : task.status === "完了" ? "完了済み" : "着手"}>{task.status === "作業中" ? "Ⅱ" : task.status === "完了" ? "✓" : "▶"}</button><button className="row-complete-button" disabled={isReadOnly || isNonWorkingDate || task.isDeferred || task.status === "完了"} onClick={() => finishTask(task)} title={isNonWorkingDate ? "非稼働日のため状態を変更できません" : "終了"}>✓</button><button className="row-more" disabled={isReadOnly} onClick={() => openTaskEditor(task)} aria-label="タスクを編集">···</button></td>
                </tr>;
                })}
             </tbody></table>
-            {visibleTasks.length === 0 && <div className="empty-state"><span>{tasks.length === 0 && !hasOnlyHiddenTasks ? "▤" : "⌕"}</span><strong>{hasOnlyHiddenTasks ? "完了・延期分は非表示です" : tasks.length === 0 ? "この日のタスクはありません" : "タスクが見つかりません"}</strong><p>{hasOnlyHiddenTasks ? "「完了・延期分を非表示」をオフにすると、該当タスクを表示できます。" : tasks.length === 0 ? "ルーチンタスクまたはタスクセットをロードするか、新しいタスクを追加してください。" : "検索条件を変えるか、新しいタスクを追加してください。"}</p>{tasks.length === 0 && !hasOnlyHiddenTasks ? !isReadOnly && <button onClick={openRoutineLoad}>タスクをロード</button> : !hasOnlyHiddenTasks && <button onClick={() => { setQuery(""); setSelectedProjectId(null); setSelectedTag(null); }}>検索条件をクリア</button>}</div>}
+            {visibleTasks.length === 0 && <div className="empty-state"><span>{tasks.length === 0 && !hasOnlyHiddenTasks ? "▤" : "⌕"}</span><strong>{hasOnlyHiddenTasks ? "完了・延期分は非表示です" : tasks.length === 0 ? "この日のタスクはありません" : "タスクが見つかりません"}</strong><p>{hasOnlyHiddenTasks ? "「完了・延期分を非表示」をオフにすると、該当タスクを表示できます。" : tasks.length === 0 ? "ルーチンタスクまたはタスクセットをロードするか、新しいタスクを追加してください。" : "検索条件を変えるか、新しいタスクを追加してください。"}</p>{tasks.length === 0 && !hasOnlyHiddenTasks ? !isReadOnly && <button onClick={openRoutineLoad} disabled={!canAddTasks}>タスクをロード</button> : !hasOnlyHiddenTasks && <button onClick={() => { setQuery(""); setSelectedProjectId(null); setSelectedTag(null); }}>検索条件をクリア</button>}</div>}
             </div>
-            {!isReadOnly && <button className="add-task-row" onClick={openNewTask} disabled={activeProjects.length === 0}><span>＋</span>タスクを追加</button>}
+            {!isReadOnly && <button className="add-task-row" onClick={openNewTask} disabled={isNonWorkingDate || activeProjects.length === 0}><span>＋</span>タスクを追加</button>}
             <div className="task-panel-footer"><span><span className="footer-dot" /> 見込時刻は作業中タスクを先頭に、休憩時間を除いて見積作業時間を加算</span><span>{isPersistentApplication ? "変更はSQLiteデータベースに保存" : "変更はブラウザー内の仮データに反映"}</span></div>
           </section>
         </> : activeView === "カレンダー" ? <CalendarAdminView year={calendarYear} currentYear={currentTime.getFullYear()} onYearChange={setCalendarYear} selectedDate={calendarSelectedDate} onSelectedDateChange={setCalendarSelectedDate} nonWorkingDates={nonWorkingDates} setNonWorkingDates={setNonWorkingDates} workplaceByDate={workplaceByDate} setWorkplaceByDate={setWorkplaceByDate} workplaces={activeWorkplaces} deletedWorkplaces={deletedWorkplaceNames} defaultPlace={defaultWorkplace} /> : activeView === "ルーチンタスク" ? <RoutineManagementView routines={routines} setRoutines={setRoutines} workplaces={activeWorkplaces} deletedWorkplaces={deletedWorkplaceNames} deletedTags={deletedTagNames} projects={projects} priorities={priorityEntries} defaultPriorityId={defaultPriorityId} onTagsChanged={registerTags} defaultTaskEstimateMinutes={defaultTaskEstimateMinutes} /> : activeView === "タスクセット" ? <TaskSetManagementView taskSets={taskSets} setTaskSets={setTaskSets} projects={projects} priorities={priorityEntries} defaultPriorityId={defaultPriorityId} defaultTaskEstimateMinutes={defaultTaskEstimateMinutes} onTagsChanged={registerTags} /> : activeView === "アプリ設定" ? <AppSettingsView theme={theme} onThemeChange={setTheme} defaultPlannedEndTime={defaultPlannedEndTime} onDefaultPlannedEndTimeChange={setDefaultPlannedEndTime} defaultTaskEstimateMinutes={defaultTaskEstimateMinutes} onDefaultTaskEstimateMinutesChange={setDefaultTaskEstimateMinutes} priorities={priorityEntries} defaultPriorityId={defaultPriorityId} onDefaultPriorityChange={setDefaultPriorityId} onAddPriority={addPriority} onUpdatePriority={updatePriority} onDeletePriority={deletePriority} onRestorePriority={restorePriority} onMovePriority={movePriority} breakPeriods={breakPeriods} onAddBreakPeriod={addBreakPeriod} onUpdateBreakPeriod={updateBreakPeriod} onDeleteBreakPeriod={deleteBreakPeriod} workplaces={sortedWorkplaceSettings} defaultWorkplace={defaultWorkplace} onDefaultWorkplaceChange={setDefaultWorkplace} onAddWorkplace={addWorkplace} onRenameWorkplace={renameWorkplace} onDeleteWorkplace={deleteWorkplace} onRestoreWorkplace={restoreWorkplace} tags={tagSettings} onAddTag={addTag} onRenameTag={renameTag} onDeleteTag={deleteTag} onRestoreTag={restoreTag} databasePath={databasePath} onDatabasePathChange={setDatabasePath} /> : <section className="placeholder-view"><div className="placeholder-icon">▥</div><div className="eyebrow">COMING SOON</div><h1>レポート</h1><p>タスクの実施状況を振り返る画面を、これから一緒に考えていきましょう。</p><button className="secondary-button" onClick={() => setActiveView("今日のタスク")}>今日のタスクに戻る</button></section>}

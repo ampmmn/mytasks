@@ -7,6 +7,7 @@ import "./mainAreaLayout.css";
 import "./tagSidebar.css";
 import "./workdayTimeStatus.css";
 import "./calendarReadOnly.css";
+import "./nonWorkingDate.css";
 import "./projectManagement.css";
 import "./taskExecutionHistory.css";
 import "./taskListTypography.css";

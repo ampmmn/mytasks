@@ -1,0 +1,24 @@
+.nonworking-date-badge {
+  display: inline-flex;
+  align-items: center;
+  margin-left: 9px;
+  border: 1px solid #e8d1b3;
+  border-radius: 999px;
+  background: #fff6e9;
+  padding: 4px 10px;
+  color: #966322;
+  font-size: 12px;
+  font-weight: 650;
+  line-height: 1.3;
+  vertical-align: middle;
+}
+
+.calendar-action-notice {
+  margin: -5px 0 12px;
+  border: 1px solid #d5e9dd;
+  border-radius: 8px;
+  background: #f0f8f3;
+  padding: 9px 12px;
+  color: #34704d;
+  font-size: 12px;
+}

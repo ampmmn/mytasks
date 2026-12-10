@@ -96,7 +96,7 @@ type CalendarAdminViewProps = {
   selectedDate: string;
   onSelectedDateChange: (date: string) => void;
   nonWorkingDates: Set<string>;
-  setNonWorkingDates: Dispatch<SetStateAction<Set<string>>>;
+  setNonWorkingDates: (dates: Set<string>) => boolean;
   workplaceByDate: Record<string, string>;
   setWorkplaceByDate: Dispatch<SetStateAction<Record<string, string>>>;
   workplaces: string[];
@@ -110,6 +110,7 @@ export function CalendarAdminView({ year, currentYear, onYearChange, selectedDat
   const [weekdayAction, setWeekdayAction] = useState<"nonworking" | "working" | "workplace">("nonworking");
   const [weekdayWorkplace, setWeekdayWorkplace] = useState(defaultPlace);
   const [isBulkOpen, setIsBulkOpen] = useState(false);
+  const [notification, setNotification] = useState("");
 
   const selectedLocation = workplaceByDate[selectedDate] ?? "";
   const selectedLocationIsDeleted = deletedWorkplaces.includes(selectedLocation);
@@ -119,6 +120,16 @@ export function CalendarAdminView({ year, currentYear, onYearChange, selectedDat
 
   useEffect(() => setYearDraft(String(year)), [year]);
   useEffect(() => setWeekdayWorkplace(defaultPlace), [defaultPlace]);
+  useEffect(() => {
+    if (!notification) return;
+    const timer = window.setTimeout(() => setNotification(""), 7000);
+    return () => window.clearTimeout(timer);
+  }, [notification]);
+
+  const updateNonWorkingDates = (dates: Set<string>) => {
+    const cancelledExecution = setNonWorkingDates(dates);
+    setNotification(cancelledExecution ? "実行をキャンセルしました" : "");
+  };
 
   const changeYear = (nextYear: number) => {
     if (!Number.isInteger(nextYear) || nextYear < 1900 || nextYear > maxEditableYear) return;
@@ -159,24 +170,20 @@ export function CalendarAdminView({ year, currentYear, onYearChange, selectedDat
       });
       return;
     }
-    setNonWorkingDates((current) => {
-      const next = new Set(current);
-      dates.forEach((date) => {
-        if (weekdayAction === "nonworking") next.add(date);
-        else next.delete(date);
-      });
-      return next;
+    const next = new Set(nonWorkingDates);
+    dates.forEach((date) => {
+      if (weekdayAction === "nonworking") next.add(date);
+      else next.delete(date);
     });
+    updateNonWorkingDates(next);
   };
 
   const setSelectedDateWorkStatus = (isWorking: boolean) => {
     if (isReadOnlyYear) return;
-    setNonWorkingDates((current) => {
-      const next = new Set(current);
-      if (isWorking) next.delete(selectedDate);
-      else next.add(selectedDate);
-      return next;
-    });
+    const next = new Set(nonWorkingDates);
+    if (isWorking) next.delete(selectedDate);
+    else next.add(selectedDate);
+    updateNonWorkingDates(next);
   };
 
   const setSelectedDateWorkplace = (workplace: string) => {
@@ -192,11 +199,9 @@ export function CalendarAdminView({ year, currentYear, onYearChange, selectedDat
   const applyBulkDates = (mode: "nonworking" | "workplace", dates: string[], workplace: string) => {
     if (isReadOnlyYear) return;
     if (mode === "nonworking") {
-      setNonWorkingDates((current) => {
-        const next = new Set(current);
-        dates.forEach((date) => next.add(date));
-        return next;
-      });
+      const next = new Set(nonWorkingDates);
+      dates.forEach((date) => next.add(date));
+      updateNonWorkingDates(next);
     } else {
       setWorkplaceByDate((current) => {
         const next = { ...current };
@@ -213,6 +218,7 @@ export function CalendarAdminView({ year, currentYear, onYearChange, selectedDat
         <div className="heading-copy"><h1>カレンダー</h1><p>稼働日と日ごとの作業場所を設定します。</p></div>
         <div className="year-control"><button type="button" className="subtle-icon-button" onClick={() => changeYear(year - 1)} aria-label="前年" disabled={year <= 1900}>‹</button><label><span>対象年</span><input type="text" inputMode="numeric" aria-label="対象年" value={yearDraft} onChange={(event) => setYearDraft(event.target.value)} onBlur={applyYearDraft} onKeyDown={(event) => { if (event.key === "Enter") { applyYearDraft(); event.currentTarget.blur(); } }} /></label><button type="button" className="subtle-icon-button" onClick={() => changeYear(year + 1)} aria-label="翌年" disabled={year >= maxEditableYear}>›</button>{isReadOnlyYear && <span className="calendar-readonly-note">過去年は閲覧のみ</span>}</div>
       </div>
+      {notification && <p className="calendar-action-notice" role="status">{notification}</p>}
 
       <section className="admin-card weekday-settings">
         <div className="admin-card-heading"><div><h2>曜日単位の一括設定</h2><p>{year}年の該当する日付に設定を反映します。個別の日付設定で上書きできます。</p></div></div>
