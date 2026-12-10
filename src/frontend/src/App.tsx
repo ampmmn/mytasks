@@ -1561,6 +1561,11 @@ function RoutineLoadDialog({ targetDate, occurrences, taskSets, projects, priori
   const [activeTab, setActiveTab] = useState<"routines" | "taskSets">("routines");
   const [selectedTaskSetId, setSelectedTaskSetId] = useState<number | null>(taskSets[0]?.id ?? null);
   const [selectedTaskIds, setSelectedTaskIds] = useState<number[]>(taskSets[0]?.tasks.map((task) => task.id) ?? []);
+  const [focusedTaskSetPane, setFocusedTaskSetPane] = useState<"taskSets" | "tasks">("taskSets");
+  const [focusedTaskIndex, setFocusedTaskIndex] = useState(0);
+  const taskSetOptionRefs = useRef(new Map<number, HTMLButtonElement>());
+  const taskCheckboxRefs = useRef(new Map<number, HTMLInputElement>());
+  const taskListRef = useRef<HTMLDivElement>(null);
   const dateLabel = (date: string) => new Date(`${date}T00:00:00`).toLocaleDateString("ja-JP", { year: "numeric", month: "long", day: "numeric", weekday: "short" });
   const availableCount = occurrences.filter((occurrence) => !occurrence.loaded).length;
   const loadedCount = occurrences.length - availableCount;
@@ -1575,11 +1580,23 @@ function RoutineLoadDialog({ targetDate, occurrences, taskSets, projects, priori
   };
 
   useEffect(() => {
+    if (activeTab !== "taskSets") return;
+    if (focusedTaskSetPane === "taskSets") {
+      if (selectedTaskSetId !== null) taskSetOptionRefs.current.get(selectedTaskSetId)?.focus();
+      return;
+    }
+    const task = selectedTaskSet?.tasks[focusedTaskIndex];
+    if (task) taskCheckboxRefs.current.get(task.id)?.focus();
+    else taskListRef.current?.focus();
+  }, [activeTab, focusedTaskIndex, focusedTaskSetPane, selectedTaskSet, selectedTaskSetId]);
+
+  useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
       const target = event.target as HTMLElement | null;
-      if (target?.closest(".dialog-close, .cancel-button, .task-load-tabs button, .task-set-load-selection button, a[href]")) return;
+      const isButtonOrLink = Boolean(target?.closest("button, a[href]"));
 
       if (event.key === "Enter" && !event.shiftKey && !event.ctrlKey && !event.altKey && !event.metaKey && !event.isComposing) {
+        if (isButtonOrLink) return;
         event.preventDefault();
         if (activeTab === "routines") {
           if (availableCount > 0) onConfirm();
@@ -1589,45 +1606,82 @@ function RoutineLoadDialog({ targetDate, occurrences, taskSets, projects, priori
         return;
       }
 
-      if (target?.closest("input, textarea, select, [contenteditable='true']") || event.ctrlKey || event.metaKey || event.altKey) return;
+      if (target?.closest("input:not([type='checkbox']), textarea, select, [contenteditable='true']") || event.ctrlKey || event.metaKey || event.altKey) return;
 
       const key = event.key.toLowerCase();
-      if (key === "arrowleft" || key === "h") {
+      if (activeTab === "taskSets" && (key === "h" || key === "l")) {
+        if (key === "h") {
+          if (focusedTaskSetPane === "tasks") setFocusedTaskSetPane("taskSets");
+          else setActiveTab("routines");
+        } else if (focusedTaskSetPane === "taskSets") {
+          setFocusedTaskSetPane("tasks");
+        }
+        event.preventDefault();
+        return;
+      }
+
+      if (key === "arrowleft" || (activeTab === "routines" && key === "h")) {
         setActiveTab("routines");
         event.preventDefault();
         return;
       }
-      if (key === "arrowright" || key === "l") {
+      if (key === "arrowright" || (activeTab === "routines" && key === "l")) {
         setActiveTab("taskSets");
+        setFocusedTaskSetPane("taskSets");
         event.preventDefault();
         return;
       }
-      if (activeTab !== "taskSets" || (key !== "arrowup" && key !== "arrowdown" && key !== "j" && key !== "k")) return;
+      if (activeTab !== "taskSets") return;
 
-      if (taskSets.length > 0) {
-        const selectedIndex = taskSets.findIndex((taskSet) => taskSet.id === selectedTaskSetId);
-        const currentIndex = selectedIndex < 0 ? 0 : selectedIndex;
-        const movesDown = key === "arrowdown" || key === "j";
-        const nextIndex = Math.max(0, Math.min(taskSets.length - 1, currentIndex + (movesDown ? 1 : -1)));
-        const nextTaskSet = taskSets[nextIndex];
-        if (nextTaskSet.id !== selectedTaskSetId) {
-          setSelectedTaskSetId(nextTaskSet.id);
-          setSelectedTaskIds(nextTaskSet.tasks.map((task) => task.id));
+      if (focusedTaskSetPane === "tasks") {
+        if (key === "a" && selectedTaskSet) {
+          setSelectedTaskIds(selectedTaskSet.tasks.map((task) => task.id));
+          event.preventDefault();
+          return;
         }
+        if (key === "u") {
+          setSelectedTaskIds([]);
+          event.preventDefault();
+          return;
+        }
+        if (key === "arrowup" || key === "arrowdown" || key === "j" || key === "k") {
+          const taskCount = selectedTaskSet?.tasks.length ?? 0;
+          if (taskCount > 0) {
+            const movesDown = key === "arrowdown" || key === "j";
+            setFocusedTaskIndex((currentIndex) => Math.max(0, Math.min(taskCount - 1, currentIndex + (movesDown ? 1 : -1))));
+          }
+          event.preventDefault();
+        }
+        return;
       }
-      event.preventDefault();
+
+      if (key === "arrowup" || key === "arrowdown" || key === "j" || key === "k") {
+        if (taskSets.length > 0) {
+          const selectedIndex = taskSets.findIndex((taskSet) => taskSet.id === selectedTaskSetId);
+          const currentIndex = selectedIndex < 0 ? 0 : selectedIndex;
+          const movesDown = key === "arrowdown" || key === "j";
+          const nextIndex = Math.max(0, Math.min(taskSets.length - 1, currentIndex + (movesDown ? 1 : -1)));
+          const nextTaskSet = taskSets[nextIndex];
+          if (nextTaskSet.id !== selectedTaskSetId) {
+            setSelectedTaskSetId(nextTaskSet.id);
+            setSelectedTaskIds(nextTaskSet.tasks.map((task) => task.id));
+            setFocusedTaskIndex(0);
+          }
+        }
+        event.preventDefault();
+      }
     };
 
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [activeTab, availableCount, onConfirm, onConfirmTaskSet, selectedTaskCount, selectedTaskIds, selectedTaskSet, selectedTaskSetId, taskSets]);
+  }, [activeTab, availableCount, focusedTaskSetPane, onConfirm, onConfirmTaskSet, selectedTaskCount, selectedTaskIds, selectedTaskSet, selectedTaskSetId, taskSets]);
 
   return <div className="modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}><section className="task-dialog routine-load-dialog" role="dialog" aria-modal="true" aria-labelledby="routine-load-title">
     <div className="dialog-heading"><div><span className="dialog-kicker">LOAD TASKS</span><h2 id="routine-load-title">タスクをロード</h2></div><button type="button" className="dialog-close" onClick={onClose} aria-label="閉じる">×</button></div>
     <p className="routine-load-date">{dateLabel(targetDate)}に追加するタスク</p>
     <div className="task-load-tabs" aria-label="ロードするタスクの種類">
       <button type="button" aria-pressed={activeTab === "routines"} className={activeTab === "routines" ? "selected" : ""} onClick={() => setActiveTab("routines")}>ルーチンタスク</button>
-      <button type="button" aria-pressed={activeTab === "taskSets"} className={activeTab === "taskSets" ? "selected" : ""} onClick={() => setActiveTab("taskSets")}>タスクセット</button>
+      <button type="button" aria-pressed={activeTab === "taskSets"} className={activeTab === "taskSets" ? "selected" : ""} onClick={() => { setActiveTab("taskSets"); setFocusedTaskSetPane("taskSets"); }}>タスクセット</button>
     </div>
     {activeTab === "routines" ? <>
       {occurrences.length > 0 ? <div className="routine-load-list">{occurrences.map(({ routine, scheduledDate, loaded }) => <article className="routine-load-item" key={`${routine.id}:${scheduledDate}`}>
@@ -1639,16 +1693,16 @@ function RoutineLoadDialog({ targetDate, occurrences, taskSets, projects, priori
       <div className="dialog-footer"><span className="required-note">新規追加 {availableCount} 件 / ロード済み {loadedCount} 件 ・ Enterで追加 ・ ←/H・→/Lで切替 ・ Escでキャンセル</span><div><button type="button" className="cancel-button" onClick={onClose}>キャンセル</button><button type="button" className="primary-button" onClick={onConfirm} disabled={availableCount === 0}>追加する</button></div></div>
     </> : <>
       {taskSets.length > 0 ? <div className="task-set-load-layout">
-        <div className="task-set-load-options" aria-label="タスクセット一覧">{taskSets.map((taskSet) => <button type="button" aria-pressed={selectedTaskSetId === taskSet.id} key={taskSet.id} className={selectedTaskSetId === taskSet.id ? "selected" : ""} onClick={() => { if (selectedTaskSetId !== taskSet.id) { setSelectedTaskSetId(taskSet.id); setSelectedTaskIds(taskSet.tasks.map((task) => task.id)); } }}><strong>{taskSet.name}</strong><span>{taskSet.tasks.length} 件</span></button>)}</div>
-        {selectedTaskSet ? <div className="task-set-load-preview"><div className="task-set-load-preview-heading"><strong className="task-set-load-name">{selectedTaskSet.name}</strong><div className="task-set-load-selection"><button type="button" onClick={() => setSelectedTaskIds(selectedTaskSet.tasks.map((task) => task.id))} disabled={allTasksSelected || selectedTaskSet.tasks.length === 0}>全選択</button><button type="button" onClick={() => setSelectedTaskIds([])} disabled={selectedTaskCount === 0}>全選択解除</button></div></div>{selectedTaskSet.tasks.length > 0 ? <div className="routine-load-list" role="group" aria-label={`${selectedTaskSet.name}のタスク`}>
-          {selectedTaskSet.tasks.map((task) => <article className="routine-load-item task-set-load-item" key={task.id}>
-            <label className="task-set-load-checkbox"><input type="checkbox" aria-label={`${task.name}をロード`} checked={selectedTaskIds.includes(task.id)} onChange={(event) => setSelectedTaskIds((current) => event.target.checked ? [...current, task.id] : current.filter((id) => id !== task.id))} /></label>
+        <div className="task-set-load-options" aria-label="タスクセット一覧">{taskSets.map((taskSet) => <button type="button" aria-pressed={selectedTaskSetId === taskSet.id} key={taskSet.id} ref={(element) => { if (element) taskSetOptionRefs.current.set(taskSet.id, element); else taskSetOptionRefs.current.delete(taskSet.id); }} className={selectedTaskSetId === taskSet.id ? "selected" : ""} onFocus={() => setFocusedTaskSetPane("taskSets")} onClick={() => { if (selectedTaskSetId !== taskSet.id) { setSelectedTaskSetId(taskSet.id); setSelectedTaskIds(taskSet.tasks.map((task) => task.id)); setFocusedTaskIndex(0); } }}><strong>{taskSet.name}</strong><span>{taskSet.tasks.length} 件</span></button>)}</div>
+        {selectedTaskSet ? <div ref={taskListRef} className="task-set-load-preview" role="group" aria-label={`${selectedTaskSet.name}のタスク`} tabIndex={-1} onFocus={() => setFocusedTaskSetPane("tasks")}><div className="task-set-load-preview-heading"><strong className="task-set-load-name">{selectedTaskSet.name}</strong><div className="task-set-load-selection"><button type="button" onFocus={() => setFocusedTaskSetPane("tasks")} onClick={() => setSelectedTaskIds(selectedTaskSet.tasks.map((task) => task.id))} disabled={allTasksSelected || selectedTaskSet.tasks.length === 0}>全選択</button><button type="button" onFocus={() => setFocusedTaskSetPane("tasks")} onClick={() => setSelectedTaskIds([])} disabled={selectedTaskCount === 0}>全選択解除</button></div></div>{selectedTaskSet.tasks.length > 0 ? <div className="routine-load-list">
+          {selectedTaskSet.tasks.map((task, index) => <article className="routine-load-item task-set-load-item" key={task.id}>
+            <label className="task-set-load-checkbox"><input type="checkbox" aria-label={`${task.name}をロード`} checked={selectedTaskIds.includes(task.id)} ref={(element) => { if (element) taskCheckboxRefs.current.set(task.id, element); else taskCheckboxRefs.current.delete(task.id); }} onFocus={() => { setFocusedTaskSetPane("tasks"); setFocusedTaskIndex(index); }} onChange={(event) => setSelectedTaskIds((current) => event.target.checked ? [...current, task.id] : current.filter((id) => id !== task.id))} /></label>
             <div className="task-set-load-task-content"><div className="routine-load-item-heading"><strong>{task.name}</strong><span className={`priority ${priorityRankClass(task.priorityId)}`}>{priorityById.get(task.priorityId)?.name ?? "不明"}{priorityById.get(task.priorityId)?.isDeleted ? "（削除済み）" : ""}</span></div>
               <div className="routine-load-item-meta">{getProjectLabelForId(projects, task.projectId)} ・ {task.estimate}分{task.tags.length > 0 ? ` ・ ${task.tags.join("、")}` : ""}</div>
               {task.note && <TaskNote note={task.note} variant="preview" />}</div>
           </article>)}</div> : <div className="routine-load-empty"><strong>このセットにタスクがありません</strong><p>タスクセット管理画面でタスクを追加してください。</p></div>}</div> : null}
       </div> : <div className="routine-load-empty"><strong>タスクセットがありません</strong><p>左ペインの「タスクセット」からセットを登録してください。</p></div>}
-      <div className="dialog-footer"><span className="required-note">セット内 {selectedTaskCount} / {selectedTaskSet?.tasks.length ?? 0} 件を追加します ・ Enterで追加 ・ ↑/K・↓/Jで選択 ・ ←/H・→/Lで切替</span><div><button type="button" className="cancel-button" onClick={onClose}>キャンセル</button><button type="button" className="primary-button" onClick={() => selectedTaskSet && onConfirmTaskSet(selectedTaskSet.id, selectedTaskIds)} disabled={selectedTaskCount === 0}>追加する</button></div></div>
+      <div className="dialog-footer"><span className="required-note">セット内 {selectedTaskCount}/{selectedTaskSet?.tasks.length ?? 0}件 ・ H/L 前後移動 ・ ←/→ タブ ・ J/K 項目 ・ Space 切替 ・ A/U 全/解除 ・ Enter 追加</span><div><button type="button" className="cancel-button" onClick={onClose}>キャンセル</button><button type="button" className="primary-button" onClick={() => selectedTaskSet && onConfirmTaskSet(selectedTaskSet.id, selectedTaskIds)} disabled={selectedTaskCount === 0}>追加する</button></div></div>
     </>}
   </section></div>;
 }

@@ -31,6 +31,8 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\ui-check.ps1 c
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\ui-check.ps1 focus -Name "予定終業時刻（HH:MM）"
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\ui-check.ps1 type -Name "予定終業時刻（HH:MM）" -Text "17:30" -Commit
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\ui-check.ps1 key -Key "s"
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\ui-check.ps1 focus -Name "確認タスク1をロード"
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\ui-check.ps1 key -Key " "
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\ui-check.ps1 wait -Name "設定" -TimeoutSeconds 10
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\ui-check.ps1 stop
 
@@ -46,16 +48,16 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\ui-check.ps1 b
 
 PowerShellの実行ポリシーでスクリプトの直接実行が拒否される環境では、上記のようにプロセス単位の `-ExecutionPolicy Bypass` を付けて起動する。永続的な実行ポリシー変更は行わない。
 
-同名の要素が複数ある場合は、`snapshot` で `automationId` や順序を確認し、`-AutomationId` または1始まりの `-Index` で対象を絞る。`click` はUI Automationの操作パターンを優先し、利用できない場合は要素のクリック可能位置を使う。`focus` も必要に応じてクリックでフォーカスする。`type` はValuePatternが利用できる場合はそれを使い、利用できない場合は対象をクリックして全選択後、Unicodeキー入力を送る。ComboBoxには候補文字列を入力してEnterで確定する。`-Commit` を付けるとTabで確定する。`key` はWindows SendKeys形式を受け取る。
+同名の要素が複数ある場合は、`snapshot` で `automationId` や順序を確認し、`-AutomationId` または1始まりの `-Index` で対象を絞る。`click` はUI Automationの操作パターンを優先し、利用できない場合は要素のクリック可能位置を使う。`focus` も必要に応じてクリックでフォーカスする。`type` はValuePatternが利用できる場合はそれを使い、利用できない場合は対象をクリックして全選択後、Unicodeキー入力を送る。ComboBoxには候補文字列を入力してEnterで確定する。`-Commit` を付けるとTabで確定する。`key` はWindows SendKeys形式を受け取り、Spaceは `-Key " "` で送る。
 
-`snapshot` の各要素には、UI AutomationのValuePatternで取得できた場合に `value` も含まれる。HTMLの時刻入力など、値が見えにくいコントロールの入力確認に使う。
+`snapshot` の各要素には、UI Automationから取得できる `hasKeyboardFocus` と `toggleState` が含まれる。ValuePattern対応要素には `value` も含まれる。チェックボックスの状態やキー操作後のフォーカス移動、HTMLの時刻入力などの確認に使う。
 
 複数操作は `batch -ActionsJson <JSON配列>` または `batch -ActionsBase64 <Base64化したJSON配列>` でまとめて実行できる。PowerShellから別の `powershell.exe` を起動する場合は、コマンドラインの引用符処理を避けるため、例のようにUTF-8のBase64形式で渡す。配列要素には通常のアクションと同じ指定を使い、`status`、`snapshot`、`focus`、`click`、`type`、`key`、`wait` のみ指定できる。プロセス起動・再起動・終了はバッチ対象外。各操作の結果は最後にまとめてJSONで返り、失敗時はそこで停止して失敗位置・完了済みの結果を返す。
 
 ## 推奨する確認手順
 
 1. `start` のJSON出力から一時DBとPIDを確認する。
-2. `snapshot` で表示中の要素を調べる。通常は最大80件のコンパクトな出力になり、必要な場合だけ `-MaxElements` や `-IncludeOffscreen` を使う。
+2. `snapshot` で表示中の要素を調べる。通常は最大80件のコンパクトな出力になり、必要な場合だけ `-MaxElements` や `-IncludeOffscreen` を使う。`hasKeyboardFocus` と `toggleState` でキー操作によるフォーカスとチェック状態も確認できる。
 3. 要素のクリック・入力・ショートカットは `click`、`type`、`focus`、`key` で行う。
 4. 非同期表示は固定の待ち時間ではなく `wait` で待つ。
 5. 再起動後の読み戻しは `restart` で同じ一時DBを開き直して確認する。検証を終えたら `stop` でアプリを通常終了する。出力された一時DBパスは、必要なら後から読み取り確認に使える。

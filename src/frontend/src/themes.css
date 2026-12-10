@@ -145,6 +145,11 @@
   accent-color: var(--theme-accent);
 }
 
+.app-shell[data-theme="dark"] :is(.task-set-load-options button:focus-visible, .task-set-load-preview:focus-visible, .task-set-load-checkbox input:focus-visible),
+.app-shell[data-theme="zenburn"] :is(.task-set-load-options button:focus-visible, .task-set-load-preview:focus-visible, .task-set-load-checkbox input:focus-visible) {
+  outline-color: var(--theme-accent);
+}
+
 .app-shell[data-theme="dark"] .task-set-load-options button.selected,
 .app-shell[data-theme="zenburn"] .task-set-load-options button.selected {
   background-color: var(--theme-surface-hover);

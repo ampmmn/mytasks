@@ -176,6 +176,7 @@ function Show-Help {
         '  .\scripts\ui-check.ps1 start',
         '  .\scripts\ui-check.ps1 restart',
         '  .\scripts\ui-check.ps1 snapshot',
+        '  Snapshot elements include hasKeyboardFocus and toggleState when UI Automation exposes them.',
         '  .\scripts\ui-check.ps1 click -Name "<button name from snapshot>"',
         '  .\scripts\ui-check.ps1 type -Name "<editable control name>" -Text "example" -Commit',
         '  .\scripts\ui-check.ps1 key -Key "s"',
@@ -438,13 +439,21 @@ public static class MyTaskToolUiCheckNativeInput
                         $value = [string]$valuePattern.Current.Value
                     } catch {
                     }
+                    $toggleState = $null
+                    try {
+                        $togglePattern = $element.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern)
+                        $toggleState = [string]$togglePattern.Current.ToggleState
+                    } catch {
+                    }
                     $items += [PSCustomObject]@{
                         type = $current.ControlType.ProgrammaticName
                         name = $current.Name
                         automationId = $current.AutomationId
                         className = $current.ClassName
                         enabled = $current.IsEnabled
+                        hasKeyboardFocus = $current.HasKeyboardFocus
                         value = $value
+                        toggleState = $toggleState
                     }
                 } catch {
                 }
