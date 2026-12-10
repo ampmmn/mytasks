@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
-import { workplaceMarkerColorOptions, type AppTheme, type BreakPeriod, type PriorityEntry, type SettingsEntry, type WorkplaceMarkerColor, type WorkplaceSettingsEntry } from "./appSettings";
+import type { Project } from "./AdminViews";
+import { projectColorOptions, workplaceMarkerColorOptions, type AppTheme, type BreakPeriod, type PriorityEntry, type ProjectColor, type SettingsEntry, type WorkplaceMarkerColor, type WorkplaceSettingsEntry } from "./appSettings";
 import { vacuumDatabase } from "./api";
 
 type ManagedNameListProps = {
@@ -298,6 +299,8 @@ function BreakPeriodRow({ period, periods, onUpdate, onDelete }: BreakPeriodRowP
 type AppSettingsViewProps = {
   theme: AppTheme;
   onThemeChange: (value: AppTheme) => void;
+  projects: Project[];
+  onProjectColorChange: (projectId: number, color: ProjectColor) => void;
   defaultPlannedEndTime: string;
   onDefaultPlannedEndTimeChange: (value: string) => void;
   defaultTaskEstimateMinutes: number;
@@ -331,7 +334,7 @@ type AppSettingsViewProps = {
   isPersistentApplication?: boolean;
 };
 
-export function AppSettingsView({ theme, onThemeChange, defaultPlannedEndTime, onDefaultPlannedEndTimeChange, defaultTaskEstimateMinutes, onDefaultTaskEstimateMinutesChange, priorities, defaultPriorityId, onDefaultPriorityChange, onAddPriority, onUpdatePriority, onDeletePriority, onRestorePriority, onMovePriority, breakPeriods, onAddBreakPeriod, onUpdateBreakPeriod, onDeleteBreakPeriod, workplaces, defaultWorkplace, onDefaultWorkplaceChange, onAddWorkplace, onRenameWorkplace, onDeleteWorkplace, onRestoreWorkplace, tags, onAddTag, onRenameTag, onDeleteTag, onRestoreTag, databasePath, isPersistentApplication = new URLSearchParams(window.location.search).has("session") }: AppSettingsViewProps) {
+export function AppSettingsView({ theme, onThemeChange, projects, onProjectColorChange, defaultPlannedEndTime, onDefaultPlannedEndTimeChange, defaultTaskEstimateMinutes, onDefaultTaskEstimateMinutesChange, priorities, defaultPriorityId, onDefaultPriorityChange, onAddPriority, onUpdatePriority, onDeletePriority, onRestorePriority, onMovePriority, breakPeriods, onAddBreakPeriod, onUpdateBreakPeriod, onDeleteBreakPeriod, workplaces, defaultWorkplace, onDefaultWorkplaceChange, onAddWorkplace, onRenameWorkplace, onDeleteWorkplace, onRestoreWorkplace, tags, onAddTag, onRenameTag, onDeleteTag, onRestoreTag, databasePath, isPersistentApplication = new URLSearchParams(window.location.search).has("session") }: AppSettingsViewProps) {
   const [taskEstimateDraft, setTaskEstimateDraft] = useState(String(defaultTaskEstimateMinutes));
   const [vacuumMessage, setVacuumMessage] = useState("");
   const [isVacuuming, setIsVacuuming] = useState(false);
@@ -372,6 +375,16 @@ export function AppSettingsView({ theme, onThemeChange, defaultPlannedEndTime, o
         <div className="admin-card-heading settings-card-heading"><div><h2>カラーテーマ</h2><p>アプリ全体の配色を設定します。</p></div></div>
         <label className="settings-time-field settings-theme-field"><span>テーマ</span><select value={theme} onChange={(event) => onThemeChange(event.target.value as AppTheme)}><option value="light">ライト</option><option value="dark">ダーク</option><option value="zenburn">Zenburn（低コントラスト）</option></select></label>
         <p className="settings-help-text">{isPersistentApplication ? "変更はすぐに反映され、アプリの設定として保存されます。" : "変更はすぐに反映されます。Mock画面ではブラウザー内の仮データです。"}</p>
+      </section>
+
+      <section className="admin-card settings-card">
+        <div className="admin-card-heading settings-card-heading"><div><h2>プロジェクト色</h2><p>タスク実施状況タイムラインで使用する色を設定します。</p></div></div>
+        <ul className="project-color-settings-list">{projects.map((project) => <li className="project-color-settings-entry" key={project.id}>
+          <span className={`project-dot ${project.color}`} aria-hidden="true" />
+          <span className="project-color-settings-name">{project.name}{project.isEnded ? "（終了）" : ""}</span>
+          <label className="project-color-settings-field"><span className="visually-hidden">{project.name}の色</span><select aria-label={`${project.name}の色`} value={project.color} onChange={(event) => onProjectColorChange(project.id, event.target.value as ProjectColor)}>{projectColorOptions.map((option) => <option value={option.value} key={option.value}>{option.label}</option>)}</select></label>
+        </li>)}</ul>
+        {projects.length === 0 && <p className="settings-help-text">プロジェクトがありません。</p>}
       </section>
 
       <section className="admin-card settings-card">

@@ -150,7 +150,7 @@ void AppStore::InitializeSchema() {
     }
     const int schemaVersion = sqlite3_column_int(versionStatement, 0);
     sqlite3_finalize(versionStatement);
-    if (schemaVersion > 5) {
+    if (schemaVersion > 6) {
         throw std::runtime_error("このデータベースのスキーマバージョンには対応していません。");
     }
 
@@ -300,7 +300,11 @@ void AppStore::InitializeSchema() {
         if (schemaVersion < 5) {
             Execute("ALTER TABLE workplaces ADD COLUMN marker_color TEXT CHECK (marker_color IS NULL OR marker_color IN ('red', 'orange', 'green', 'blue', 'purple', 'teal'));");
         }
-        Execute("PRAGMA user_version = 5;");
+        if (schemaVersion < 6) {
+            Execute("ALTER TABLE projects ADD COLUMN color TEXT CHECK (color IS NULL OR color IN ('violet', 'blue', 'orange', 'green', 'teal', 'red', 'pink', 'gray'));");
+            Execute("ALTER TABLE task_executions ADD COLUMN project_id INTEGER REFERENCES projects(id);");
+        }
+        Execute("PRAGMA user_version = 6;");
         Execute("COMMIT;");
     } catch (...) {
         try { Execute("ROLLBACK;"); } catch (...) {}
@@ -434,12 +438,15 @@ void AppStore::SynchronizeNormalizedTables(const nlohmann::json& state) {
     const auto taskIdsByDate = ObjectOrEmpty(state, "taskIdsByDate");
 
     Execute("UPDATE projects SET is_ended = 1;");
-    Statement projectStatement(database_, "INSERT INTO projects(id, name, description, is_ended) VALUES(?1, ?2, ?3, ?4) ON CONFLICT(id) DO UPDATE SET name = excluded.name, description = excluded.description, is_ended = excluded.is_ended;");
+    Statement projectStatement(database_, "INSERT INTO projects(id, name, description, is_ended, color) VALUES(?1, ?2, ?3, ?4, ?5) ON CONFLICT(id) DO UPDATE SET name = excluded.name, description = excluded.description, is_ended = excluded.is_ended, color = excluded.color;");
     for (const auto& project : projects) {
         projectStatement.BindInteger(1, IntegerValue(project, "id"));
         projectStatement.BindText(2, TextValue(project, "name"));
         projectStatement.BindText(3, TextValue(project, "description"));
         projectStatement.BindInteger(4, BooleanValue(project, "isEnded") ? 1 : 0);
+        const auto color = project.find("color");
+        if (color == project.end() || color->is_null() || !color->is_string()) projectStatement.BindNull(5);
+        else projectStatement.BindText(5, color->get<std::string>());
         projectStatement.Run();
     }
 
@@ -547,18 +554,21 @@ void AppStore::SynchronizeNormalizedTables(const nlohmann::json& state) {
     }
 
     Execute("DELETE FROM task_executions;");
-    Statement executionStatement(database_, "INSERT INTO task_executions(id, task_id, work_date, started_at, ended_at, result) VALUES(?1, ?2, ?3, ?4, ?5, ?6);");
+    Statement executionStatement(database_, "INSERT INTO task_executions(id, task_id, project_id, work_date, started_at, ended_at, result) VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7);");
     for (const auto& execution : ArrayOrEmpty(state, "taskExecutions")) {
         executionStatement.BindInteger(1, IntegerValue(execution, "id"));
         executionStatement.BindInteger(2, IntegerValue(execution, "taskId"));
-        executionStatement.BindText(3, TextValue(execution, "workDate"));
+        const auto projectId = execution.find("projectId");
+        if (projectId == execution.end() || !projectId->is_number_integer()) executionStatement.BindNull(3);
+        else executionStatement.BindInteger(3, projectId->get<std::int64_t>());
+        executionStatement.BindText(4, TextValue(execution, "workDate"));
         const auto startedAt = execution.find("startedAt");
-        if (startedAt == execution.end() || startedAt->is_null()) executionStatement.BindNull(4);
-        else executionStatement.BindText(4, startedAt->get<std::string>());
+        if (startedAt == execution.end() || startedAt->is_null()) executionStatement.BindNull(5);
+        else executionStatement.BindText(5, startedAt->get<std::string>());
         const auto endedAt = execution.find("endedAt");
-        if (endedAt == execution.end() || endedAt->is_null()) executionStatement.BindNull(5);
-        else executionStatement.BindText(5, endedAt->get<std::string>());
-        executionStatement.BindText(6, TextValue(execution, "status"));
+        if (endedAt == execution.end() || endedAt->is_null()) executionStatement.BindNull(6);
+        else executionStatement.BindText(6, endedAt->get<std::string>());
+        executionStatement.BindText(7, TextValue(execution, "status"));
         executionStatement.Run();
     }
 

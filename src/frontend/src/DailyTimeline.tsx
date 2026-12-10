@@ -1,13 +1,19 @@
+import type { CSSProperties } from "react";
+import type { Project } from "./AdminViews";
+import { defaultProjectColor, projectColorHex, type ProjectColor } from "./appSettings";
+
 type TimelineStatus = "作業中" | "中断" | "完了";
 
 type TimelineTask = {
   id: number;
   name: string;
+  projectId: number;
 };
 
 type TimelineExecution = {
   id: number;
   taskId: number;
+  projectId?: number;
   workDate: string;
   startedAt: string | null;
   endedAt: string | null;
@@ -21,6 +27,8 @@ type DailyTimelineProps = {
   currentTime: Date;
   tasks: TimelineTask[];
   executions: TimelineExecution[];
+  projects: Project[];
+  overEstimateTaskIds: Set<number>;
 };
 
 const localDate = (date: Date) => {
@@ -36,23 +44,24 @@ const clockLabel = (date: Date) => date.toLocaleTimeString("ja-JP", {
   hour12: false,
 });
 
-const statusClassName = (status: TimelineStatus) => {
-  if (status === "作業中") return "is-working";
-  if (status === "中断") return "is-interrupted";
-  return "is-completed";
-};
-
-export function DailyTimeline({ date, start, end, currentTime, tasks, executions }: DailyTimelineProps) {
+export function DailyTimeline({ date, start, end, currentTime, tasks, executions, projects, overEstimateTaskIds }: DailyTimelineProps) {
   const startMilliseconds = start.getTime();
   const endMilliseconds = end.getTime();
   const rangeMilliseconds = endMilliseconds - startMilliseconds;
   if (!Number.isFinite(rangeMilliseconds) || rangeMilliseconds <= 0) return null;
 
   const taskNames = new Map(tasks.map((task) => [task.id, task.name]));
+  const taskProjects = new Map(tasks.map((task) => [task.id, task.projectId]));
+  const projectById = new Map(projects.map((project) => [project.id, project]));
   const items = executions
     .filter((execution) => execution.workDate === date)
     .flatMap((execution) => {
       const taskName = taskNames.get(execution.taskId) ?? `タスク ${execution.taskId}`;
+      const projectId = execution.projectId ?? taskProjects.get(execution.taskId);
+      const project = projectId === undefined ? undefined : projectById.get(projectId);
+      const projectColor: ProjectColor = project?.color ?? (projectId === undefined ? "gray" : defaultProjectColor(projectId));
+      const projectName = project?.name ?? "不明なプロジェクト";
+      const isOverEstimate = overEstimateTaskIds.has(execution.taskId);
       const status = execution.status;
       const startValue = execution.startedAt ? Date.parse(execution.startedAt) : Number.NaN;
       const endValue = execution.endedAt
@@ -67,6 +76,10 @@ export function DailyTimeline({ date, start, end, currentTime, tasks, executions
         return [{
           id: execution.id,
           taskName,
+          projectId: projectId ?? -1,
+          projectName,
+          projectColor: projectColorHex[projectColor],
+          isOverEstimate,
           status,
           left,
           width: 0,
@@ -84,6 +97,10 @@ export function DailyTimeline({ date, start, end, currentTime, tasks, executions
       return [{
         id: execution.id,
         taskName,
+        projectId: projectId ?? -1,
+        projectName,
+        projectColor: projectColorHex[projectColor],
+        isOverEstimate,
         status,
         left: (clippedStart - startMilliseconds) / rangeMilliseconds * 100,
         width: (clippedEnd - clippedStart) / rangeMilliseconds * 100,
@@ -94,14 +111,16 @@ export function DailyTimeline({ date, start, end, currentTime, tasks, executions
     });
 
   const middle = new Date(startMilliseconds + rangeMilliseconds / 2);
+  const legendProjects = Array.from(new Map(items
+    .filter((item) => item.projectId >= 0)
+    .map((item) => [item.projectId, { id: item.projectId, name: item.projectName, color: item.projectColor }])).values());
 
   return <section className="daily-timeline" aria-label={`${date}のタスク実施状況タイムライン`}>
     <div className="daily-timeline-heading">
       <h2>タスク実施状況</h2>
       <div className="daily-timeline-legend" role="group" aria-label="色の意味">
-        <span><i className="is-working" />作業中</span>
-        <span><i className="is-interrupted" />中断</span>
-        <span><i className="is-completed" />完了</span>
+        {legendProjects.map((project) => <span key={project.id}><i style={{ backgroundColor: project.color }} />{project.name}</span>)}
+        {items.some((item) => item.isOverEstimate) && <span><i className="is-over-estimate" />見積超過</span>}
       </div>
     </div>
     <div className="daily-timeline-chart">
@@ -110,13 +129,13 @@ export function DailyTimeline({ date, start, end, currentTime, tasks, executions
         {items.map((item) => <button
           key={item.id}
           type="button"
-          className={`daily-timeline-segment ${statusClassName(item.status)} ${item.isPoint ? "is-point" : ""}`}
-          style={{ left: `${item.left}%`, width: item.isPoint ? undefined : `${Math.max(item.width, 0.35)}%` }}
-          aria-label={`${item.taskName}、${item.status}${item.startLabel ? `、${item.startLabel}から` : "、"}${item.endLabel}`}
+          className={`daily-timeline-segment ${item.isOverEstimate ? "is-over-estimate" : ""} ${item.isPoint ? "is-point" : ""}`}
+          style={{ left: `${item.left}%`, width: item.isPoint ? undefined : `${Math.max(item.width, 0.35)}%`, "--project-color": item.projectColor } as CSSProperties}
+          aria-label={`${item.taskName}、${item.projectName}、${item.status}${item.startLabel ? `、${item.startLabel}から` : "、"}${item.endLabel}${item.isOverEstimate ? "、見積超過" : ""}`}
         >
           <span className="daily-timeline-tooltip" role="tooltip">
             <strong>{item.taskName}</strong>
-            <span>{item.status}・{item.startLabel ? `${item.startLabel}〜${item.endLabel}` : `${item.endLabel}に完了`}</span>
+            <span>{item.projectName}・{item.status}・{item.startLabel ? `${item.startLabel}〜${item.endLabel}` : `${item.endLabel}に完了`}{item.isOverEstimate ? "・見積超過" : ""}</span>
           </span>
         </button>)}
       </div>

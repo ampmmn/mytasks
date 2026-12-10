@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, type Dispatch, type DragEvent as ReactDragEvent, type FormEvent, type SetStateAction } from "react";
-import type { PriorityEntry, WorkplaceMarkerColor } from "./appSettings";
+import { defaultProjectColor, type PriorityEntry, type ProjectColor, type WorkplaceMarkerColor } from "./appSettings";
 import { moveItemRelative, type DropPosition } from "./reorder";
 import { TaskNote } from "./TaskNote";
 
@@ -8,13 +8,14 @@ export type Project = {
   name: string;
   description: string;
   isEnded: boolean;
+  color: ProjectColor;
 };
 
 export const initialProjects: Project[] = [
-  { id: 1, name: "mytasks 開発", description: "", isEnded: false },
-  { id: 2, name: "事務作業", description: "", isEnded: false },
-  { id: 3, name: "個人", description: "", isEnded: false },
-  { id: 4, name: "学習", description: "", isEnded: false },
+  { id: 1, name: "mytasks 開発", description: "", isEnded: false, color: defaultProjectColor(1) },
+  { id: 2, name: "事務作業", description: "", isEnded: false, color: defaultProjectColor(2) },
+  { id: 3, name: "個人", description: "", isEnded: false, color: defaultProjectColor(3) },
+  { id: 4, name: "学習", description: "", isEnded: false, color: defaultProjectColor(4) },
 ];
 
 export type RoutineDateRule =

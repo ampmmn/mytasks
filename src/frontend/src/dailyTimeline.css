@@ -23,7 +23,10 @@
 .daily-timeline-legend {
   display: flex;
   align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
   gap: 13px;
+  max-width: 80%;
   color: #777987;
   font-size: 10px;
 }
@@ -41,16 +44,9 @@
   border-radius: 3px;
 }
 
-.daily-timeline-legend .is-working {
-  background: #6b58d2;
-}
-
-.daily-timeline-legend .is-interrupted {
-  background: #d58b23;
-}
-
-.daily-timeline-legend .is-completed {
-  background: #39966b;
+.daily-timeline-legend .is-over-estimate {
+  border: 1px solid #252638;
+  background: repeating-linear-gradient(135deg, #fff 0 2px, #858697 2px 4px);
 }
 
 .daily-timeline-chart {
@@ -79,25 +75,18 @@
   top: 2px;
   height: 12px;
   min-width: 4px;
+  box-sizing: border-box;
   border: 0;
   border-radius: 4px;
+  background: var(--project-color);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--project-color) 20%, transparent);
   padding: 0;
   cursor: pointer;
 }
 
-.daily-timeline-segment.is-working {
-  background: #6b58d2;
-  box-shadow: 0 0 0 2px #6b58d226;
-}
-
-.daily-timeline-segment.is-interrupted {
-  background: #d58b23;
-  box-shadow: 0 0 0 2px #d58b2326;
-}
-
-.daily-timeline-segment.is-completed {
-  background: #39966b;
-  box-shadow: 0 0 0 2px #39966b26;
+.daily-timeline-segment.is-over-estimate {
+  border: 2px solid #252638;
+  background-image: repeating-linear-gradient(135deg, transparent 0 3px, #ffffffc9 3px 5px);
 }
 
 .daily-timeline-segment.is-point {
@@ -187,6 +176,16 @@
   outline-color: var(--theme-text);
 }
 
+.app-shell[data-theme="dark"] .daily-timeline-segment.is-over-estimate,
+.app-shell[data-theme="zenburn"] .daily-timeline-segment.is-over-estimate {
+  border-color: var(--theme-text);
+}
+
+.app-shell[data-theme="dark"] .daily-timeline-legend .is-over-estimate,
+.app-shell[data-theme="zenburn"] .daily-timeline-legend .is-over-estimate {
+  border-color: var(--theme-text);
+}
+
 .app-shell[data-theme="dark"] .daily-timeline-track-line,
 .app-shell[data-theme="zenburn"] .daily-timeline-track-line {
   background: var(--theme-border);
@@ -224,15 +223,16 @@
 
 .summary-grid.has-daily-timeline .daily-timeline {
   min-width: 0;
-  height: 72px;
+  min-height: 72px;
+  height: auto;
   margin: 0;
   padding: 7px 10px 6px;
 }
 
 .summary-grid.has-daily-timeline .daily-timeline-heading {
   align-items: center;
-  flex-direction: row;
-  gap: 6px;
+  flex-wrap: wrap;
+  gap: 4px 6px;
 }
 
 .summary-grid.has-daily-timeline .daily-timeline-heading h2 {
@@ -242,6 +242,9 @@
 }
 
 .summary-grid.has-daily-timeline .daily-timeline-legend {
+  flex: 1 1 100%;
+  justify-content: flex-start;
+  max-width: 100%;
   gap: 7px;
   font-size: 9px;
 }

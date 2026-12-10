@@ -165,6 +165,10 @@
   opacity: 0.45;
 }
 
+.project-dot.teal { background: #2faaa3; }
+.project-dot.red { background: #d76b75; }
+.project-dot.pink { background: #d981b0; }
+
 .project-manager-dialog .dialog-footer {
   position: sticky;
   bottom: -18px;
