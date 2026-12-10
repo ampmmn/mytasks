@@ -2,6 +2,8 @@ import { useEffect, useMemo, useState, type Dispatch, type DragEvent as ReactDra
 import { defaultProjectColor, type PriorityEntry, type ProjectColor, type WorkplaceMarkerColor } from "./appSettings";
 import { moveItemRelative, type DropPosition } from "./reorder";
 import { TaskNote } from "./TaskNote";
+import { FixedStartTimeField } from "./FixedStartTimeField";
+import { getFixedTimeValidationError } from "./fixedSchedule";
 
 export type Project = {
   id: number;
@@ -41,6 +43,7 @@ export type RoutineTemplate = {
   dateRule: RoutineDateRule;
   workplaceId: string | null;
   nonWorkingPolicy: "skip" | "previous" | "next";
+  fixedStartTime?: string | null;
 };
 
 export const initialWorkplaces = ["職場", "自宅"];
@@ -371,7 +374,7 @@ export function RoutineManagementView({ routines, setRoutines, workplaces, delet
   const openNewRoutine = () => {
     const defaultProject = projects.find((project) => !project.isEnded);
     if (!defaultProject) return;
-    setEditingRoutine({ id: Date.now(), name: "", projectId: defaultProject.id, tags: [], priorityId: defaultPriorityId, estimate: defaultTaskEstimateMinutes, note: "", dateRule: { type: "daily" }, workplaceId: null, nonWorkingPolicy: "skip" });
+    setEditingRoutine({ id: Date.now(), name: "", projectId: defaultProject.id, tags: [], priorityId: defaultPriorityId, estimate: defaultTaskEstimateMinutes, note: "", dateRule: { type: "daily" }, workplaceId: null, nonWorkingPolicy: "skip", fixedStartTime: null });
     setIsCreating(true);
   };
 
@@ -439,13 +442,14 @@ export function RoutineManagementView({ routines, setRoutines, workplaces, delet
         <select value={dateFilter} onChange={(event) => setDateFilter(event.target.value)} aria-label="日付条件で絞り込み"><option value="all">すべての日付条件</option>{dateFilterOptions.map(({ value, label }) => <option key={value} value={value}>{label}</option>)}</select>
         <select value={workplaceFilter} onChange={(event) => setWorkplaceFilter(event.target.value)} aria-label="作業場所で絞り込み"><option value="all">すべての作業場所</option><option value="any">場所を問わない</option>{workplaces.map((place) => <option key={place} value={place}>{place}</option>)}</select>
       </div>
-      <div className="routine-table-wrap"><table className="routine-table"><thead><tr><th className="drag-column" aria-label="並べ替え" /><th className="task-name-column">タスクテンプレート</th><th className="task-note-column">メモ</th><th>日付条件</th><th>作業場所</th><th>非稼働日の扱い</th><th>優先度</th><th>操作</th></tr></thead><tbody>
+      <div className="routine-table-wrap"><table className="routine-table"><thead><tr><th className="drag-column" aria-label="並べ替え" /><th className="task-name-column">タスクテンプレート</th><th className="task-note-column">メモ</th><th>開始時刻</th><th>日付条件</th><th>作業場所</th><th>非稼働日の扱い</th><th>優先度</th><th>操作</th></tr></thead><tbody>
         {filteredRoutines.map((routine) => {
           const dropPosition = routineDropIndicator?.routineId === routine.id ? routineDropIndicator.position : null;
           return <tr key={routine.id} className={`${draggedRoutineId === routine.id ? "dragging-row" : ""} ${dropPosition ? `drag-drop-${dropPosition}` : ""}`} onDragOver={(event) => handleRoutineDragOver(event, routine.id)} onDrop={(event) => handleRoutineDrop(event, routine.id)}>
             <td className="drag-cell"><button type="button" className="drag-reorder-handle" draggable={canReorderRoutines} disabled={!canReorderRoutines} aria-label={`${routine.name}の順序を変更`} title={canReorderRoutines ? "ドラッグして順序変更" : "絞り込み中は並べ替えできません"} onDragStart={(event) => handleRoutineDragStart(event, routine.id)} onDragEnd={clearRoutineDrag}>⠿</button></td>
             <td className="task-name-column"><div className="routine-task-name" title={routine.name}>{routine.name}</div><div className="routine-task-meta">{getProjectLabel(projects, routine.projectId)} ・ {routine.estimate}分{routine.tags.length > 0 ? ` ・ ${routine.tags.map((tag) => `${tag}${deletedTags.includes(tag) ? "（削除済み）" : ""}`).join("、")}` : ""}</div></td>
             <td className="task-note-column"><TaskNote note={routine.note} /></td>
+            <td>{routine.fixedStartTime ?? <span className="muted-text">未設定</span>}</td>
             <td><span className="routine-condition-pill">{dateRuleDescription(routine.dateRule)}</span></td>
             <td>{routine.workplaceId ? `${routine.workplaceId}${deletedWorkplaces.includes(routine.workplaceId) ? "（削除済み）" : ""}` : <span className="muted-text">場所を問わない</span>}</td>
             <td>{nonWorkingPolicyLabels[routine.nonWorkingPolicy]}</td>
@@ -493,6 +497,7 @@ function emptyDateRule(type: RoutineDateRule["type"]): RoutineDateRule {
 function RoutineDialog({ routine, isCreating, projects, priorities, workplaces, deletedWorkplaces, onSave, onDelete, onClose }: RoutineDialogProps) {
   const [draft, setDraft] = useState(routine);
   const [tagInput, setTagInput] = useState(routine.tags.join(", "));
+  const [error, setError] = useState("");
   const availableProjects = projects.filter((project) => !project.isEnded || project.id === routine.projectId);
   const availablePriorities = [...priorities].filter((priority) => !priority.isDeleted || priority.id === routine.priorityId).sort((left, right) => left.sortOrder - right.sortOrder);
 
@@ -501,6 +506,12 @@ function RoutineDialog({ routine, isCreating, projects, priorities, workplaces, 
 
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    const fixedTimeError = getFixedTimeValidationError(draft);
+    if (fixedTimeError) {
+      setError(fixedTimeError);
+      return;
+    }
+    setError("");
     onSave({ ...draft, tags: tagInput.split(",").map((tag) => tag.trim()).filter(Boolean) });
   };
 
@@ -522,6 +533,7 @@ function RoutineDialog({ routine, isCreating, projects, priorities, workplaces, 
     <label className="form-field"><span>タスク名 <i>*</i></span><input required autoFocus value={draft.name} onChange={(event) => setDraft({ ...draft, name: event.target.value })} placeholder="例：週次の予定を確認する" /></label>
     <div className="form-row"><label className="form-field"><span>プロジェクト</span><select value={draft.projectId} onChange={(event) => setDraft({ ...draft, projectId: Number(event.target.value) })}>{availableProjects.map((project) => <option key={project.id} value={project.id}>{project.name}{project.isEnded ? "（終了）" : ""}</option>)}</select></label><label className="form-field"><span>優先度</span><select value={draft.priorityId} onChange={(event) => setDraft({ ...draft, priorityId: Number(event.target.value) })}>{availablePriorities.map((priority) => <option key={priority.id} value={priority.id}>{priority.name}{priority.isDeleted ? "（削除済み）" : ""}</option>)}</select></label></div>
     <div className="form-row"><label className="form-field"><span>見積もり（分）</span><input type="number" min="1" value={draft.estimate} onChange={(event) => setDraft({ ...draft, estimate: Math.max(1, Number(event.target.value)) })} /></label><label className="form-field"><span>タグ <small>カンマ区切り</small></span><input value={tagInput} onChange={(event) => setTagInput(event.target.value)} placeholder="確認, 月次" /></label></div>
+    <FixedStartTimeField value={draft.fixedStartTime} onChange={(fixedStartTime) => setDraft({ ...draft, fixedStartTime })} />
     <label className="form-field"><span>備考（メモ）</span><textarea rows={2} value={draft.note} onChange={(event) => setDraft({ ...draft, note: event.target.value })} placeholder="タスクに引き継ぐメモ" /></label>
     <div className="form-section-title"><h3>適用条件</h3><span>日付条件は1つ設定できます</span></div>
     <label className="form-field"><span>日付条件</span><select value={draft.dateRule.type} onChange={(event) => setDateRuleType(event.target.value as RoutineDateRule["type"])}>{Object.entries(dateRuleLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>
@@ -530,6 +542,7 @@ function RoutineDialog({ routine, isCreating, projects, priorities, workplaces, 
     {dateRule.type === "year-date" && <div className="form-row"><label className="form-field"><span>月</span><select value={dateRule.month} onChange={(event) => updateDateRule({ ...dateRule, month: Number(event.target.value) })}>{Array.from({ length: 12 }, (_, index) => <option value={index + 1} key={index}>{index + 1}月</option>)}</select></label><label className="form-field"><span>日</span><select value={dateRule.day} onChange={(event) => updateDateRule({ ...dateRule, day: Number(event.target.value) })}>{Array.from({ length: 31 }, (_, index) => <option value={index + 1} key={index}>{index + 1}日</option>)}</select></label></div>}
     <label className="form-field"><span>作業場所</span><select value={draft.workplaceId ?? "any"} onChange={(event) => setDraft({ ...draft, workplaceId: event.target.value === "any" ? null : event.target.value })}><option value="any">場所を問わない</option>{draft.workplaceId && deletedWorkplaces.includes(draft.workplaceId) && <option value={draft.workplaceId} disabled>{draft.workplaceId}（削除済み）</option>}{workplaces.map((place) => <option value={place} key={place}>{place}のみ</option>)}</select></label>
     <label className="form-field"><span>該当日が非稼働日の場合</span><select value={draft.nonWorkingPolicy} onChange={(event) => setDraft({ ...draft, nonWorkingPolicy: event.target.value as RoutineTemplate["nonWorkingPolicy"] })}><option value="skip">タスクを追加しない</option><option value="previous">前稼働日に前倒し</option><option value="next">翌稼働日に延期</option></select></label>
+    {error && <p className="task-form-error" role="alert">{error}</p>}
     <div className="dialog-footer">{onDelete && <button type="button" className="delete-button" onClick={() => onDelete(routine)}>削除</button>}<span className="required-note">{onDelete ? "メモ：Enterで改行／Ctrl+Enterで確定（その他はEnterで確定）" : <><i>*</i> 必須項目 ・ メモ：Enterで改行／Ctrl+Enterで確定（その他はEnterで確定）</>}</span><div><button type="button" className="cancel-button" onClick={onClose}>キャンセル</button><button type="submit" className="primary-button">{isCreating ? "追加する" : "変更を保存"}</button></div></div>
   </form></div>;
 }

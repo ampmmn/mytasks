@@ -3,6 +3,8 @@ import type { PriorityEntry } from "./appSettings";
 import type { Project } from "./AdminViews";
 import { moveItemRelative, type DropPosition } from "./reorder";
 import { TaskNote } from "./TaskNote";
+import { FixedStartTimeField } from "./FixedStartTimeField";
+import { getFixedTimeValidationError } from "./fixedSchedule";
 import "./taskSets.css";
 
 export type TaskSetTask = {
@@ -13,6 +15,7 @@ export type TaskSetTask = {
   priorityId: number;
   estimate: number;
   note: string;
+  fixedStartTime?: string | null;
 };
 
 export type TaskSet = {
@@ -61,7 +64,7 @@ export function TaskSetManagementView({ taskSets, setTaskSets, projects, priorit
     const itemIds = taskSets.flatMap((item) => item.tasks.map((task) => task.id));
     setEditingTask({
       taskSetId: taskSet.id,
-      task: { id: nextId(itemIds), name: "", projectId: project.id, tags: [], priorityId: defaultPriorityId, estimate: defaultTaskEstimateMinutes, note: "" },
+      task: { id: nextId(itemIds), name: "", projectId: project.id, tags: [], priorityId: defaultPriorityId, estimate: defaultTaskEstimateMinutes, note: "", fixedStartTime: null },
     });
   };
 
@@ -149,14 +152,15 @@ export function TaskSetManagementView({ taskSets, setTaskSets, projects, priorit
             <button type="button" className="task-set-delete" onClick={() => deleteSet(taskSet)}>削除</button>
           </div>
         </div>
-        {taskSet.tasks.length > 0 ? <div className="routine-table-wrap"><table className="routine-table task-set-table"><thead><tr><th className="drag-column" aria-label="並べ替え" /><th className="task-name-column">タスク</th><th className="task-note-column">メモ</th><th>プロジェクト</th><th>優先度</th><th>見積もり</th><th>操作</th></tr></thead><tbody>
+        {taskSet.tasks.length > 0 ? <div className="routine-table-wrap"><table className="routine-table task-set-table"><thead><tr><th className="drag-column" aria-label="並べ替え" /><th className="task-name-column">タスク</th><th className="task-note-column">メモ</th><th>開始時刻</th><th>プロジェクト</th><th>優先度</th><th>見積もり</th><th>操作</th></tr></thead><tbody>
           {taskSet.tasks.map((task) => {
             const priority = priorities.find((item) => item.id === task.priorityId);
             const dropPosition = taskDropIndicator?.taskSetId === taskSet.id && taskDropIndicator.taskId === task.id ? taskDropIndicator.position : null;
             return <tr key={task.id} className={`${draggedTask?.taskSetId === taskSet.id && draggedTask.taskId === task.id ? "dragging-row" : ""} ${dropPosition ? `drag-drop-${dropPosition}` : ""}`} onDragOver={(event) => handleTaskDragOver(event, taskSet.id, task.id)} onDrop={(event) => handleTaskDrop(event, taskSet.id, task.id)}>
               <td className="drag-cell"><button type="button" className="drag-reorder-handle" draggable aria-label={`${task.name}の順序を変更`} title="ドラッグして順序変更" onDragStart={(event) => handleTaskDragStart(event, taskSet.id, task.id)} onDragEnd={clearTaskDrag}>⠿</button></td>
               <td className="task-name-column"><div className="routine-task-name" title={task.name}>{task.name}</div>{task.tags.length > 0 && <div className="routine-task-meta">{task.tags.join("、")}</div>}</td>
-              <td className="task-note-column"><TaskNote note={task.note} /></td>
+               <td className="task-note-column"><TaskNote note={task.note} /></td>
+               <td>{task.fixedStartTime ?? <span className="muted-text">未設定</span>}</td>
               <td>{getProjectLabel(projects, task.projectId)}</td>
               <td>{priority ? `${priority.name}${priority.isDeleted ? "（削除済み）" : ""}` : "不明"}</td>
               <td>{task.estimate}分</td>
@@ -201,12 +205,18 @@ function TaskSetTaskDialog({ task, projects, priorities, onSave, onClose }: {
 }) {
   const [draft, setDraft] = useState(task);
   const [tagInput, setTagInput] = useState(task.tags.join(", "));
+  const [error, setError] = useState("");
   const availableProjects = projects.filter((project) => !project.isEnded || project.id === task.projectId);
   const availablePriorities = [...priorities].filter((priority) => !priority.isDeleted || priority.id === task.priorityId).sort((left, right) => left.sortOrder - right.sortOrder);
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const name = draft.name.trim();
     if (!name) return;
+    const fixedTimeError = getFixedTimeValidationError(draft);
+    if (fixedTimeError) {
+      setError(fixedTimeError);
+      return;
+    }
     onSave({ ...draft, name, tags: tagInput.split(",").map((tag) => tag.trim()).filter(Boolean) });
   };
 
@@ -220,7 +230,9 @@ function TaskSetTaskDialog({ task, projects, priorities, onSave, onClose }: {
     <label className="form-field"><span>タスク名 <i>*</i></span><input required autoFocus value={draft.name} onChange={(event) => setDraft({ ...draft, name: event.target.value })} placeholder="例：状況を確認する" /></label>
     <div className="form-row"><label className="form-field"><span>プロジェクト</span><select value={draft.projectId} onChange={(event) => setDraft({ ...draft, projectId: Number(event.target.value) })}>{availableProjects.map((project) => <option key={project.id} value={project.id}>{project.name}{project.isEnded ? "（終了）" : ""}</option>)}</select></label><label className="form-field"><span>優先度</span><select value={draft.priorityId} onChange={(event) => setDraft({ ...draft, priorityId: Number(event.target.value) })}>{availablePriorities.map((priority) => <option key={priority.id} value={priority.id}>{priority.name}{priority.isDeleted ? "（削除済み）" : ""}</option>)}</select></label></div>
     <div className="form-row"><label className="form-field"><span>見積もり（分）</span><input type="number" min="1" value={draft.estimate} onChange={(event) => setDraft({ ...draft, estimate: Math.max(1, Number(event.target.value)) })} /></label><label className="form-field"><span>タグ <small>カンマ区切り</small></span><input value={tagInput} onChange={(event) => setTagInput(event.target.value)} placeholder="確認, 申請" /></label></div>
+    <FixedStartTimeField value={draft.fixedStartTime} onChange={(fixedStartTime) => setDraft({ ...draft, fixedStartTime })} />
     <label className="form-field"><span>備考（メモ）</span><textarea rows={2} value={draft.note} onChange={(event) => setDraft({ ...draft, note: event.target.value })} placeholder="タスクに引き継ぐメモ" /></label>
+    {error && <p className="task-form-error" role="alert">{error}</p>}
     <div className="dialog-footer"><span className="required-note"><i>*</i> 必須項目 ・ メモ：Enterで改行／Ctrl+Enterで確定</span><div><button type="button" className="cancel-button" onClick={onClose}>キャンセル</button><button type="submit" className="primary-button">保存する</button></div></div>
   </form></div>;
 }

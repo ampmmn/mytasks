@@ -27,6 +27,14 @@
   font-size: calc(10px + 2pt);
 }
 
+.task-table .fixed-start-badge {
+  color: #5141ae;
+  background: #f0edfc;
+  border-radius: 4px;
+  padding: 1px 5px;
+  font-size: calc(8px + 2pt);
+}
+
 .task-table th:nth-child(3) {
   width: 80px;
 }
