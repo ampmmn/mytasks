@@ -282,9 +282,12 @@ function App() {
   const getTagLabel = (tag: string) => `${tag}${isDeletedTag(tag) ? "（削除済み）" : ""}`;
   const getProject = (projectId: number) => projects.find((project) => project.id === projectId);
   const getProjectLabel = (projectId: number) => getProjectLabelForId(projects, projectId);
-  const isReadOnly = selectedDate < localDate(today);
+  const isReadOnly = selectedDate < localDate(currentTime);
+  const isFutureDate = selectedDate > localDate(currentTime);
   const isNonWorkingDate = nonWorkingDates.has(selectedDate);
   const canAddTasks = !isReadOnly && !isNonWorkingDate;
+  const canLoadTaskTemplates = canAddTasks && !isFutureDate;
+  const canChangeTaskStatus = !isReadOnly && !isFutureDate && !isNonWorkingDate;
   const setNonWorkingDates = (nextDates: Set<string>) => {
     const todayDate = localDate(new Date());
     const newlyMarkedToday = !nonWorkingDates.has(todayDate) && nextDates.has(todayDate);
@@ -651,13 +654,13 @@ function App() {
   };
 
   const updateStatus = (task: TaskEntry) => {
-    if (isReadOnly || isNonWorkingDate) return;
+    if (!canChangeTaskStatus) return;
     if (task.status === "未着手" || task.status === "中断") startTask(task);
     else if (task.status === "作業中") pauseTask(task);
   };
 
   const startTask = (task: TaskEntry) => {
-    if (isReadOnly || isNonWorkingDate || task.isDeferred || task.status === "完了" || task.status === "作業中") return;
+    if (!canChangeTaskStatus || task.isDeferred || task.status === "完了" || task.status === "作業中") return;
     const now = new Date().toISOString();
     const nowMilliseconds = Date.parse(now);
     setTaskExecutions((current) => {
@@ -681,7 +684,7 @@ function App() {
   };
 
   const pauseTask = (task: TaskEntry) => {
-    if (isReadOnly || isNonWorkingDate || task.isDeferred || task.status !== "作業中") return;
+    if (!canChangeTaskStatus || task.isDeferred || task.status !== "作業中") return;
     const now = new Date().toISOString();
     const nowMilliseconds = Date.parse(now);
     setTaskExecutions((current) => current.flatMap((execution) => {
@@ -692,7 +695,7 @@ function App() {
   };
 
   const finishTask = (task: TaskEntry) => {
-    if (isReadOnly || isNonWorkingDate || task.isDeferred) return;
+    if (!canChangeTaskStatus || task.isDeferred) return;
     const now = new Date().toISOString();
     setTaskExecutions((current) => {
       const activeIndex = current.findIndex((execution) => execution.taskId === task.id && execution.status === "作業中" && execution.endedAt === null);
@@ -820,12 +823,12 @@ function App() {
   };
 
   const openRoutineLoad = () => {
-    if (!canAddTasks) return;
+    if (!canLoadTaskTemplates) return;
     setIsRoutineLoadOpen(true);
   };
 
   const confirmRoutineLoad = () => {
-    if (!canAddTasks) return;
+    if (!canLoadTaskTemplates) return;
     const largestExistingTaskId = Object.keys(taskEntities).reduce((maximum, id) => Math.max(maximum, Number(id)), 0);
     const nextTaskId = Math.max(Date.now() * 100, largestExistingTaskId) + 1;
     const newTasks = routineLoadOccurrences.filter((occurrence) => !occurrence.loaded).map(({ routine, scheduledDate }, index): Task => ({
@@ -858,7 +861,7 @@ function App() {
   };
 
   const confirmTaskSetLoad = (taskSetId: number, selectedTaskIds: number[]) => {
-    if (!canAddTasks) return;
+    if (!canLoadTaskTemplates) return;
     const taskSet = taskSets.find((item) => item.id === taskSetId);
     if (!taskSet) return;
     const selectedItems = taskSet.tasks.filter((item) => selectedTaskIds.includes(item.id));
@@ -1327,7 +1330,7 @@ function App() {
         {activeView === "今日のタスク" ? <>
           <section className="page-heading">
             <div className="heading-copy"><h1>{selectedDate === localDate(today) ? "今日のタスク" : `${dateLabel}のタスク`}{isNonWorkingDate && <span className="nonworking-date-badge">非稼働日</span>}</h1></div>
-            <div className="page-heading-actions"><button className="secondary-button routine-load-trigger" onClick={openRoutineLoad} disabled={!canAddTasks} title={isNonWorkingDate ? "非稼働日のためロードできません" : isPersistentApplication ? "Ctrl+L" : "Alt+L"}>↻ タスクをロード</button><button className="primary-button" onClick={openNewTask} disabled={!canAddTasks || activeProjects.length === 0} title={isNonWorkingDate ? "非稼働日のため追加できません" : undefined}><span className="button-plus">＋</span>タスクを追加</button></div>
+            <div className="page-heading-actions"><button className="secondary-button routine-load-trigger" onClick={openRoutineLoad} disabled={!canLoadTaskTemplates} title={isNonWorkingDate ? "非稼働日のためロードできません" : isFutureDate ? "将来日のためロードできません" : isPersistentApplication ? "Ctrl+L" : "Alt+L"}>↻ タスクをロード</button><button className="primary-button" onClick={openNewTask} disabled={!canAddTasks || activeProjects.length === 0} title={isNonWorkingDate ? "非稼働日のため追加できません" : undefined}><span className="button-plus">＋</span>タスクを追加</button></div>
           </section>
 
           <section className="date-toolbar">
@@ -1369,11 +1372,11 @@ function App() {
                 <td><span className={`priority ${getPriorityRankClass(task.priorityId)}`}>{getPriorityRankIndicator(task.priorityId)}<span>{getPriorityLabel(task.priorityId)}</span></span></td>
                 <td className="estimate-cell">◷ <span>{task.estimate}分</span></td><td className="time-cell forecast-time-cell">{forecastTimes.get(task.id)?.start ?? "—"}</td><td className="time-cell forecast-time-cell">{forecastTimes.get(task.id)?.end ?? "—"}</td><td className="time-cell">{task.start || "—"}</td><td className="time-cell">{task.end || "—"}</td>
                 <td><span className={`status-pill status-${task.status}`}>{task.status === "作業中" && <i />}{task.status}</span></td>
-                <td className="row-actions"><button className="row-action-button" disabled={isReadOnly || isNonWorkingDate || task.isDeferred || task.status === "完了"} onClick={() => updateStatus(task)} title={isNonWorkingDate ? "非稼働日のため状態を変更できません" : task.status === "作業中" ? "中断" : task.status === "完了" ? "完了済み" : "着手"}>{task.status === "作業中" ? "Ⅱ" : task.status === "完了" ? "✓" : "▶"}</button><button className="row-complete-button" disabled={isReadOnly || isNonWorkingDate || task.isDeferred || task.status === "完了"} onClick={() => finishTask(task)} title={isNonWorkingDate ? "非稼働日のため状態を変更できません" : "終了"}>✓</button><button className="row-more" disabled={isReadOnly} onClick={() => openTaskEditor(task)} aria-label="タスクを編集">···</button></td>
+                <td className="row-actions"><button className="row-action-button" disabled={!canChangeTaskStatus || task.isDeferred || task.status === "完了"} onClick={() => updateStatus(task)} title={isFutureDate ? "将来日のため状態を変更できません" : isNonWorkingDate ? "非稼働日のため状態を変更できません" : task.status === "作業中" ? "中断" : task.status === "完了" ? "完了済み" : "着手"}>{task.status === "作業中" ? "Ⅱ" : task.status === "完了" ? "✓" : "▶"}</button><button className="row-complete-button" disabled={!canChangeTaskStatus || task.isDeferred || task.status === "完了"} onClick={() => finishTask(task)} title={isFutureDate ? "将来日のため状態を変更できません" : isNonWorkingDate ? "非稼働日のため状態を変更できません" : "終了"}>✓</button><button className="row-more" disabled={isReadOnly} onClick={() => openTaskEditor(task)} aria-label="タスクを編集">···</button></td>
                </tr>;
                })}
             </tbody></table>
-            {visibleTasks.length === 0 && <div className="empty-state"><span>{tasks.length === 0 && !hasOnlyHiddenTasks ? "▤" : "⌕"}</span><strong>{hasOnlyHiddenTasks ? "完了・延期分は非表示です" : tasks.length === 0 ? "この日のタスクはありません" : "タスクが見つかりません"}</strong><p>{hasOnlyHiddenTasks ? "「完了・延期分を非表示」をオフにすると、該当タスクを表示できます。" : tasks.length === 0 ? "ルーチンタスクまたはタスクセットをロードするか、新しいタスクを追加してください。" : "検索条件を変えるか、新しいタスクを追加してください。"}</p>{tasks.length === 0 && !hasOnlyHiddenTasks ? !isReadOnly && <button onClick={openRoutineLoad} disabled={!canAddTasks}>タスクをロード</button> : !hasOnlyHiddenTasks && <button onClick={() => { setQuery(""); setSelectedProjectId(null); setSelectedTag(null); }}>検索条件をクリア</button>}</div>}
+             {visibleTasks.length === 0 && <div className="empty-state"><span>{tasks.length === 0 && !hasOnlyHiddenTasks ? "▤" : "⌕"}</span><strong>{hasOnlyHiddenTasks ? "完了・延期分は非表示です" : tasks.length === 0 ? "この日のタスクはありません" : "タスクが見つかりません"}</strong><p>{hasOnlyHiddenTasks ? "「完了・延期分を非表示」をオフにすると、該当タスクを表示できます。" : tasks.length === 0 ? "ルーチンタスクまたはタスクセットをロードするか、新しいタスクを追加してください。" : "検索条件を変えるか、新しいタスクを追加してください。"}</p>{tasks.length === 0 && !hasOnlyHiddenTasks ? !isReadOnly && <button onClick={openRoutineLoad} disabled={!canLoadTaskTemplates} title={isNonWorkingDate ? "非稼働日のためロードできません" : isFutureDate ? "将来日のためロードできません" : undefined}>タスクをロード</button> : !hasOnlyHiddenTasks && <button onClick={() => { setQuery(""); setSelectedProjectId(null); setSelectedTag(null); }}>検索条件をクリア</button>}</div>}
             </div>
             {!isReadOnly && <button className="add-task-row" onClick={openNewTask} disabled={isNonWorkingDate || activeProjects.length === 0}><span>＋</span>タスクを追加</button>}
             <div className="task-panel-footer"><span><span className="footer-dot" /> 見込時刻は作業中タスクを先頭に、休憩時間を除いて見積作業時間を加算</span><span>{isPersistentApplication ? "変更はSQLiteデータベースに保存" : "変更はブラウザー内の仮データに反映"}</span></div>
