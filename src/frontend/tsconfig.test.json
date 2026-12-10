@@ -1,0 +1,12 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "noEmit": false,
+    "noEmitOnError": true,
+    "outDir": ".test-build",
+    "rootDir": "src",
+    "incremental": false,
+    "allowImportingTsExtensions": false
+  },
+  "include": ["src/routineSchedule.ts"]
+}

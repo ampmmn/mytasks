@@ -43,7 +43,7 @@
       <LanguageStandard>stdcpp20</LanguageStandard>
       <AdditionalOptions>/utf-8 %(AdditionalOptions)</AdditionalOptions>
       <PreprocessorDefinitions>UNICODE;_UNICODE;NOMINMAX;%(PreprocessorDefinitions)</PreprocessorDefinitions>
-      <AdditionalIncludeDirectories>$(ProjectDir)..\src;$(ProjectDir)..\src\generated;$(ProjectDir)..\src\third_party\sqlite;$(ProjectDir)..\src\third_party\nlohmann;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(ProjectDir)..\src;$(ProjectDir)..\src\generated;$(ProjectDir)..\src\third_party\sqlite;$(ProjectDir)..\src\third_party\nlohmann;$(ProjectDir)third_party\googletest\googletest\include;$(ProjectDir)third_party\googletest\googletest;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <RuntimeLibrary Condition="'$(Configuration)'=='Debug'">MultiThreadedDebug</RuntimeLibrary>
       <RuntimeLibrary Condition="'$(Configuration)'=='Release'">MultiThreaded</RuntimeLibrary>
     </ClCompile>
@@ -54,6 +54,8 @@
   </ItemDefinitionGroup>
   <ItemGroup>
     <ClCompile Include="app_store_tests.cpp" />
+    <ClCompile Include="third_party\googletest\googletest\src\gtest-all.cc" />
+    <ClCompile Include="third_party\googletest\googletest\src\gtest_main.cc" />
     <ClCompile Include="..\src\app_store.cpp" />
     <ClCompile Include="..\src\http_server.cpp" />
     <ClCompile Include="..\src\third_party\sqlite\sqlite3.c">

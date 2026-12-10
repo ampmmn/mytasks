@@ -1,6 +1,7 @@
 /dist/
 /src/frontend/node_modules/
 /src/frontend/.vite/
+/src/frontend/.test-build/
 /src/frontend/dist/
 /src/frontend/*.tsbuildinfo
 /src/generated/

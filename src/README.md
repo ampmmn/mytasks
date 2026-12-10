@@ -26,11 +26,32 @@ Debugビルドでは、起動引数 `--database-path` で使用するSQLiteフ�
 
 このオプションはDebugビルド専用です。Releaseビルドで指定すると起動エラーになります。別のDBで起動する場合は、既に起動しているmytasksを先に終了してください。オプションを指定しない場合の保存先は従来どおりです。
 
-## 永続化テスト
+## テスト
 
-リポジトリルートでテスト用プロジェクトをビルドし、AppStoreの保存・再オープン後の読み戻し、正規化テーブルの同期、HTTP状態APIの保存・取得・セッション検証を確認できます。
+### フロントエンドのユニットテスト
+
+Node.js標準のテストランナーを使用します。TypeScriptのテスト対象をコンパイルしてからテストを実行します。追加のテスト用npmパッケージはなく、依存関係が復元済みであればテスト実行時にネットワーク通信は発生しません。
+
+```powershell
+npm.cmd --prefix src/frontend run test
+```
+
+テストは `src/frontend/tests/` に配置し、テスト対象モジュールを `tsconfig.test.json` のコンパイル対象に追加します。
+
+### バックエンドのGoogleTest
+
+GoogleTestのソースを `tests/third_party/googletest/` に同梱しています。MSBuildでテスト用プロジェクトをビルドするため、ビルド・実行時にネットワーク通信は発生しません。テストケースはGoogleTestの `TEST` マクロで追加します。
 
 ```powershell
 msbuild tests/app_store_tests.vcxproj /p:Configuration=Debug /p:Platform=x64
 dist/tests/app_store_tests.exe
 ```
+
+GoogleTestのテスト一覧や一部のテストだけを実行する場合は、次のように指定できます。
+
+```powershell
+dist/tests/app_store_tests.exe --gtest_list_tests
+dist/tests/app_store_tests.exe --gtest_filter="AppStorePersistence.*"
+```
+
+既存テストでは、AppStoreの保存・再オープン後の読み戻し、正規化テーブルの同期、HTTP状態APIの保存・取得・セッション検証を確認します。

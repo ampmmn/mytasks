@@ -1,6 +1,8 @@
 #include "app_store.h"
 #include "http_server.h"
 
+#include <gtest/gtest.h>
+
 #include <array>
 #include <chrono>
 #include <filesystem>
@@ -587,19 +589,28 @@ void RunHttpApiTest() {
 
 }
 
-int main() {
-    try {
-        WinsockSession winsock;
-        RunPersistenceTest();
-        RunApplicationSessionPersistenceTest();
-        RunSchemaVersionTest();
-        RunDatabaseErrorTest();
-        RunCorruptStateApiTest();
-        RunHttpApiTest();
-        std::cout << "AppStoreとHTTP APIの永続化テストに成功しました。\n";
-        return 0;
-    } catch (const std::exception& error) {
-        std::cerr << "AppStoreの永続化テストに失敗しました: " << error.what() << '\n';
-        return 1;
-    }
+TEST(AppStorePersistence, StateRoundTripAndNormalizedTables) {
+    RunPersistenceTest();
+}
+
+TEST(AppStorePersistence, ApplicationSessionRoundTrip) {
+    RunApplicationSessionPersistenceTest();
+}
+
+TEST(AppStorePersistence, SchemaVersionCompatibility) {
+    RunSchemaVersionTest();
+}
+
+TEST(AppStorePersistence, DatabaseOpenError) {
+    RunDatabaseErrorTest();
+}
+
+TEST(HttpServer, CorruptPersistedStateReturnsServerError) {
+    WinsockSession winsock;
+    RunCorruptStateApiTest();
+}
+
+TEST(HttpServer, StateApiAndSessionValidation) {
+    WinsockSession winsock;
+    RunHttpApiTest();
 }
