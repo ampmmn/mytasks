@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent as ReactDragEvent, type FormEvent } from "react";
 import { CalendarAdminView, RoutineManagementView, defaultWorkplace as initialDefaultWorkplace, initialProjects, initialRoutineTemplates, initialWorkplaces, type Project, type RoutineTemplate } from "./AdminViews";
-import { appSettings, defaultDatabasePath, initialBreakPeriods, initialDefaultPriorityId, initialPriorityEntries, isAppTheme, type AppTheme, type BreakPeriod, type PriorityEntry, type SettingsEntry } from "./appSettings";
+import { appSettings, defaultDatabasePath, initialBreakPeriods, initialDefaultPriorityId, initialPriorityEntries, isAppTheme, isWorkplaceMarkerColor, type AppTheme, type BreakPeriod, type PriorityEntry, type SettingsEntry, type WorkplaceMarkerColor, type WorkplaceSettingsEntry } from "./appSettings";
 import { AppSettingsView } from "./AppSettingsView";
 import { BackendUnavailableError, loadApplicationState, saveApplicationState, type PersistedAppState } from "./api";
 import "./appSettings.css";
@@ -71,7 +71,7 @@ const initialTagSettings: SettingsEntry[] = Array.from(new Set([
   ...initialRoutineTemplates.flatMap((routine) => routine.tags),
 ])).map((name, index) => ({ id: index + 1, name, isDeleted: false }));
 
-const initialWorkplaceSettings: SettingsEntry[] = initialWorkplaces.map((name, index) => ({ id: index + 1, name, isDeleted: false }));
+const initialWorkplaceSettings: WorkplaceSettingsEntry[] = initialWorkplaces.map((name, index) => ({ id: index + 1, name, isDeleted: false, markerColor: null }));
 
 const projectColors: Record<string, string> = {
   "mytasks 開発": "violet",
@@ -223,7 +223,7 @@ function App() {
   const [selectedTag, setSelectedTag] = useState<string | null>(null);
   const [sidebarTags, setSidebarTags] = useState<string[]>([]);
   const [activeView, setActiveView] = useState("今日のタスク");
-  const [workplaceSettings, setWorkplaceSettings] = useState<SettingsEntry[]>(initialWorkplaceSettings);
+  const [workplaceSettings, setWorkplaceSettings] = useState<WorkplaceSettingsEntry[]>(initialWorkplaceSettings);
   const [defaultWorkplace, setDefaultWorkplace] = useState(initialDefaultWorkplace);
   const [tagSettings, setTagSettings] = useState<SettingsEntry[]>(initialTagSettings);
   const [databasePath, setDatabasePath] = useState(defaultDatabasePath);
@@ -277,6 +277,7 @@ function App() {
   const sortedWorkplaceSettings = [...activeWorkplaceSettings, ...workplaceSettings.filter((workplace) => workplace.isDeleted).sort((left, right) => left.name.localeCompare(right.name, "ja"))];
   const activeWorkplaces = activeWorkplaceSettings.map((workplace) => workplace.name);
   const deletedWorkplaceNames = workplaceSettings.filter((workplace) => workplace.isDeleted).map((workplace) => workplace.name);
+  const workplaceMarkerColors = Object.fromEntries(workplaceSettings.map((workplace) => [workplace.name, workplace.markerColor ?? null]));
   const deletedTagNames = tagSettings.filter((tag) => tag.isDeleted).map((tag) => tag.name);
   const isDeletedTag = (tag: string) => deletedTagNames.includes(tag);
   const getTagLabel = (tag: string) => `${tag}${isDeletedTag(tag) ? "（削除済み）" : ""}`;
@@ -391,7 +392,7 @@ function App() {
           setPriorityEntries((state.priorityEntries ?? initialPriorityEntries) as PriorityEntry[]);
           setDefaultPriorityId(state.defaultPriorityId ?? initialDefaultPriorityId);
           setBreakPeriods((state.breakPeriods ?? initialBreakPeriods) as BreakPeriod[]);
-          setWorkplaceSettings((state.workplaceSettings ?? initialWorkplaceSettings) as SettingsEntry[]);
+          setWorkplaceSettings(((state.workplaceSettings ?? initialWorkplaceSettings) as (SettingsEntry & { markerColor?: unknown })[]).map((workplace) => ({ ...workplace, markerColor: isWorkplaceMarkerColor(workplace.markerColor) ? workplace.markerColor : null })));
           setDefaultWorkplace(state.defaultWorkplace || initialDefaultWorkplace);
           setTagSettings((state.tagSettings ?? []) as SettingsEntry[]);
           setStoredNonWorkingDates(new Set(state.nonWorkingDates ?? []));
@@ -1198,12 +1199,13 @@ function App() {
     setProjects((current) => current.map((project) => project.id === projectId ? { ...project, isEnded: false } : project));
   };
   const addWorkplace = (name: string) => {
-    setWorkplaceSettings((current) => [...current, { id: Math.max(0, ...current.map((workplace) => workplace.id)) + 1, name, isDeleted: false }]);
+    setWorkplaceSettings((current) => [...current, { id: Math.max(0, ...current.map((workplace) => workplace.id)) + 1, name, isDeleted: false, markerColor: null }]);
   };
-  const renameWorkplace = (workplaceId: number, name: string) => {
+  const renameWorkplace = (workplaceId: number, name: string, markerColor?: WorkplaceMarkerColor | null) => {
     const workplace = workplaceSettings.find((item) => item.id === workplaceId);
     if (!workplace) return;
-    setWorkplaceSettings((current) => current.map((item) => item.id === workplaceId ? { ...item, name } : item));
+    setWorkplaceSettings((current) => current.map((item) => item.id === workplaceId ? { ...item, name, ...(markerColor !== undefined ? { markerColor } : {}) } : item));
+    if (name === workplace.name) return;
     setWorkplaceByDate((current) => Object.fromEntries(Object.entries(current).map(([date, value]) => [date, value === workplace.name ? name : value])));
     setRoutines((current) => current.map((routine) => routine.workplaceId === workplace.name ? { ...routine, workplaceId: name } : routine));
     if (defaultWorkplace === workplace.name) setDefaultWorkplace(name);
@@ -1381,7 +1383,7 @@ function App() {
             {!isReadOnly && <button className="add-task-row" onClick={openNewTask} disabled={isNonWorkingDate || activeProjects.length === 0}><span>＋</span>タスクを追加</button>}
             <div className="task-panel-footer"><span><span className="footer-dot" /> 見込時刻は作業中タスクを先頭に、休憩時間を除いて見積作業時間を加算</span><span>{isPersistentApplication ? "変更はSQLiteデータベースに保存" : "変更はブラウザー内の仮データに反映"}</span></div>
           </section>
-        </> : activeView === "カレンダー" ? <CalendarAdminView year={calendarYear} currentYear={currentTime.getFullYear()} onYearChange={setCalendarYear} selectedDate={calendarSelectedDate} onSelectedDateChange={setCalendarSelectedDate} nonWorkingDates={nonWorkingDates} setNonWorkingDates={setNonWorkingDates} workplaceByDate={workplaceByDate} setWorkplaceByDate={setWorkplaceByDate} workplaces={activeWorkplaces} deletedWorkplaces={deletedWorkplaceNames} defaultPlace={defaultWorkplace} /> : activeView === "ルーチンタスク" ? <RoutineManagementView routines={routines} setRoutines={setRoutines} workplaces={activeWorkplaces} deletedWorkplaces={deletedWorkplaceNames} deletedTags={deletedTagNames} projects={projects} priorities={priorityEntries} defaultPriorityId={defaultPriorityId} onTagsChanged={registerTags} defaultTaskEstimateMinutes={defaultTaskEstimateMinutes} /> : activeView === "タスクセット" ? <TaskSetManagementView taskSets={taskSets} setTaskSets={setTaskSets} projects={projects} priorities={priorityEntries} defaultPriorityId={defaultPriorityId} defaultTaskEstimateMinutes={defaultTaskEstimateMinutes} onTagsChanged={registerTags} /> : activeView === "アプリ設定" ? <AppSettingsView theme={theme} onThemeChange={setTheme} defaultPlannedEndTime={defaultPlannedEndTime} onDefaultPlannedEndTimeChange={setDefaultPlannedEndTime} defaultTaskEstimateMinutes={defaultTaskEstimateMinutes} onDefaultTaskEstimateMinutesChange={setDefaultTaskEstimateMinutes} priorities={priorityEntries} defaultPriorityId={defaultPriorityId} onDefaultPriorityChange={setDefaultPriorityId} onAddPriority={addPriority} onUpdatePriority={updatePriority} onDeletePriority={deletePriority} onRestorePriority={restorePriority} onMovePriority={movePriority} breakPeriods={breakPeriods} onAddBreakPeriod={addBreakPeriod} onUpdateBreakPeriod={updateBreakPeriod} onDeleteBreakPeriod={deleteBreakPeriod} workplaces={sortedWorkplaceSettings} defaultWorkplace={defaultWorkplace} onDefaultWorkplaceChange={setDefaultWorkplace} onAddWorkplace={addWorkplace} onRenameWorkplace={renameWorkplace} onDeleteWorkplace={deleteWorkplace} onRestoreWorkplace={restoreWorkplace} tags={tagSettings} onAddTag={addTag} onRenameTag={renameTag} onDeleteTag={deleteTag} onRestoreTag={restoreTag} databasePath={databasePath} onDatabasePathChange={setDatabasePath} /> : <section className="placeholder-view"><div className="placeholder-icon">▥</div><div className="eyebrow">COMING SOON</div><h1>レポート</h1><p>タスクの実施状況を振り返る画面を、これから一緒に考えていきましょう。</p><button className="secondary-button" onClick={() => setActiveView("今日のタスク")}>今日のタスクに戻る</button></section>}
+        </> : activeView === "カレンダー" ? <CalendarAdminView year={calendarYear} currentYear={currentTime.getFullYear()} onYearChange={setCalendarYear} selectedDate={calendarSelectedDate} onSelectedDateChange={setCalendarSelectedDate} nonWorkingDates={nonWorkingDates} setNonWorkingDates={setNonWorkingDates} workplaceByDate={workplaceByDate} workplaceMarkerColors={workplaceMarkerColors} setWorkplaceByDate={setWorkplaceByDate} workplaces={activeWorkplaces} deletedWorkplaces={deletedWorkplaceNames} defaultPlace={defaultWorkplace} /> : activeView === "ルーチンタスク" ? <RoutineManagementView routines={routines} setRoutines={setRoutines} workplaces={activeWorkplaces} deletedWorkplaces={deletedWorkplaceNames} deletedTags={deletedTagNames} projects={projects} priorities={priorityEntries} defaultPriorityId={defaultPriorityId} onTagsChanged={registerTags} defaultTaskEstimateMinutes={defaultTaskEstimateMinutes} /> : activeView === "タスクセット" ? <TaskSetManagementView taskSets={taskSets} setTaskSets={setTaskSets} projects={projects} priorities={priorityEntries} defaultPriorityId={defaultPriorityId} defaultTaskEstimateMinutes={defaultTaskEstimateMinutes} onTagsChanged={registerTags} /> : activeView === "アプリ設定" ? <AppSettingsView theme={theme} onThemeChange={setTheme} defaultPlannedEndTime={defaultPlannedEndTime} onDefaultPlannedEndTimeChange={setDefaultPlannedEndTime} defaultTaskEstimateMinutes={defaultTaskEstimateMinutes} onDefaultTaskEstimateMinutesChange={setDefaultTaskEstimateMinutes} priorities={priorityEntries} defaultPriorityId={defaultPriorityId} onDefaultPriorityChange={setDefaultPriorityId} onAddPriority={addPriority} onUpdatePriority={updatePriority} onDeletePriority={deletePriority} onRestorePriority={restorePriority} onMovePriority={movePriority} breakPeriods={breakPeriods} onAddBreakPeriod={addBreakPeriod} onUpdateBreakPeriod={updateBreakPeriod} onDeleteBreakPeriod={deleteBreakPeriod} workplaces={sortedWorkplaceSettings} defaultWorkplace={defaultWorkplace} onDefaultWorkplaceChange={setDefaultWorkplace} onAddWorkplace={addWorkplace} onRenameWorkplace={renameWorkplace} onDeleteWorkplace={deleteWorkplace} onRestoreWorkplace={restoreWorkplace} tags={tagSettings} onAddTag={addTag} onRenameTag={renameTag} onDeleteTag={deleteTag} onRestoreTag={restoreTag} databasePath={databasePath} onDatabasePathChange={setDatabasePath} /> : <section className="placeholder-view"><div className="placeholder-icon">▥</div><div className="eyebrow">COMING SOON</div><h1>レポート</h1><p>タスクの実施状況を振り返る画面を、これから一緒に考えていきましょう。</p><button className="secondary-button" onClick={() => setActiveView("今日のタスク")}>今日のタスクに戻る</button></section>}
       </main>
 
       {(editingTask || isCreating) && editingTask && <TaskDialog key={editingTask.id} task={editingTask} status={getTaskEntry(editingTask, selectedDate, taskExecutions).status} executions={taskExecutions.filter((execution) => execution.taskId === editingTask.id)} isCreating={isCreating} isReadOnlyView={isReadOnly && !isCreating} initialFocus={dialogFocus} projects={projects} priorities={priorityEntries} onSave={saveTask} onDelete={isCreating || isReadOnly ? undefined : deleteTask} onClose={() => { setEditingTask(null); setIsCreating(false); setInsertPosition(null); }} />}

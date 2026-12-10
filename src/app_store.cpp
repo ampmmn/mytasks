@@ -150,7 +150,7 @@ void AppStore::InitializeSchema() {
     }
     const int schemaVersion = sqlite3_column_int(versionStatement, 0);
     sqlite3_finalize(versionStatement);
-    if (schemaVersion > 4) {
+    if (schemaVersion > 5) {
         throw std::runtime_error("このデータベースのスキーマバージョンには対応していません。");
     }
 
@@ -297,7 +297,10 @@ void AppStore::InitializeSchema() {
         CREATE INDEX IF NOT EXISTS idx_task_deferrals_task_dates ON task_deferrals(task_id, from_date, to_date);
         CREATE INDEX IF NOT EXISTS idx_application_sessions_started_at ON application_sessions(started_at);
     )sql");
-        Execute("PRAGMA user_version = 4;");
+        if (schemaVersion < 5) {
+            Execute("ALTER TABLE workplaces ADD COLUMN marker_color TEXT CHECK (marker_color IS NULL OR marker_color IN ('red', 'orange', 'green', 'blue', 'purple', 'teal'));");
+        }
+        Execute("PRAGMA user_version = 5;");
         Execute("COMMIT;");
     } catch (...) {
         try { Execute("ROLLBACK;"); } catch (...) {}
@@ -465,7 +468,7 @@ void AppStore::SynchronizeNormalizedTables(const nlohmann::json& state) {
     }
 
     Execute("UPDATE workplaces SET is_deleted = 1;");
-    Statement workplaceStatement(database_, "INSERT INTO workplaces(id, name, is_deleted) VALUES(?1, ?2, ?3) ON CONFLICT(id) DO UPDATE SET name = excluded.name, is_deleted = excluded.is_deleted;");
+    Statement workplaceStatement(database_, "INSERT INTO workplaces(id, name, is_deleted, marker_color) VALUES(?1, ?2, ?3, ?4) ON CONFLICT(id) DO UPDATE SET name = excluded.name, is_deleted = excluded.is_deleted, marker_color = excluded.marker_color;");
     std::unordered_map<std::string, std::int64_t> workplaceIds;
     for (const auto& workplace : workplaces) {
         const auto id = IntegerValue(workplace, "id");
@@ -474,6 +477,9 @@ void AppStore::SynchronizeNormalizedTables(const nlohmann::json& state) {
         workplaceStatement.BindInteger(1, id);
         workplaceStatement.BindText(2, name);
         workplaceStatement.BindInteger(3, BooleanValue(workplace, "isDeleted") ? 1 : 0);
+        const auto markerColor = workplace.find("markerColor");
+        if (markerColor == workplace.end() || markerColor->is_null() || !markerColor->is_string()) workplaceStatement.BindNull(4);
+        else workplaceStatement.BindText(4, markerColor->get<std::string>());
         workplaceStatement.Run();
     }
 

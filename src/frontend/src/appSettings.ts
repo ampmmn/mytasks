@@ -41,3 +41,22 @@ export type SettingsEntry = {
   name: string;
   isDeleted: boolean;
 };
+
+export type WorkplaceMarkerColor = "red" | "orange" | "green" | "blue" | "purple" | "teal";
+
+export type WorkplaceSettingsEntry = SettingsEntry & {
+  markerColor: WorkplaceMarkerColor | null;
+};
+
+export const workplaceMarkerColorOptions: { value: WorkplaceMarkerColor | null; label: string }[] = [
+  { value: null, label: "無印" },
+  { value: "red", label: "赤" },
+  { value: "orange", label: "橙" },
+  { value: "green", label: "緑" },
+  { value: "blue", label: "青" },
+  { value: "purple", label: "紫" },
+  { value: "teal", label: "青緑" },
+];
+
+export const isWorkplaceMarkerColor = (value: unknown): value is WorkplaceMarkerColor =>
+  value === "red" || value === "orange" || value === "green" || value === "blue" || value === "purple" || value === "teal";

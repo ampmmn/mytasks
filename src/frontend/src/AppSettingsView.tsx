@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
-import type { AppTheme, BreakPeriod, PriorityEntry, SettingsEntry } from "./appSettings";
+import { workplaceMarkerColorOptions, type AppTheme, type BreakPeriod, type PriorityEntry, type SettingsEntry, type WorkplaceMarkerColor, type WorkplaceSettingsEntry } from "./appSettings";
 import { vacuumDatabase } from "./api";
 
 type ManagedNameListProps = {
@@ -13,9 +13,10 @@ type ManagedNameListProps = {
   onRestore: (id: number) => void;
   canDelete?: (entry: SettingsEntry) => boolean;
   accessory?: ReactNode;
+  renderEntryAccessory?: (entry: SettingsEntry) => ReactNode;
 };
 
-function ManagedNameList({ title, description, entries, addLabel, onAdd, onRename, onDelete, onRestore, canDelete, accessory }: ManagedNameListProps) {
+function ManagedNameList({ title, description, entries, addLabel, onAdd, onRename, onDelete, onRestore, canDelete, accessory, renderEntryAccessory }: ManagedNameListProps) {
   const [newName, setNewName] = useState("");
   const [editingId, setEditingId] = useState<number | null>(null);
   const [editingName, setEditingName] = useState("");
@@ -73,6 +74,7 @@ function ManagedNameList({ title, description, entries, addLabel, onAdd, onRenam
           <button type="button" className="cancel-button" onClick={() => { setEditingId(null); setError(""); }}>取消</button>
         </form> : <>
           <span className="settings-entry-name">{entry.name}</span>
+          {renderEntryAccessory?.(entry)}
           <div className="settings-entry-actions"><button type="button" className="text-button" onClick={() => { setEditingId(entry.id); setEditingName(entry.name); setError(""); }}>名前変更</button><button type="button" className="settings-delete-button" disabled={canDelete ? !canDelete(entry) : false} title={canDelete && !canDelete(entry) ? "少なくとも1件は登録が必要です。" : undefined} onClick={() => onDelete(entry.id)}>削除</button></div>
         </>}
       </li>)}
@@ -312,11 +314,11 @@ type AppSettingsViewProps = {
   onAddBreakPeriod: (name: string, startTime: string, endTime: string) => void;
   onUpdateBreakPeriod: (id: number, name: string, startTime: string, endTime: string) => void;
   onDeleteBreakPeriod: (id: number) => void;
-  workplaces: SettingsEntry[];
+  workplaces: WorkplaceSettingsEntry[];
   defaultWorkplace: string;
   onDefaultWorkplaceChange: (name: string) => void;
   onAddWorkplace: (name: string) => void;
-  onRenameWorkplace: (id: number, name: string) => void;
+  onRenameWorkplace: (id: number, name: string, markerColor?: WorkplaceMarkerColor | null) => void;
   onDeleteWorkplace: (id: number) => void;
   onRestoreWorkplace: (id: number) => void;
   tags: SettingsEntry[];
@@ -388,7 +390,12 @@ export function AppSettingsView({ theme, onThemeChange, defaultPlannedEndTime, o
 
       <BreakPeriodSettings periods={breakPeriods} onAdd={onAddBreakPeriod} onUpdate={onUpdateBreakPeriod} onDelete={onDeleteBreakPeriod} />
 
-      <ManagedNameList title="作業場所" description="カレンダーやルーチンタスクで使用します。デフォルトを先頭に、他は名前順で表示します。削除した場所は既存データに残ります。" entries={workplaces} addLabel="作業場所を追加" onAdd={onAddWorkplace} onRename={onRenameWorkplace} onDelete={onDeleteWorkplace} onRestore={onRestoreWorkplace} canDelete={() => activeWorkplaces.length > 1} accessory={<label className="settings-default-place"><span>デフォルト</span><select value={defaultWorkplace} onChange={(event) => onDefaultWorkplaceChange(event.target.value)}>{activeWorkplaces.map((place) => <option value={place.name} key={place.id}>{place.name}</option>)}</select></label>} />
+      <ManagedNameList title="作業場所" description="カレンダーやルーチンタスクで使用します。デフォルトの作業場所は常に無印です。削除した場所は既存データに残ります。" entries={workplaces} addLabel="作業場所を追加" onAdd={onAddWorkplace} onRename={onRenameWorkplace} onDelete={onDeleteWorkplace} onRestore={onRestoreWorkplace} canDelete={() => activeWorkplaces.length > 1} accessory={<label className="settings-default-place"><span>デフォルト</span><select value={defaultWorkplace} onChange={(event) => onDefaultWorkplaceChange(event.target.value)}>{activeWorkplaces.map((place) => <option value={place.name} key={place.id}>{place.name}</option>)}</select></label>} renderEntryAccessory={(entry) => {
+        const workplace = entry as WorkplaceSettingsEntry;
+        const isDefault = workplace.name === defaultWorkplace;
+        const markerColor = isDefault ? null : workplace.markerColor;
+        return <label className="workplace-marker-setting"><span className={`workplace-color-swatch ${markerColor ? `workplace-color-swatch--${markerColor}` : "is-unmarked"}`} aria-hidden="true" /><select aria-label={`${workplace.name}のカレンダー印`} value={markerColor ?? ""} disabled={isDefault} onChange={(event) => onRenameWorkplace(workplace.id, workplace.name, event.target.value ? event.target.value as WorkplaceMarkerColor : null)}>{workplaceMarkerColorOptions.map((option) => <option value={option.value ?? ""} key={option.label}>{option.label}</option>)}</select></label>;
+      }} />
 
       <ManagedNameList title="タグ一覧" description="タスクやルーチンタスクに付けるタグを管理します。既存のタグを変更すると、関連する項目にも反映されます。" entries={tags} addLabel="タグを追加" onAdd={onAddTag} onRename={onRenameTag} onDelete={onDeleteTag} onRestore={onRestoreTag} />
 

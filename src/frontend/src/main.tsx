@@ -13,6 +13,7 @@ import "./taskExecutionHistory.css";
 import "./taskListTypography.css";
 import "./taskNote.css";
 import "./themes.css";
+import "./workplaceMarkers.css";
 import "./taskExecutionStatus.css";
 import "./dailyTimeline.css";
 

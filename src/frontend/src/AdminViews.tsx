@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, type Dispatch, type DragEvent as ReactDragEvent, type FormEvent, type SetStateAction } from "react";
-import type { PriorityEntry } from "./appSettings";
+import type { PriorityEntry, WorkplaceMarkerColor } from "./appSettings";
 import { moveItemRelative, type DropPosition } from "./reorder";
 import { TaskNote } from "./TaskNote";
 
@@ -98,13 +98,14 @@ type CalendarAdminViewProps = {
   nonWorkingDates: Set<string>;
   setNonWorkingDates: (dates: Set<string>) => boolean;
   workplaceByDate: Record<string, string>;
+  workplaceMarkerColors: Record<string, WorkplaceMarkerColor | null>;
   setWorkplaceByDate: Dispatch<SetStateAction<Record<string, string>>>;
   workplaces: string[];
   deletedWorkplaces: string[];
   defaultPlace: string;
 };
 
-export function CalendarAdminView({ year, currentYear, onYearChange, selectedDate, onSelectedDateChange, nonWorkingDates, setNonWorkingDates, workplaceByDate, setWorkplaceByDate, workplaces, deletedWorkplaces, defaultPlace }: CalendarAdminViewProps) {
+export function CalendarAdminView({ year, currentYear, onYearChange, selectedDate, onSelectedDateChange, nonWorkingDates, setNonWorkingDates, workplaceByDate, workplaceMarkerColors, setWorkplaceByDate, workplaces, deletedWorkplaces, defaultPlace }: CalendarAdminViewProps) {
   const [yearDraft, setYearDraft] = useState(String(year));
   const [selectedWeekdays, setSelectedWeekdays] = useState<number[]>([]);
   const [weekdayAction, setWeekdayAction] = useState<"nonworking" | "working" | "workplace">("nonworking");
@@ -236,7 +237,7 @@ export function CalendarAdminView({ year, currentYear, onYearChange, selectedDat
 
       <section className="calendar-admin-layout">
         <div className="admin-card annual-calendar-card">
-          <div className="admin-card-heading calendar-heading"><div><h2>{year}年</h2><p>{isReadOnlyYear ? "過去年のため閲覧のみです。" : "日付を選択して稼働状況と作業場所を編集できます。"}</p></div><div className="calendar-legend"><span><i className="legend-working" />稼働日</span><span><i className="legend-nonworking" />非稼働日</span></div></div>
+          <div className="admin-card-heading calendar-heading"><div><h2>{year}年</h2><p>{isReadOnlyYear ? "過去年のため閲覧のみです。" : "日付を選択して稼働状況と作業場所を編集できます。"}</p></div><div className="calendar-legend"><span><i className="legend-working" />稼働日</span><span><i className="legend-nonworking" />非稼働日</span>{Object.entries(workplaceMarkerColors).filter(([place, markerColor]) => place !== defaultPlace && markerColor).map(([place, markerColor]) => <span key={place}><i className={`legend-workplace-marker workplace-color-swatch--${markerColor}`} />{place}</span>)}</div></div>
           <div className="annual-calendar-grid">
             {Array.from({ length: 12 }, (_, month) => <div className="calendar-month" key={month}>
               <h3>{month + 1}月</h3>
@@ -247,9 +248,10 @@ export function CalendarAdminView({ year, currentYear, onYearChange, selectedDat
                   const date = makeDateKey(year, month, day);
                   const isNonWorking = nonWorkingDates.has(date);
                   const isSelected = selectedDate === date;
-                  const hasWorkplace = Boolean(workplaceByDate[date]);
-                  return <button type="button" key={date} className={`calendar-day ${isNonWorking ? "nonworking" : "working"} ${isSelected ? "selected" : ""} ${hasWorkplace ? "has-workplace" : ""}`} onClick={() => onSelectedDateChange(date)} aria-label={`${date}${isNonWorking ? " 非稼働日" : " 稼働日"}${workplaceByDate[date] ? ` ${workplaceByDate[date]}` : ""}`} title={workplaceByDate[date] ?? (isNonWorking ? "非稼働日" : "稼働日")}>
-                    <span>{day}</span>{hasWorkplace && <i />}
+                  const dateWorkplace = workplaceByDate[date];
+                  const markerColor = dateWorkplace && dateWorkplace !== defaultPlace ? workplaceMarkerColors[dateWorkplace] : null;
+                  return <button type="button" key={date} className={`calendar-day ${isNonWorking ? "nonworking" : "working"} ${isSelected ? "selected" : ""} ${markerColor ? `has-workplace workplace-marker-${markerColor}` : ""}`} onClick={() => onSelectedDateChange(date)} aria-label={`${date}${isNonWorking ? " 非稼働日" : " 稼働日"}${dateWorkplace ? ` ${dateWorkplace}` : ""}`} title={dateWorkplace ?? (isNonWorking ? "非稼働日" : "稼働日")}>
+                    <span>{day}</span>{markerColor && <i aria-hidden="true" />}
                   </button>;
                 })}
               </div>

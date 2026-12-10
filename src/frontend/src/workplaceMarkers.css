@@ -1,0 +1,115 @@
+.app-shell {
+  --workplace-marker-red: #dc2626;
+  --workplace-marker-orange: #d97706;
+  --workplace-marker-green: #16a34a;
+  --workplace-marker-blue: #2563eb;
+  --workplace-marker-purple: #9333ea;
+  --workplace-marker-teal: #0891b2;
+}
+
+.app-shell[data-theme="dark"] {
+  --workplace-marker-red: #f87171;
+  --workplace-marker-orange: #fbbf24;
+  --workplace-marker-green: #4ade80;
+  --workplace-marker-blue: #60a5fa;
+  --workplace-marker-purple: #c084fc;
+  --workplace-marker-teal: #22d3ee;
+}
+
+.app-shell[data-theme="zenburn"] {
+  --workplace-marker-red: #d78787;
+  --workplace-marker-orange: #e0af68;
+  --workplace-marker-green: #a3be8c;
+  --workplace-marker-blue: #81a1c1;
+  --workplace-marker-purple: #b48ead;
+  --workplace-marker-teal: #83b9b8;
+}
+
+.calendar-day.workplace-marker-red i,
+.workplace-color-swatch--red {
+  background-color: var(--workplace-marker-red);
+}
+
+.calendar-day.workplace-marker-orange i,
+.workplace-color-swatch--orange {
+  background-color: var(--workplace-marker-orange);
+}
+
+.calendar-day.workplace-marker-green i,
+.workplace-color-swatch--green {
+  background-color: var(--workplace-marker-green);
+}
+
+.calendar-day.workplace-marker-blue i,
+.workplace-color-swatch--blue {
+  background-color: var(--workplace-marker-blue);
+}
+
+.calendar-day.workplace-marker-purple i,
+.workplace-color-swatch--purple {
+  background-color: var(--workplace-marker-purple);
+}
+
+.calendar-day.workplace-marker-teal i,
+.workplace-color-swatch--teal {
+  background-color: var(--workplace-marker-teal);
+}
+
+.workplace-marker-setting {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+}
+
+.workplace-marker-setting select {
+  width: 76px;
+  height: 29px;
+  border: 1px solid #e5e5ed;
+  border-radius: 6px;
+  background: #fff;
+  padding: 0 6px;
+  color: #56576a;
+  font-size: 10px;
+}
+
+.workplace-marker-setting select:disabled {
+  opacity: .7;
+}
+
+.workplace-color-swatch {
+  width: 10px;
+  height: 10px;
+  flex: none;
+  border-radius: 50%;
+}
+
+.workplace-color-swatch.is-unmarked {
+  border: 1px dashed #a0a1af;
+  background: transparent;
+}
+
+.calendar-legend {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  white-space: normal;
+}
+
+.calendar-legend .legend-workplace-marker {
+  width: 7px;
+  height: 7px;
+  flex: none;
+  border-radius: 50%;
+}
+
+.app-shell[data-theme="dark"] .workplace-marker-setting select,
+.app-shell[data-theme="zenburn"] .workplace-marker-setting select {
+  border-color: var(--theme-border);
+  background-color: var(--theme-surface-raised);
+  color: var(--theme-text);
+}
+
+.app-shell[data-theme="dark"] .workplace-color-swatch.is-unmarked,
+.app-shell[data-theme="zenburn"] .workplace-color-swatch.is-unmarked {
+  border-color: var(--theme-muted);
+}
