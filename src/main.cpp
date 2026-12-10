@@ -117,6 +117,7 @@ void BringExistingWindowToFront() {
     }
     if (!existingWindow) return;
     if (IsIconic(existingWindow)) ShowWindow(existingWindow, SW_RESTORE);
+    else if (IsZoomed(existingWindow)) ShowWindow(existingWindow, SW_SHOWMAXIMIZED);
     else ShowWindow(existingWindow, SW_SHOW);
     SetForegroundWindow(existingWindow);
 }
