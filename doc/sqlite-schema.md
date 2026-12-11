@@ -1,0 +1,459 @@
+# SQLiteデータベーススキーマ
+
+## 概要
+
+本書は、MyTasksが設定・タスク状態の保存に使用するSQLiteデータベースのスキーマを記載する。対象は `src/app_store.cpp` のスキーマ初期化処理と移行処理を適用した後の定義である。
+
+| 項目 | 内容 |
+| --- | --- |
+| データベースファイル | `%USERPROFILE%\.config\mytasks\data.sqlite3` |
+| 現行スキーマバージョン | 7（`PRAGMA user_version`） |
+| テーブル数 | 20 |
+| 外部キー制約 | 接続時に `PRAGMA foreign_keys = ON` を設定 |
+
+SQLiteの型は列に宣言された型を記載する。SQLiteは動的型付けのため、宣言型は格納値の厳密な型制約を意味しない。`INTEGER` の真偽値は通常 `0`（偽）または `1`（真）で保存する。日時・日付・時刻は `TEXT` として保存する。
+
+## テーブル一覧
+
+列の制約欄では、`PK` は主キー、`FK` は外部キー、`NOT NULL` はNULL不可、`UNIQUE` は一意制約、`CHECK` は検査制約を表す。記載のない列制約はない。既定値がない列には既定値を補わない。
+
+### マスターデータ
+
+#### `projects` — プロジェクト
+
+プロジェクト名や説明、終了状態、表示色を保持する。終了は論理的に管理する。
+
+| 列 | 型 | 制約・既定値 | 用途 |
+| --- | --- | --- | --- |
+| `id` | INTEGER | PK | プロジェクトID |
+| `name` | TEXT | NOT NULL | プロジェクト名 |
+| `description` | TEXT | NOT NULL、既定値 `''` | 説明 |
+| `is_ended` | INTEGER | NOT NULL、既定値 `0` | 終了状態 |
+| `color` | TEXT | NULL可、CHECK: NULLまたは `violet` / `blue` / `orange` / `green` / `teal` / `red` / `pink` / `gray` | プロジェクトの表示色。スキーマv6で追加 |
+
+#### `priorities` — 優先度
+
+優先度の名称、説明、表示順、論理削除状態を保持する。
+
+| 列 | 型 | 制約・既定値 | 用途 |
+| --- | --- | --- | --- |
+| `id` | INTEGER | PK | 優先度ID |
+| `name` | TEXT | NOT NULL | 優先度名 |
+| `description` | TEXT | NOT NULL、既定値 `''` | 説明 |
+| `sort_order` | INTEGER | NOT NULL | 表示順 |
+| `is_deleted` | INTEGER | NOT NULL、既定値 `0` | 論理削除状態 |
+
+#### `tags` — タグ
+
+タグ名と論理削除状態を保持する。
+
+| 列 | 型 | 制約・既定値 | 用途 |
+| --- | --- | --- | --- |
+| `id` | INTEGER | PK | タグID |
+| `name` | TEXT | NOT NULL | タグ名 |
+| `is_deleted` | INTEGER | NOT NULL、既定値 `0` | 論理削除状態 |
+
+#### `workplaces` — 作業場所
+
+作業場所名、論理削除状態、カレンダー上のマーカー色を保持する。
+
+| 列 | 型 | 制約・既定値 | 用途 |
+| --- | --- | --- | --- |
+| `id` | INTEGER | PK | 作業場所ID |
+| `name` | TEXT | NOT NULL | 作業場所名 |
+| `is_deleted` | INTEGER | NOT NULL、既定値 `0` | 論理削除状態 |
+| `marker_color` | TEXT | NULL可、CHECK: NULLまたは `red` / `orange` / `green` / `blue` / `purple` / `teal` | カレンダーに表示する色。スキーマv5で追加 |
+
+### タスクと記録
+
+#### `tasks` — タスク本体
+
+日付をまたいで識別されるタスク本体を保持する。予定日と表示順は `task_assignments`、実行状態・履歴は `task_executions` で管理する。
+
+| 列 | 型 | 制約・既定値 | 用途 |
+| --- | --- | --- | --- |
+| `id` | INTEGER | PK | タスクID |
+| `name` | TEXT | NOT NULL | タスク名 |
+| `project_id` | INTEGER | NOT NULL、FK → `projects.id` | 所属プロジェクト |
+| `priority_id` | INTEGER | NOT NULL、FK → `priorities.id` | 優先度 |
+| `estimate_minutes` | INTEGER | NOT NULL | 見積時間（分） |
+| `note` | TEXT | NOT NULL、既定値 `''` | 備考 |
+| `is_deleted` | INTEGER | NOT NULL、既定値 `0` | 論理削除状態 |
+| `routine_id` | INTEGER | NULL可、FK → `routine_templates.id` | 作成元ルーチン。通常タスクではNULL |
+| `routine_scheduled_date` | TEXT | NULL可 | ルーチン上の発生日（`YYYY-MM-DD`） |
+| `fixed_start_time` | TEXT | NULL可。スキーマv7で追加 | 固定開始時刻 |
+
+#### `task_tags` — タスクとタグの関連
+
+タスクとタグの多対多関連を保持する。
+
+| 列 | 型 | 制約・既定値 | 用途 |
+| --- | --- | --- | --- |
+| `task_id` | INTEGER | PK（複合）、NOT NULL、FK → `tasks.id` | タスクID |
+| `tag_id` | INTEGER | PK（複合）、NOT NULL、FK → `tags.id` | タグID |
+
+#### `task_assignments` — タスクの日付割当
+
+タスクの割当日と、その日の一覧における表示順を保持する。`task_id` が主キーのため、一つのタスクに同時に設定できる割当は一件。
+
+| 列 | 型 | 制約・既定値 | 用途 |
+| --- | --- | --- | --- |
+| `task_id` | INTEGER | PK、FK → `tasks.id` | タスクID |
+| `assigned_date` | TEXT | NOT NULL | 割当日（`YYYY-MM-DD`） |
+| `display_order` | INTEGER | NOT NULL | 同日の表示順 |
+
+#### `task_executions` — タスク実行記録
+
+タスクの実行ごとの日付、開始・終了日時、結果を保持する。`project_id` はスキーマv6で追加された任意の参照。
+
+| 列 | 型 | 制約・既定値 | 用途 |
+| --- | --- | --- | --- |
+| `id` | INTEGER | PK | 実行記録ID |
+| `task_id` | INTEGER | NOT NULL、FK → `tasks.id` | 対象タスク |
+| `work_date` | TEXT | NOT NULL | 実行日（`YYYY-MM-DD`） |
+| `started_at` | TEXT | NULL可 | 開始日時 |
+| `ended_at` | TEXT | NULL可 | 終了日時 |
+| `result` | TEXT | NOT NULL | 実行結果（例: 作業中、中断、完了に対応する値） |
+| `project_id` | INTEGER | NULL可、FK → `projects.id`。スキーマv6で追加 | 実行時点のプロジェクトID |
+
+#### `task_deferrals` — タスク延期記録
+
+タスクの延期元・延期先の日付と延期日時を、延期ごとに保持する。
+
+| 列 | 型 | 制約・既定値 | 用途 |
+| --- | --- | --- | --- |
+| `id` | INTEGER | PK | 延期記録ID |
+| `task_id` | INTEGER | NOT NULL、FK → `tasks.id` | 対象タスク |
+| `from_date` | TEXT | NOT NULL | 延期元の日付（`YYYY-MM-DD`） |
+| `to_date` | TEXT | NOT NULL | 延期先の日付（`YYYY-MM-DD`） |
+| `deferred_at` | TEXT | NOT NULL | 延期した日時 |
+
+### ルーチン
+
+#### `routine_templates` — ルーチンテンプレート
+
+繰り返しタスクの内容、日付条件、作業場所条件、非稼働日の扱いを保持する。
+
+| 列 | 型 | 制約・既定値 | 用途 |
+| --- | --- | --- | --- |
+| `id` | INTEGER | PK | ルーチンID |
+| `name` | TEXT | NOT NULL | ルーチン名 |
+| `project_id` | INTEGER | NOT NULL、FK → `projects.id` | プロジェクト |
+| `priority_id` | INTEGER | NOT NULL、FK → `priorities.id` | 優先度 |
+| `estimate_minutes` | INTEGER | NOT NULL | 見積時間（分） |
+| `note` | TEXT | NOT NULL、既定値 `''` | 備考 |
+| `date_rule_json` | TEXT | NOT NULL | 適用日条件を表すJSON文字列 |
+| `workplace_id` | INTEGER | NULL可、FK → `workplaces.id` | 作業場所条件。NULLは場所を限定しない |
+| `nonworking_policy` | TEXT | NOT NULL | 該当日が非稼働日の場合の扱い |
+| `is_deleted` | INTEGER | NOT NULL、既定値 `0` | 論理削除状態 |
+| `fixed_start_time` | TEXT | NULL可。スキーマv7で追加 | 固定開始時刻 |
+
+#### `routine_tags` — ルーチンとタグの関連
+
+ルーチンテンプレートとタグの多対多関連を保持する。
+
+| 列 | 型 | 制約・既定値 | 用途 |
+| --- | --- | --- | --- |
+| `routine_id` | INTEGER | PK（複合）、NOT NULL、FK → `routine_templates.id` | ルーチンID |
+| `tag_id` | INTEGER | PK（複合）、NOT NULL、FK → `tags.id` | タグID |
+
+### タスクセット
+
+#### `task_sets` — タスクセット
+
+名前付きタスクセットと論理削除状態を保持する。
+
+| 列 | 型 | 制約・既定値 | 用途 |
+| --- | --- | --- | --- |
+| `id` | INTEGER | PK | タスクセットID |
+| `name` | TEXT | NOT NULL | セット名 |
+| `is_deleted` | INTEGER | NOT NULL、既定値 `0` | 論理削除状態 |
+
+#### `task_set_items` — タスクセット項目
+
+セットに登録されたタスク内容、所属セット、表示順、論理削除状態を保持する。
+
+| 列 | 型 | 制約・既定値 | 用途 |
+| --- | --- | --- | --- |
+| `id` | INTEGER | PK | セット項目ID |
+| `task_set_id` | INTEGER | NOT NULL、FK → `task_sets.id` | 所属セット |
+| `name` | TEXT | NOT NULL | タスク名 |
+| `project_id` | INTEGER | NOT NULL、FK → `projects.id` | プロジェクト |
+| `priority_id` | INTEGER | NOT NULL、FK → `priorities.id` | 優先度 |
+| `estimate_minutes` | INTEGER | NOT NULL | 見積時間（分） |
+| `note` | TEXT | NOT NULL、既定値 `''` | 備考 |
+| `sort_order` | INTEGER | NOT NULL | セット内の表示順 |
+| `is_deleted` | INTEGER | NOT NULL、既定値 `0` | 論理削除状態 |
+| `fixed_start_time` | TEXT | NULL可。スキーマv7で追加 | 固定開始時刻 |
+
+#### `task_set_item_tags` — セット項目とタグの関連
+
+タスクセット項目とタグの多対多関連を保持する。
+
+| 列 | 型 | 制約・既定値 | 用途 |
+| --- | --- | --- | --- |
+| `task_set_item_id` | INTEGER | PK（複合）、NOT NULL、FK → `task_set_items.id` | セット項目ID |
+| `tag_id` | INTEGER | PK（複合）、NOT NULL、FK → `tags.id` | タグID |
+
+### 設定
+
+#### `app_preferences` — アプリ既定設定
+
+既定の予定終業時刻、タスク見積時間、作業場所、優先度を保持する。`id = 1` の一行を使用する。
+
+| 列 | 型 | 制約・既定値 | 用途 |
+| --- | --- | --- | --- |
+| `id` | INTEGER | PK、CHECK: `id = 1` | 固定値1の設定行ID |
+| `default_planned_end_time` | TEXT | NOT NULL、既定値 `'17:30'` | 既定の予定終業時刻 |
+| `default_task_estimate_minutes` | INTEGER | NOT NULL、既定値 `30` | 既定のタスク見積時間（分） |
+| `default_workplace_id` | INTEGER | NULL可、FK → `workplaces.id` | 既定の作業場所 |
+| `default_priority_id` | INTEGER | NULL可、FK → `priorities.id` | 既定の優先度 |
+
+#### `calendar_day_settings` — 日付ごとのカレンダー設定
+
+日付ごとの非稼働状態、作業場所、予定終業時刻の上書きを保持する。設定がない日は、アプリ側で稼働日・既定値として扱う。
+
+| 列 | 型 | 制約・既定値 | 用途 |
+| --- | --- | --- | --- |
+| `calendar_date` | TEXT | PK | 対象日（`YYYY-MM-DD`） |
+| `is_nonworking` | INTEGER | NOT NULL、既定値 `0` | 非稼働日かどうか |
+| `workplace_id` | INTEGER | NULL可、FK → `workplaces.id` | 当日の作業場所 |
+| `planned_end_time` | TEXT | NULL可 | 既定値を上書きする予定終業時刻 |
+
+#### `break_periods` — 休憩時間帯
+
+休憩時間帯の名称、開始・終了時刻、繰り返し設定、論理削除状態を保持する。
+
+| 列 | 型 | 制約・既定値 | 用途 |
+| --- | --- | --- | --- |
+| `id` | INTEGER | PK | 休憩時間帯ID |
+| `name` | TEXT | NOT NULL | 名称 |
+| `start_time` | TEXT | NOT NULL | 開始時刻 |
+| `end_time` | TEXT | NOT NULL | 終了時刻 |
+| `repeats_daily` | INTEGER | NOT NULL、既定値 `1` | 毎日繰り返すかどうか |
+| `is_deleted` | INTEGER | NOT NULL、既定値 `0` | 論理削除状態 |
+
+### アプリ状態・履歴
+
+#### `app_state` — アプリ状態スナップショット
+
+フロントエンド状態全体のJSONスナップショットと更新日時を保持する。正規化テーブルの更新と同じトランザクションで保存される。`id = 1` の一行を使用する。
+
+| 列 | 型 | 制約・既定値 | 用途 |
+| --- | --- | --- | --- |
+| `id` | INTEGER | PK、CHECK: `id = 1` | 固定値1の状態行ID |
+| `snapshot_json` | TEXT | NOT NULL | 状態スナップショットのJSON文字列 |
+| `updated_at` | TEXT | NOT NULL、既定値 `CURRENT_TIMESTAMP` | 更新日時 |
+
+#### `window_placement` — ウィンドウ配置
+
+ウィンドウの位置・サイズと最大化状態を保持する。`id = 1` の一行を使用する。
+
+| 列 | 型 | 制約・既定値 | 用途 |
+| --- | --- | --- | --- |
+| `id` | INTEGER | PK、CHECK: `id = 1` | 固定値1の配置行ID |
+| `left` | INTEGER | NOT NULL | 左端座標 |
+| `top` | INTEGER | NOT NULL | 上端座標 |
+| `right` | INTEGER | NOT NULL | 右端座標 |
+| `bottom` | INTEGER | NOT NULL | 下端座標 |
+| `maximized` | INTEGER | NOT NULL、既定値 `0`、CHECK: `0` または `1` | 最大化状態 |
+
+#### `application_sessions` — アプリ起動セッション
+
+アプリの起動日時と終了日時を起動セッションごとに保持する。終了日時がNULLの場合は、終了記録がまだないセッションを表す。
+
+| 列 | 型 | 制約・既定値 | 用途 |
+| --- | --- | --- | --- |
+| `id` | INTEGER | PK | セッションID |
+| `started_at` | TEXT | NOT NULL | 起動日時 |
+| `ended_at` | TEXT | NULL可 | 終了日時 |
+
+## インデックス
+
+| インデックス | テーブル | 対象列 | 用途 |
+| --- | --- | --- | --- |
+| `idx_task_executions_task_date` | `task_executions` | `(task_id, work_date)` | タスクと実行日による実行記録の検索 |
+| `idx_task_deferrals_task_dates` | `task_deferrals` | `(task_id, from_date, to_date)` | タスクと延期元・延期先の日付による検索 |
+| `idx_application_sessions_started_at` | `application_sessions` | `(started_at)` | 起動日時によるセッション検索・並べ替え |
+
+## ER図
+
+図には列名と宣言型を示す。線は実装で定義されている外部キー制約を表し、列のNULL可否やその他の制約は上記のテーブル一覧を参照する。
+
+```mermaid
+erDiagram
+    app_preferences {
+        INTEGER id PK
+        TEXT default_planned_end_time
+        INTEGER default_task_estimate_minutes
+        INTEGER default_workplace_id
+        INTEGER default_priority_id
+    }
+    projects {
+        INTEGER id PK
+        TEXT name
+        TEXT description
+        INTEGER is_ended
+        TEXT color
+    }
+    priorities {
+        INTEGER id PK
+        TEXT name
+        TEXT description
+        INTEGER sort_order
+        INTEGER is_deleted
+    }
+    tags {
+        INTEGER id PK
+        TEXT name
+        INTEGER is_deleted
+    }
+    workplaces {
+        INTEGER id PK
+        TEXT name
+        INTEGER is_deleted
+        TEXT marker_color
+    }
+    routine_templates {
+        INTEGER id PK
+        TEXT name
+        INTEGER project_id FK
+        INTEGER priority_id FK
+        INTEGER estimate_minutes
+        TEXT note
+        TEXT date_rule_json
+        INTEGER workplace_id FK
+        TEXT nonworking_policy
+        INTEGER is_deleted
+        TEXT fixed_start_time
+    }
+    tasks {
+        INTEGER id PK
+        TEXT name
+        INTEGER project_id FK
+        INTEGER priority_id FK
+        INTEGER estimate_minutes
+        TEXT note
+        INTEGER is_deleted
+        INTEGER routine_id FK
+        TEXT routine_scheduled_date
+        TEXT fixed_start_time
+    }
+    task_tags {
+        INTEGER task_id PK, FK
+        INTEGER tag_id PK, FK
+    }
+    task_assignments {
+        INTEGER task_id PK, FK
+        TEXT assigned_date
+        INTEGER display_order
+    }
+    task_executions {
+        INTEGER id PK
+        INTEGER task_id FK
+        TEXT work_date
+        TEXT started_at
+        TEXT ended_at
+        TEXT result
+        INTEGER project_id FK
+    }
+    task_deferrals {
+        INTEGER id PK
+        INTEGER task_id FK
+        TEXT from_date
+        TEXT to_date
+        TEXT deferred_at
+    }
+    calendar_day_settings {
+        TEXT calendar_date PK
+        INTEGER is_nonworking
+        INTEGER workplace_id FK
+        TEXT planned_end_time
+    }
+    routine_tags {
+        INTEGER routine_id PK, FK
+        INTEGER tag_id PK, FK
+    }
+    task_sets {
+        INTEGER id PK
+        TEXT name
+        INTEGER is_deleted
+    }
+    task_set_items {
+        INTEGER id PK
+        INTEGER task_set_id FK
+        TEXT name
+        INTEGER project_id FK
+        INTEGER priority_id FK
+        INTEGER estimate_minutes
+        TEXT note
+        INTEGER sort_order
+        INTEGER is_deleted
+        TEXT fixed_start_time
+    }
+    task_set_item_tags {
+        INTEGER task_set_item_id PK, FK
+        INTEGER tag_id PK, FK
+    }
+    break_periods {
+        INTEGER id PK
+        TEXT name
+        TEXT start_time
+        TEXT end_time
+        INTEGER repeats_daily
+        INTEGER is_deleted
+    }
+    app_state {
+        INTEGER id PK
+        TEXT snapshot_json
+        TEXT updated_at
+    }
+    window_placement {
+        INTEGER id PK
+        INTEGER left
+        INTEGER top
+        INTEGER right
+        INTEGER bottom
+        INTEGER maximized
+    }
+    application_sessions {
+        INTEGER id PK
+        TEXT started_at
+        TEXT ended_at
+    }
+
+    workplaces o|--o| app_preferences : default_workplace
+    priorities o|--o| app_preferences : default_priority
+    projects ||--o{ routine_templates : project
+    priorities ||--o{ routine_templates : priority
+    workplaces o|--o{ routine_templates : workplace
+    projects ||--o{ tasks : project
+    priorities ||--o{ tasks : priority
+    routine_templates o|--o{ tasks : source_routine
+    tasks ||--o{ task_tags : task
+    tags ||--o{ task_tags : tag
+    tasks ||--o| task_assignments : assignment
+    tasks ||--o{ task_executions : execution
+    projects o|--o{ task_executions : execution_project
+    tasks ||--o{ task_deferrals : deferral
+    workplaces o|--o{ calendar_day_settings : workplace
+    routine_templates ||--o{ routine_tags : routine
+    tags ||--o{ routine_tags : tag
+    task_sets ||--o{ task_set_items : item
+    projects ||--o{ task_set_items : project
+    priorities ||--o{ task_set_items : priority
+    task_set_items ||--o{ task_set_item_tags : item
+    tags ||--o{ task_set_item_tags : tag
+```
+
+`app_state` はスナップショットと正規化テーブルを併用するが、両者の間に外部キー制約はない。`window_placement`、`application_sessions`、`break_periods` も他テーブルへの外部キーを持たない。ER図では外部キー制約のない概念上の関連を線で表していない。
+
+## 保存形式・補足
+
+- 日付は `YYYY-MM-DD` 形式、日時はUTCを含むテキスト形式で扱う。
+- 時刻や日時は `TEXT` 列に保存する。文字列書式に関する制約は、列定義上のCHECK制約としては設けていない。
+- タスク・ルーチン・タスクセットなどの削除状態は主に `is_deleted` による論理削除で表す。`projects` は `is_ended` で終了状態を表す。
+- `task_assignments` はタスク本体と別に日付割当を管理する。タスクを別の日に移動しても、タスク本体のIDを維持する。
+- `task_executions` の `project_id` は実行記録に保持する任意項目で、`tasks.project_id` とは独立して参照する。
+- 外部キー列に個別のインデックスがあるとは限らない。追加インデックスは上記「インデックス」に列挙した3件。
+- 新規DBではテーブル作成後に移行処理も実行され、最終的に `PRAGMA user_version = 7` となる。
