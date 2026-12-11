@@ -8,5 +8,5 @@
     "incremental": false,
     "allowImportingTsExtensions": false
   },
-  "include": ["src/routineSchedule.ts", "src/fixedSchedule.ts"]
+  "include": ["src/routineSchedule.ts", "src/fixedSchedule.ts", "src/taskFilters.ts"]
 }

@@ -13,6 +13,7 @@ import { TaskNote } from "./TaskNote";
 import { DailyTimeline } from "./DailyTimeline";
 import { FixedStartTimeField } from "./FixedStartTimeField";
 import { applyFixedTaskSchedule, findFixedTimeConflict, getFixedTimeValidationError, getTaskForecasts, normalizeFixedStartTimeForToday } from "./fixedSchedule";
+import { shouldHideCompletedTasks } from "./taskFilters";
 
 type Status = "未着手" | "作業中" | "中断" | "完了";
 type Task = {
@@ -283,6 +284,7 @@ function App() {
   const getProjectLabel = (projectId: number) => getProjectLabelForId(projects, projectId);
   const isReadOnly = selectedDate < localDate(currentTime);
   const isFutureDate = selectedDate > localDate(currentTime);
+  const isHideCompletedActive = shouldHideCompletedTasks(hideCompleted, selectedDate, localDate(currentTime));
   const isNonWorkingDate = nonWorkingDates.has(selectedDate);
   const canAddTasks = !isReadOnly && !isNonWorkingDate;
   const canLoadTaskTemplates = canAddTasks && !isFutureDate;
@@ -317,7 +319,7 @@ function App() {
       const task = taskEntities[deferral.taskId];
       return task && !task.isDeleted ? [{ ...getTaskEntry(task, selectedDate, taskExecutions), isDeferred: true as const, deferredToDate: deferral.toDate }] : [];
     });
-  const displayedTasks = hideCompleted ? tasks.filter((task) => task.status !== "完了") : [...tasks, ...deferredTasks];
+  const displayedTasks = isHideCompletedActive ? tasks.filter((task) => task.status !== "完了") : [...tasks, ...deferredTasks];
   const savedPlannedEndTime = plannedEndTimes[selectedDate];
   const plannedEndTime = savedPlannedEndTime && parseClockTime(savedPlannedEndTime) ? savedPlannedEndTime : defaultPlannedEndTime;
   const parsedPlannedEndTime = parseClockTime(plannedEndTime) ?? parseClockTime(defaultPlannedEndTime)!;
@@ -501,7 +503,7 @@ function App() {
   }), [displayedTasks, query, selectedProjectId, selectedTag, projects]);
   const canReorderTaskList = !isReadOnly && query.trim().length === 0 && selectedProjectId === null && selectedTag === null;
   const reorderableTaskIds = new Set(tasks
-    .filter((task) => !hideCompleted || task.status !== "完了")
+    .filter((task) => !isHideCompletedActive || task.status !== "完了")
     .map((task) => task.id));
 
   const handleTaskDragStart = (event: ReactDragEvent<HTMLButtonElement>, taskId: number) => {
@@ -533,7 +535,7 @@ function App() {
     const position = event.clientY < bounds.top + bounds.height / 2 ? "before" : "after";
     setTaskIdsByDate((current) => {
       const currentIds = current[selectedDate] ?? [];
-      const nextIds = hideCompleted
+      const nextIds = isHideCompletedActive
         ? moveItemRelativeAmongVisible(currentIds, draggedTaskId, task.id, (id) => id, (id) => reorderableTaskIds.has(id), position)
         : moveItemRelative(currentIds, draggedTaskId, task.id, (id) => id, position);
       return nextIds === currentIds ? current : { ...current, [selectedDate]: nextIds };
@@ -659,7 +661,7 @@ function App() {
   const totalEstimate = selectedDate === localDate(currentTime) && forecastCompletionTime
     ? Math.ceil((forecastCompletionTime.getTime() - currentTime.getTime()) / 60_000)
     : taskEstimateTotal;
-  const hasOnlyHiddenTasks = hideCompleted && visibleTasks.length === 0 && totalTaskCount > 0 && tasks.every((task) => task.status === "完了");
+  const hasOnlyHiddenTasks = isHideCompletedActive && visibleTasks.length === 0 && totalTaskCount > 0 && tasks.every((task) => task.status === "完了");
   const dateLabel = new Date(`${selectedDate}T00:00:00`).toLocaleDateString("ja-JP", {
     year: "numeric",
     month: "long",
@@ -1467,7 +1469,7 @@ function App() {
           <section ref={taskPanelRef} className="task-panel" aria-label="タスク一覧" tabIndex={-1}>
             <div className="task-panel-heading compact-task-header">
               <div className="task-panel-title"><h2>タスク一覧</h2><span className="task-total">{visibleTasks.length} 件</span></div>
-              <div className="task-toolbar compact-task-toolbar"><label className="search-box"><span>⌕</span><input ref={searchInputRef} value={query} onChange={(event) => setQuery(event.target.value)} placeholder="タスクを検索..." /><kbd>/</kbd></label><div className="task-toolbar-right"><label className="completed-toggle"><input type="checkbox" checked={hideCompleted} onChange={(event) => setHideCompleted(event.target.checked)} /><span className="toggle-track"><span /></span><span>完了・延期分を非表示</span></label><button className="filter-button" title="プロジェクト・タグで絞り込み" onClick={() => setSelectedProjectId(selectedProjectId === null ? activeProjects[0]?.id ?? null : null)}>☷<span>フィルター</span>{selectedProjectId !== null || selectedTag !== null ? <i /> : null}</button><button className="reorder-hint" title={canReorderTaskList ? "Shift+J/Kまたは左端の⠿をドラッグして順序変更" : isReadOnly ? "過去日は並べ替えできません" : "検索・絞り込み中は並べ替えできません"}>↕ <span>Shift+J/K</span></button></div></div>
+              <div className="task-toolbar compact-task-toolbar"><label className="search-box"><span>⌕</span><input ref={searchInputRef} value={query} onChange={(event) => setQuery(event.target.value)} placeholder="タスクを検索..." /><kbd>/</kbd></label><div className="task-toolbar-right"><label className="completed-toggle"><input type="checkbox" checked={isHideCompletedActive} disabled={isReadOnly} onChange={(event) => setHideCompleted(event.target.checked)} /><span className="toggle-track"><span /></span><span>完了・延期分を非表示</span></label><button className="filter-button" title="プロジェクト・タグで絞り込み" onClick={() => setSelectedProjectId(selectedProjectId === null ? activeProjects[0]?.id ?? null : null)}>☷<span>フィルター</span>{selectedProjectId !== null || selectedTag !== null ? <i /> : null}</button><button className="reorder-hint" title={canReorderTaskList ? "Shift+J/Kまたは左端の⠿をドラッグして順序変更" : isReadOnly ? "過去日は並べ替えできません" : "検索・絞り込み中は並べ替えできません"}>↕ <span>Shift+J/K</span></button></div></div>
             </div>
             <div className="task-table-wrap"><table className="task-table"><thead><tr><th className="drag-column" aria-label="並べ替え" /><th className="task-name-column">タスク</th><th className="task-note-column">メモ</th><th>プロジェクト</th><th>優先度</th><th>見積もり</th><th title="現在時刻から見積もり作業時間を順に加算">見込開始</th><th title="現在時刻から見積もり作業時間を順に加算">見込終了</th><th>開始</th><th>終了</th><th>状態</th><th aria-label="操作" /></tr></thead><tbody>
                {visibleTasks.map((task, index) => {
