@@ -49,6 +49,7 @@ export type RoutineTemplate = {
   nonWorkingPolicy: "skip" | "previous" | "next";
   fixedStartTime?: string | null;
   triggerAction?: TriggerAction;
+  noScreenLockInterrupt?: boolean;
 };
 
 export const initialWorkplaces = ["職場", "自宅"];
@@ -564,6 +565,7 @@ function RoutineDialog({ routine, isCreating, projects, priorities, workplaces, 
     <div className="form-row"><label className="form-field"><span>プロジェクト</span><select value={draft.projectId} onChange={(event) => setDraft({ ...draft, projectId: Number(event.target.value) })}>{availableProjects.map((project) => <option key={project.id} value={project.id}>{project.name}{project.isEnded ? "（終了）" : ""}</option>)}</select></label><label className="form-field"><span>優先度</span><select value={draft.priorityId} onChange={(event) => setDraft({ ...draft, priorityId: Number(event.target.value) })}>{availablePriorities.map((priority) => <option key={priority.id} value={priority.id}>{priority.name}{priority.isDeleted ? "（削除済み）" : ""}</option>)}</select></label></div>
     <div className="form-row"><label className="form-field"><span>見積もり（分）</span><input type="number" min="1" value={draft.estimate} onChange={(event) => setDraft({ ...draft, estimate: Math.max(1, Number(event.target.value)) })} /></label><label className="form-field"><span>タグ <small>カンマ区切り</small></span><input value={tagInput} onChange={(event) => setTagInput(event.target.value)} placeholder="確認, 月次" /></label></div>
     <FixedStartTimeField value={draft.fixedStartTime} onChange={(fixedStartTime) => setDraft({ ...draft, fixedStartTime })} />
+    <label className="task-option-toggle"><input type="checkbox" checked={Boolean(draft.noScreenLockInterrupt)} onChange={(event) => setDraft({ ...draft, noScreenLockInterrupt: event.target.checked })} /><span>スクリーンロック中も中断しない</span></label>
     <TriggerActionField value={draft.triggerAction} onChange={(triggerAction) => { setDraft({ ...draft, triggerAction: triggerAction ?? undefined }); setError(""); }} />
     <label className="form-field"><span>備考（メモ）</span><textarea rows={2} value={draft.note} onChange={(event) => setDraft({ ...draft, note: event.target.value })} placeholder="タスクに引き継ぐメモ" /></label>
     <div className="form-section-title"><h3>適用条件</h3><span>日付条件は1つ設定できます</span></div>

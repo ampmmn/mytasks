@@ -24,6 +24,7 @@ import { TriggerActionField } from "./TriggerActionField";
 import { TaskDialogTabBar } from "./TaskDialogTabBar";
 import { getTaskDialogFocusForKey, type TaskDialogFocus, type TaskDialogTab } from "./taskDialogTabs";
 import { cloneTriggerAction, describeTriggerAction, getTriggerActionTypeLabel, normalizeTriggerAction, validateTriggerAction, type TriggerAction } from "./triggerAction";
+import { reduceScreenLockEvent, type ScreenLockCandidate } from "./screenLock";
 
 type Status = "未着手" | "作業中" | "中断" | "完了";
 type Task = {
@@ -39,6 +40,7 @@ type Task = {
   taskSetItemId?: number;
   fixedStartTime?: string | null;
   triggerAction?: TriggerAction;
+  noScreenLockInterrupt?: boolean;
   isDeleted?: boolean;
 };
 
@@ -194,9 +196,20 @@ type ApplicationSession = {
   endedAt: string | null;
 };
 
+type WebViewHost = {
+  postMessage: (message: string) => void;
+  addEventListener?: (type: "message", listener: (event: MessageEvent) => void) => void;
+  removeEventListener?: (type: "message", listener: (event: MessageEvent) => void) => void;
+};
+
+const getWebViewHost = () => (window as Window & { chrome?: { webview?: WebViewHost } }).chrome?.webview;
+
 const postWarningState = (warningState: { idle: boolean; overrunTaskId: number | null; overrunTaskName: string }) => {
-  const webview = (window as Window & { chrome?: { webview?: { postMessage: (message: string) => void } } }).chrome?.webview;
-  webview?.postMessage(JSON.stringify({ type: "warning-state", ...warningState }));
+  getWebViewHost()?.postMessage(JSON.stringify({ type: "warning-state", ...warningState }));
+};
+
+const postScreenLockNotification = (message: string) => {
+  getWebViewHost()?.postMessage(JSON.stringify({ type: "screen-lock-notification", message }));
 };
 
 function App() {
@@ -256,6 +269,9 @@ function App() {
   const scrollModeRef = useRef<"page-top" | null>(null);
   const pendingShortcutRef = useRef<{ key: "g" | "d" | "z" | "t"; timeout: number; suppressDouble?: boolean } | null>(null);
   const persistenceAvailableRef = useRef(false);
+  const taskEntitiesRef = useRef(taskEntities);
+  const taskExecutionsRef = useRef(taskExecutions);
+  const screenLockStateRef = useRef<{ candidate: ScreenLockCandidate | null; interrupted: ScreenLockCandidate | null }>({ candidate: null, interrupted: null });
   const [persistenceReady, setPersistenceReady] = useState(false);
   const [isPersistentApplication, setIsPersistentApplication] = useState(false);
   const [startupError, setStartupError] = useState("");
@@ -382,6 +398,43 @@ function App() {
   useEffect(() => {
     const timer = window.setInterval(() => setCurrentTime(new Date()), 60_000);
     return () => window.clearInterval(timer);
+  }, []);
+
+  useEffect(() => {
+    taskEntitiesRef.current = taskEntities;
+  }, [taskEntities]);
+
+  useEffect(() => {
+    taskExecutionsRef.current = taskExecutions;
+  }, [taskExecutions]);
+
+  useEffect(() => {
+    const webview = getWebViewHost();
+    if (!webview?.addEventListener) return;
+
+    const handleScreenLockMessage = (event: MessageEvent) => {
+      const data = event.data as { type?: unknown; phase?: unknown; at?: unknown } | null;
+      if (!data || data.type !== "screen-lock" || typeof data.phase !== "string" || typeof data.at !== "string") return;
+      const phase = data.phase;
+      if (phase !== "locked" && phase !== "timeout" && phase !== "unlocked") return;
+      const timestamp = Date.parse(data.at);
+      if (!Number.isFinite(timestamp)) return;
+
+      const transition = reduceScreenLockEvent(
+        { executions: taskExecutionsRef.current, ...screenLockStateRef.current },
+        { phase, at: data.at, localDate: localDate(new Date(timestamp)) },
+        taskEntitiesRef.current,
+      );
+      screenLockStateRef.current = { candidate: transition.candidate, interrupted: transition.interrupted };
+      if (transition.executions !== taskExecutionsRef.current) {
+        taskExecutionsRef.current = transition.executions;
+        setTaskExecutions(transition.executions);
+      }
+      if (transition.notification) postScreenLockNotification(transition.notification);
+    };
+
+    webview.addEventListener("message", handleScreenLockMessage);
+    return () => webview.removeEventListener?.("message", handleScreenLockMessage);
   }, []);
 
   useEffect(() => {
@@ -1069,6 +1122,7 @@ function App() {
       note: routine.note,
       fixedStartTime: routine.fixedStartTime ?? null,
       triggerAction: cloneTriggerAction(routine.triggerAction),
+      noScreenLockInterrupt: routine.noScreenLockInterrupt ?? false,
       routineId: routine.id,
       routineScheduledDate: scheduledDate,
     }));
@@ -1119,6 +1173,7 @@ function App() {
       note: item.note,
       fixedStartTime: item.fixedStartTime ?? null,
       triggerAction: cloneTriggerAction(item.triggerAction),
+      noScreenLockInterrupt: item.noScreenLockInterrupt ?? false,
       taskSetItemId: item.id,
     }));
     const normalizedTasks = normalizeTasksToLoad(tasksToAdd);
@@ -1962,6 +2017,7 @@ function TaskDialog({ task, status, executions, isCreating, isReadOnlyView, isBa
       <div className="form-row"><label className="form-field"><span>プロジェクト</span><select disabled={isReadOnlyView} value={draft.projectId} onChange={(event) => setDraft({ ...draft, projectId: Number(event.target.value) })}>{availableProjects.map((project) => <option key={project.id} value={project.id}>{project.name}{project.isEnded ? "（終了）" : ""}</option>)}</select></label><label className="form-field"><span>優先度</span><select ref={prioritySelectRef} disabled={isReadOnlyView} value={draft.priorityId} onChange={(event) => setDraft({ ...draft, priorityId: Number(event.target.value) })}>{availablePriorities.map((priority) => <option key={priority.id} value={priority.id}>{priority.name}{priority.isDeleted ? "（削除済み）" : ""}</option>)}</select></label></div>
       <div className="form-row"><label className="form-field"><span>見積もり（分）</span><input ref={estimateInputRef} type="number" min="1" disabled={isReadOnlyView} value={draft.estimate} onChange={(event) => setDraft({ ...draft, estimate: Number(event.target.value) })} onInvalid={(event) => { setActiveTab("basic"); const input = event.currentTarget; requestAnimationFrame(() => input.focus()); }} /></label>{!isBacklogMode && <label className="form-field"><span>状態</span><input value={status} readOnly /></label>}</div>
       {!isBacklogMode && <FixedStartTimeField value={draft.fixedStartTime} disabled={isReadOnlyView} onChange={(fixedStartTime) => { setDraft({ ...draft, fixedStartTime }); setFixedTimeError(""); }} />}
+      {!isBacklogMode && <label className="task-option-toggle"><input type="checkbox" checked={Boolean(draft.noScreenLockInterrupt)} disabled={isReadOnlyView} onChange={(event) => setDraft({ ...draft, noScreenLockInterrupt: event.target.checked })} /><span>スクリーンロック中も中断しない</span></label>}
       {fixedTimeError && <p className="task-form-error" role="alert">{fixedTimeError}</p>}
       <label className="form-field"><span>タグ <small>カンマ区切り</small></span><input ref={tagInputRef} readOnly={isReadOnlyView} value={tagInput} onChange={(event) => setTagInput(event.target.value)} placeholder="設計, 集中" /></label>
       <label className="form-field"><span>備考（メモ）</span><textarea ref={noteInputRef} rows={2} readOnly={isReadOnlyView} value={draft.note} onChange={(event) => setDraft({ ...draft, note: event.target.value })} placeholder="タスクの補足情報" /></label>

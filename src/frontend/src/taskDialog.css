@@ -8,7 +8,8 @@
   margin: 8px 0 12px;
 }
 
-.fixed-start-time-toggle {
+.fixed-start-time-toggle,
+.task-option-toggle {
   display: inline-flex;
   align-items: center;
   gap: 8px;
@@ -16,7 +17,8 @@
   font-size: 12px;
 }
 
-.fixed-start-time-toggle input {
+.fixed-start-time-toggle input,
+.task-option-toggle input {
   accent-color: #6e5bd4;
 }
 

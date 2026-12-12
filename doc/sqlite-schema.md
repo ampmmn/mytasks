@@ -7,7 +7,7 @@
 | 項目 | 内容 |
 | --- | --- |
 | データベースファイル | `%USERPROFILE%\.config\mytasks\data.sqlite3` |
-| 現行スキーマバージョン | 10（`PRAGMA user_version`） |
+| 現行スキーマバージョン | 11（`PRAGMA user_version`） |
 | テーブル数 | 23 |
 | 外部キー制約 | 接続時に `PRAGMA foreign_keys = ON` を設定 |
 
@@ -84,6 +84,7 @@ SQLiteの型は列に宣言された型を記載する。SQLiteは動的型付�
 | `task_set_item_id` | INTEGER | NULL可、FK → `task_set_items.id`。スキーマv8で追加 | 作成元タスクセット項目。通常タスク・ルーチン由来タスクではNULL |
 | `fixed_start_time` | TEXT | NULL可。スキーマv7で追加 | 固定開始時刻 |
 | `trigger_action_json` | TEXT | NULL可。スキーマv9で追加 | 着手時に実行するトリガーアクションを表すJSON文字列 |
+| `no_screen_lock_interrupt` | INTEGER | NOT NULL、既定値 `0`、CHECK: `0` または `1`。スキーマv10で追加 | スクリーンロック中に中断させないかどうか |
 
 #### `task_tags` — タスクとタグの関連
 
@@ -184,6 +185,7 @@ SQLiteの型は列に宣言された型を記載する。SQLiteは動的型付�
 | `is_deleted` | INTEGER | NOT NULL、既定値 `0` | 論理削除状態 |
 | `fixed_start_time` | TEXT | NULL可。スキーマv7で追加 | 固定開始時刻 |
 | `trigger_action_json` | TEXT | NULL可。スキーマv9で追加 | ロード時に作成タスクへ引き継ぐトリガーアクションのJSON文字列 |
+| `no_screen_lock_interrupt` | INTEGER | NOT NULL、既定値 `0`、CHECK: `0` または `1`。スキーマv10で追加 | ロード時に作成タスクへ引き継ぐスクリーンロック中断設定 |
 
 #### `routine_tags` — ルーチンとタグの関連
 
@@ -223,6 +225,7 @@ SQLiteの型は列に宣言された型を記載する。SQLiteは動的型付�
 | `is_deleted` | INTEGER | NOT NULL、既定値 `0` | 論理削除状態 |
 | `fixed_start_time` | TEXT | NULL可。スキーマv7で追加 | 固定開始時刻 |
 | `trigger_action_json` | TEXT | NULL可。スキーマv9で追加 | ロード時に作成タスクへ引き継ぐトリガーアクションのJSON文字列 |
+| `no_screen_lock_interrupt` | INTEGER | NOT NULL、既定値 `0`、CHECK: `0` または `1`。スキーマv10で追加 | ロード時に作成タスクへ引き継ぐスクリーンロック中断設定 |
 
 #### `task_set_item_tags` — セット項目とタグの関連
 
@@ -367,6 +370,7 @@ erDiagram
         INTEGER is_deleted
         TEXT fixed_start_time
         TEXT trigger_action_json
+        INTEGER no_screen_lock_interrupt
     }
     tasks {
         INTEGER id PK
@@ -381,6 +385,7 @@ erDiagram
         INTEGER task_set_item_id FK
         TEXT fixed_start_time
         TEXT trigger_action_json
+        INTEGER no_screen_lock_interrupt
     }
     task_tags {
         INTEGER task_id PK, FK
@@ -453,6 +458,7 @@ erDiagram
         INTEGER is_deleted
         TEXT fixed_start_time
         TEXT trigger_action_json
+        INTEGER no_screen_lock_interrupt
     }
     task_set_item_tags {
         INTEGER task_set_item_id PK, FK
@@ -528,4 +534,5 @@ erDiagram
 - `backlog_bucket_items` は日付一覧に割り当てられていないバックログ内タスクを保持する。タスクを今日へ戻すと、この行は削除され `task_assignments` に割当が作成される。
 - `task_backlog_moves` は日付一覧からバックログへの移動通知に使用する。同日中にタスク一覧へ戻した場合は対応する行を削除する。
 - 外部キー列に個別のインデックスがあるとは限らない。追加インデックスは上記「インデックス」に列挙した5件。
-- 新規DBではテーブル作成後に移行処理も実行され、最終的に `PRAGMA user_version = 10` となる。
+- `no_screen_lock_interrupt` は、スクリーンロック中に中断させない場合に `1`、中断させる場合に `0` を保存する。タスク・ルーチン・タスクセット項目で同じ意味を持つ。
+- 新規DBではテーブル作成後に移行処理も実行され、最終的に `PRAGMA user_version = 11` となる。

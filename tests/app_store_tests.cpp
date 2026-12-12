@@ -203,6 +203,7 @@ Json CreateState() {
         {"fixedStartTime", "10:00"},
         {"taskSetItemId", 301},
         {"triggerAction", Json{{"type", "url"}, {"url", "https://example.com/task"}}},
+        {"noScreenLockInterrupt", true},
         {"isDeleted", false},
     };
     state["taskEntities"]["102"] = Json{
@@ -287,6 +288,7 @@ Json CreateState() {
         {"nonWorkingPolicy", "skip"},
         {"fixedStartTime", "11:00"},
         {"triggerAction", Json{{"type", "command"}, {"command", "C:\\Tools\\routine.exe"}, {"arguments", Json::array({"a b", "quote\"d"})}}},
+        {"noScreenLockInterrupt", true},
     }});
     state["taskSets"] = Json::array({Json{
         {"id", 201},
@@ -301,6 +303,7 @@ Json CreateState() {
             {"tags", Json::array({"tag"})},
             {"fixedStartTime", "13:00"},
             {"triggerAction", Json{{"type", "url"}, {"url", "https://example.com/set"}}},
+            {"noScreenLockInterrupt", true},
         }})},
     }});
     state["sidebarTags"] = Json::array({"tag"});
@@ -338,6 +341,10 @@ void RunPersistenceTest() {
         Expect(QueryInteger(executionDatabase, "SELECT bucket_id FROM backlog_bucket_items WHERE task_id = 102;") == 1, "バックログ内タスクの所属バケットが保存されていません。");
         Expect(QueryInteger(executionDatabase, "SELECT sort_order FROM backlog_bucket_items WHERE task_id = 103;") == 0, "バックログ内タスクの並び順が保存されていません。");
         Expect(QueryInteger(executionDatabase, "SELECT bucket_id FROM task_backlog_moves WHERE task_id = 104;") == 1, "バックログ移動履歴が正規化テーブルへ保存されていません。");
+        Expect(QueryInteger(executionDatabase, "SELECT no_screen_lock_interrupt FROM tasks WHERE id = 101;") == 1, "タスクのスクリーンロック中断設定が正規化テーブルへ保存されていません。");
+        Expect(QueryInteger(executionDatabase, "SELECT no_screen_lock_interrupt FROM routine_templates WHERE id = 401;") == 1, "ルーチンのスクリーンロック中断設定が正規化テーブルへ保存されていません。");
+        Expect(QueryInteger(executionDatabase, "SELECT no_screen_lock_interrupt FROM task_set_items WHERE id = 301;") == 1, "セット内タスクのスクリーンロック中断設定が正規化テーブルへ保存されていません。");
+        Expect(QueryInteger(executionDatabase, "SELECT no_screen_lock_interrupt FROM tasks WHERE id = 102;") == 0, "未設定タスクのスクリーンロック中断設定が既定値になっていません。");
         const auto loadedTrigger = store.LoadTaskTriggerAction(101);
         Expect(loadedTrigger.taskFound, "保存済みタスクのトリガーアクションを取得できません。");
         Expect(loadedTrigger.action.has_value() && *loadedTrigger.action == expected["taskEntities"]["101"]["triggerAction"], "タスクのトリガーアクションが保存内容と一致しません。");
@@ -507,7 +514,7 @@ void RunSchemaVersionTest() {
     const auto initialDatabasePath = std::filesystem::temp_directory_path() / (L"mytasks-schema-v0-test-" + std::to_wstring(uniqueSuffix) + L".sqlite3");
     const auto existingDatabasePath = std::filesystem::temp_directory_path() / (L"mytasks-schema-v4-test-" + std::to_wstring(uniqueSuffix) + L".sqlite3");
     const auto legacyExecutionDatabasePath = std::filesystem::temp_directory_path() / (L"mytasks-schema-v5-execution-test-" + std::to_wstring(uniqueSuffix) + L".sqlite3");
-    const auto newerDatabasePath = std::filesystem::temp_directory_path() / (L"mytasks-schema-v10-test-" + std::to_wstring(uniqueSuffix) + L".sqlite3");
+    const auto newerDatabasePath = std::filesystem::temp_directory_path() / (L"mytasks-schema-v12-test-" + std::to_wstring(uniqueSuffix) + L".sqlite3");
     std::error_code ignored;
     std::filesystem::remove(initialDatabasePath, ignored);
     std::filesystem::remove(existingDatabasePath, ignored);
@@ -524,7 +531,7 @@ void RunSchemaVersionTest() {
         Expect(!store.LoadState().has_value(), "初期スキーマ移行後に存在しない状態が返されました。");
     }
     if (sqlite3_open16(initialDatabasePath.c_str(), &database) != SQLITE_OK) throw std::runtime_error("初期スキーマ移行後のDBを開けません。");
-    Expect(QueryInteger(database, "PRAGMA user_version;") == 10, "初期スキーマがバージョン10へ移行されていません。");
+    Expect(QueryInteger(database, "PRAGMA user_version;") == 11, "初期スキーマがバージョン11へ移行されていません。");
     Expect(QueryInteger(database, "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'app_state';") == 1, "初期スキーマに状態テーブルがありません。");
     Expect(QueryInteger(database, "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'window_placement';") == 1, "初期スキーマにウィンドウ配置テーブルがありません。");
     Expect(QueryInteger(database, "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'task_set_items';") == 1, "初期スキーマにセット内タスクテーブルがありません。");
@@ -541,6 +548,9 @@ void RunSchemaVersionTest() {
     Expect(QueryInteger(database, "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'backlog_buckets';") == 1, "初期スキーマにバックログバケットテーブルがありません。");
     Expect(QueryInteger(database, "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'backlog_bucket_items';") == 1, "初期スキーマにバックログ内タスクテーブルがありません。");
     Expect(QueryInteger(database, "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'task_backlog_moves';") == 1, "初期スキーマにバックログ移動履歴テーブルがありません。");
+    Expect(QueryInteger(database, "SELECT COUNT(*) FROM pragma_table_info('tasks') WHERE name = 'no_screen_lock_interrupt';") == 1, "初期スキーマにタスクのスクリーンロック中断設定列がありません。");
+    Expect(QueryInteger(database, "SELECT COUNT(*) FROM pragma_table_info('routine_templates') WHERE name = 'no_screen_lock_interrupt';") == 1, "初期スキーマにルーチンのスクリーンロック中断設定列がありません。");
+    Expect(QueryInteger(database, "SELECT COUNT(*) FROM pragma_table_info('task_set_items') WHERE name = 'no_screen_lock_interrupt';") == 1, "初期スキーマにセット内タスクのスクリーンロック中断設定列がありません。");
     sqlite3_close(database);
     database = nullptr;
 
@@ -554,7 +564,7 @@ void RunSchemaVersionTest() {
         Expect(!store.LoadWindowPlacement().has_value(), "スキーマ移行前のDBにウィンドウ配置が存在しています。");
     }
     if (sqlite3_open16(existingDatabasePath.c_str(), &database) != SQLITE_OK) throw std::runtime_error("既存スキーマ移行後のDBを開けません。");
-    Expect(QueryInteger(database, "PRAGMA user_version;") == 10, "既存スキーマがバージョン10へ移行されていません。");
+    Expect(QueryInteger(database, "PRAGMA user_version;") == 11, "既存スキーマがバージョン11へ移行されていません。");
     Expect(QueryText(database, "SELECT snapshot_json FROM app_state WHERE id = 1;") == "{\"retained\":true}", "移行後に既存の状態JSONが変更されました。");
     Expect(QueryText(database, "SELECT name FROM workplaces WHERE id = 7;") == "Office", "スキーマ移行後に既存の作業場所が失われました。");
     Expect(QueryInteger(database, "SELECT marker_color IS NULL FROM workplaces WHERE id = 7;") == 1, "移行前の作業場所色が無印として初期化されていません。");
@@ -576,11 +586,12 @@ void RunSchemaVersionTest() {
     Expect(QueryInteger(database, "SELECT COUNT(*) FROM pragma_table_info('tasks') WHERE name = 'task_set_item_id';") == 1, "既存タスクテーブルが作成元セット項目IDに移行されていません。");
     Expect(QueryInteger(database, "SELECT COUNT(*) FROM pragma_table_info('tasks') WHERE name = 'trigger_action_json';") == 1, "既存タスクテーブルがトリガーアクション列に移行されていません。");
     Expect(QueryInteger(database, "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'backlog_buckets';") == 1, "既存DBにバックログバケットテーブルが作成されていません。");
+    Expect(QueryInteger(database, "SELECT COUNT(*) FROM pragma_table_info('tasks') WHERE name = 'no_screen_lock_interrupt';") == 1, "既存タスクテーブルがスクリーンロック中断設定列に移行されていません。");
     sqlite3_close(database);
     database = nullptr;
 
     if (sqlite3_open16(newerDatabasePath.c_str(), &database) != SQLITE_OK) throw std::runtime_error("将来スキーマテスト用DBを作成できません。");
-    ExecuteSql(database, "CREATE TABLE preserved_data(value TEXT NOT NULL); INSERT INTO preserved_data VALUES('preserved'); PRAGMA user_version = 11;");
+    ExecuteSql(database, "CREATE TABLE preserved_data(value TEXT NOT NULL); INSERT INTO preserved_data VALUES('preserved'); PRAGMA user_version = 12;");
     sqlite3_close(database);
     database = nullptr;
     bool newerVersionRejected = false;
@@ -591,7 +602,7 @@ void RunSchemaVersionTest() {
     }
     Expect(newerVersionRejected, "未対応の将来スキーマを拒否していません。");
     if (sqlite3_open16(newerDatabasePath.c_str(), &database) != SQLITE_OK) throw std::runtime_error("将来スキーマのDBを再確認できません。");
-    Expect(QueryInteger(database, "PRAGMA user_version;") == 11, "未対応の将来スキーマのバージョンが書き換わりました。");
+    Expect(QueryInteger(database, "PRAGMA user_version;") == 12, "未対応の将来スキーマのバージョンが書き換わりました。");
     Expect(QueryText(database, "SELECT value FROM preserved_data;") == "preserved", "未対応の将来スキーマのデータが変更されました。");
     sqlite3_close(database);
 

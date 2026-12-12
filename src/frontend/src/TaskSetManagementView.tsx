@@ -23,6 +23,7 @@ export type TaskSetTask = {
   note: string;
   fixedStartTime?: string | null;
   triggerAction?: TriggerAction;
+  noScreenLockInterrupt?: boolean;
 };
 
 export type TaskSet = {
@@ -276,6 +277,7 @@ function TaskSetTaskDialog({ task, projects, priorities, onSave, onClose }: {
       <div className="form-row"><label className="form-field"><span>プロジェクト</span><select value={draft.projectId} onChange={(event) => updateDraft({ projectId: Number(event.target.value) })}>{availableProjects.map((project) => <option key={project.id} value={project.id}>{project.name}{project.isEnded ? "（終了）" : ""}</option>)}</select></label><label className="form-field"><span>優先度</span><select value={draft.priorityId} onChange={(event) => updateDraft({ priorityId: Number(event.target.value) })}>{availablePriorities.map((priority) => <option key={priority.id} value={priority.id}>{priority.name}{priority.isDeleted ? "（削除済み）" : ""}</option>)}</select></label></div>
       <div className="form-row"><label className="form-field"><span>見積もり（分）</span><input type="number" min="1" value={draft.estimate} onChange={(event) => updateDraft({ estimate: Math.max(1, Number(event.target.value)) })} onInvalid={(event) => { setActiveTab("basic"); const input = event.currentTarget; requestAnimationFrame(() => input.focus()); }} /></label><label className="form-field"><span>タグ <small>カンマ区切り</small></span><input value={tagInput} onChange={(event) => { setTagInput(event.target.value); setError(null); }} placeholder="確認, 申請" /></label></div>
       <FixedStartTimeField value={draft.fixedStartTime} onChange={(fixedStartTime) => updateDraft({ fixedStartTime })} />
+      <label className="task-option-toggle"><input type="checkbox" checked={Boolean(draft.noScreenLockInterrupt)} onChange={(event) => updateDraft({ noScreenLockInterrupt: event.target.checked })} /><span>スクリーンロック中も中断しない</span></label>
       <label className="form-field"><span>備考（メモ）</span><textarea rows={2} value={draft.note} onChange={(event) => updateDraft({ note: event.target.value })} placeholder="タスクに引き継ぐメモ" /></label>
       {error?.tab === "basic" && <p className="task-form-error" role="alert">{error.message}</p>}
     </div>

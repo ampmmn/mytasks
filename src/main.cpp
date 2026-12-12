@@ -3,10 +3,12 @@
 #include <imm.h>
 #include <shellapi.h>
 #include <shlobj.h>
+#include <wtsapi32.h>
 
 #include <algorithm>
 #include <chrono>
 #include <cstdint>
+#include <cstdio>
 #include <cwchar>
 #include <filesystem>
 #include <memory>
@@ -36,7 +38,9 @@ constexpr UINT kTrayIconMessage = WM_APP + 2;
 constexpr UINT kTrayIconId = 1;
 constexpr UINT_PTR kIdleWarningTimerId = 1;
 constexpr UINT_PTR kOverrunWarningTimerId = 2;
+constexpr UINT_PTR kScreenLockTimerId = 3;
 constexpr UINT kWarningDelayMilliseconds = 5 * 60 * 1000;
+constexpr UINT kScreenLockInterruptDelayMilliseconds = 5 * 60 * 1000;
 
 std::filesystem::path KnownFolderPath(REFKNOWNFOLDERID folderId) {
     PWSTR path = nullptr;
@@ -97,6 +101,23 @@ std::string Utf8FromWide(std::wstring_view value) {
     return result;
 }
 
+std::wstring WideFromUtf8(std::string_view value) {
+    if (value.empty()) return {};
+    const int size = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, value.data(), static_cast<int>(value.size()), nullptr, 0);
+    if (size <= 0) return {};
+    std::wstring result(static_cast<std::size_t>(size), L'\0');
+    if (MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, value.data(), static_cast<int>(value.size()), result.data(), size) <= 0) return {};
+    return result;
+}
+
+std::string UtcNowIso8601() {
+    SYSTEMTIME time{};
+    GetSystemTime(&time);
+    char buffer[32]{};
+    std::snprintf(buffer, sizeof(buffer), "%04u-%02u-%02uT%02u:%02u:%02u.000Z", time.wYear, time.wMonth, time.wDay, time.wHour, time.wMinute, time.wSecond);
+    return buffer;
+}
+
 void OpenExternalHttpUrl(HWND window, std::string_view url) {
     if (url.empty() || url.size() > 32760 || url.find('\0') != std::string_view::npos) return;
     if (!url.starts_with("http://") && !url.starts_with("https://")) return;
@@ -150,6 +171,12 @@ public:
 
         trayIconRegistered_ = Shell_NotifyIconW(NIM_ADD, &trayIconData_) != FALSE;
         return trayIconRegistered_;
+    }
+
+    bool InitializeSessionNotifications() {
+        if (!window_) return false;
+        sessionNotificationsRegistered_ = WTSRegisterSessionNotification(window_, NOTIFY_FOR_THIS_SESSION) != FALSE;
+        return sessionNotificationsRegistered_;
     }
 
     void InitializeWebView() {
@@ -207,6 +234,10 @@ public:
                 SetForegroundWindow(window_);
             }
             return 0;
+        case WM_WTSSESSION_CHANGE:
+            if (wParam == WTS_SESSION_LOCK) OnScreenLocked();
+            else if (wParam == WTS_SESSION_UNLOCK) OnScreenUnlocked();
+            return 0;
         case WM_TIMER:
             if (wParam == kIdleWarningTimerId) {
                 KillTimer(window_, kIdleWarningTimerId);
@@ -220,6 +251,11 @@ public:
                 }
                 return 0;
             }
+            if (wParam == kScreenLockTimerId) {
+                KillTimer(window_, kScreenLockTimerId);
+                if (screenLocked_) SendScreenLockEvent("timeout", screenLockedAt_);
+                return 0;
+            }
             return DefWindowProcW(window_, message, wParam, lParam);
         case WM_CLOSE:
             CaptureWindowPlacement();
@@ -228,6 +264,8 @@ public:
             CaptureWindowPlacement();
             KillTimer(window_, kIdleWarningTimerId);
             KillTimer(window_, kOverrunWarningTimerId);
+            KillTimer(window_, kScreenLockTimerId);
+            UnregisterSessionNotifications();
             RemoveTrayIcon();
             PostQuitMessage(0);
             return 0;
@@ -251,6 +289,39 @@ private:
 
         ImmSetOpenStatus(inputContext, FALSE);
         ImmReleaseContext(contextWindow, inputContext);
+    }
+
+    void UnregisterSessionNotifications() {
+        if (!sessionNotificationsRegistered_) return;
+        WTSUnRegisterSessionNotification(window_);
+        sessionNotificationsRegistered_ = false;
+    }
+
+    void OnScreenLocked() {
+        if (screenLocked_) return;
+        screenLocked_ = true;
+        screenLockedAt_ = UtcNowIso8601();
+        SendScreenLockEvent("locked", screenLockedAt_);
+        SetTimer(window_, kScreenLockTimerId, kScreenLockInterruptDelayMilliseconds, nullptr);
+    }
+
+    void OnScreenUnlocked() {
+        if (!screenLocked_) return;
+        screenLocked_ = false;
+        KillTimer(window_, kScreenLockTimerId);
+        screenLockedAt_.clear();
+        SendScreenLockEvent("unlocked", UtcNowIso8601());
+    }
+
+    void SendScreenLockEvent(std::string_view phase, const std::string& at) {
+        if (!webView_) return;
+        const auto message = nlohmann::json{
+            {"type", "screen-lock"},
+            {"phase", std::string(phase)},
+            {"at", at},
+        }.dump();
+        const auto wideMessage = WideFromUtf8(message);
+        if (!wideMessage.empty()) webView_->PostWebMessageAsJson(wideMessage.c_str());
     }
 
     void CaptureWindowPlacement() {
@@ -328,6 +399,14 @@ private:
             if (url != message.end() && url->is_string()) OpenExternalHttpUrl(window_, url->get<std::string>());
             return;
         }
+        if (messageType == "screen-lock-notification") {
+            const auto notificationMessage = message.find("message");
+            if (notificationMessage != message.end() && notificationMessage->is_string()) {
+                const auto wideMessage = WideFromUtf8(notificationMessage->get<std::string>());
+                if (!wideMessage.empty()) ShowNotification(L"スクリーンロックからの復帰", wideMessage);
+            }
+            return;
+        }
         if (messageType != "warning-state") return;
 
         const auto idleField = message.find("idle");
@@ -403,7 +482,10 @@ private:
     EventRegistrationToken webMessageToken_{};
     NOTIFYICONDATAW trayIconData_{};
     bool trayIconRegistered_ = false;
+    bool sessionNotificationsRegistered_ = false;
     bool idleWarningActive_ = false;
+    bool screenLocked_ = false;
+    std::string screenLockedAt_;
     std::optional<std::int64_t> overrunWarningTaskId_;
     std::wstring overrunWarningTaskName_;
     std::optional<AppStore::WindowPlacement> lastWindowPlacement_;
@@ -558,6 +640,9 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int showCommand) {
         if (!window) throw std::runtime_error("アプリケーションウィンドウを作成できませんでした。");
         if (!application.InitializeTrayIcon()) {
             MessageBoxW(window, L"通知領域のアイコンを登録できませんでした。Windows通知を表示できない場合があります。", kWindowTitle, MB_OK | MB_ICONWARNING);
+        }
+        if (!application.InitializeSessionNotifications()) {
+            MessageBoxW(window, L"スクリーンロックの検知を開始できませんでした。", kWindowTitle, MB_OK | MB_ICONWARNING);
         }
         if (savedWindowPlacement) {
             const auto placement = NativeWindowPlacement(*savedWindowPlacement);
