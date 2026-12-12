@@ -164,7 +164,39 @@ export type ForecastTask = FixedTimeTask & {
   status: "未着手" | "作業中" | "中断" | "完了";
 };
 
-export function getTaskForecasts<TTask extends ForecastTask>(tasks: TTask[], now: Date, plannedEnd: Date, breakPeriods: BreakPeriod[]) {
+export function getTaskWorkedMilliseconds(
+  taskId: number,
+  executions: FixedScheduleExecution[],
+  currentTime: Date,
+  breakPeriods: BreakPeriod[],
+  excludedExecutionId?: number,
+) {
+  return executions.reduce((total, execution) => {
+    if (execution.taskId !== taskId || execution.id === excludedExecutionId || !execution.startedAt) return total;
+    const startMilliseconds = Date.parse(execution.startedAt);
+    const endMilliseconds = execution.endedAt ? Date.parse(execution.endedAt) : currentTime.getTime();
+    if (!Number.isFinite(startMilliseconds) || !Number.isFinite(endMilliseconds) || endMilliseconds <= startMilliseconds) return total;
+
+    let cursor = new Date(startMilliseconds);
+    let workedMilliseconds = 0;
+    while (cursor.getTime() < endMilliseconds) {
+      const nextDay = new Date(cursor);
+      nextDay.setHours(24, 0, 0, 0);
+      const segmentEnd = Math.min(endMilliseconds, nextDay.getTime());
+      workedMilliseconds += getWorkingTimeDifference(cursor, new Date(segmentEnd), breakPeriods);
+      cursor = new Date(segmentEnd);
+    }
+    return total + workedMilliseconds;
+  }, 0);
+}
+
+export function getTaskForecasts<TTask extends ForecastTask>(
+  tasks: TTask[],
+  now: Date,
+  plannedEnd: Date,
+  breakPeriods: BreakPeriod[],
+  executions: FixedScheduleExecution[] = [],
+) {
   const forecasts = new Map<number, { start: Date; end: Date; exceedsPlannedEnd: boolean }>();
   const fixedTasks = tasks.filter((task) => task.fixedStartTime && task.status !== "完了");
   const fixedIntervals = fixedTasks.flatMap((task) => {
@@ -182,13 +214,21 @@ export function getTaskForecasts<TTask extends ForecastTask>(tasks: TTask[], now
     forecasts.set(task.id, { start: start.getTime() < now.getTime() ? now : start, end, exceedsPlannedEnd: end.getTime() > plannedEnd.getTime() });
   });
 
+  const activeExecution = executions
+    .filter((execution) => execution.status === "作業中" && execution.endedAt === null && execution.workDate === toLocalDateKey(now))
+    .sort((left, right) => (left.startedAt ?? "").localeCompare(right.startedAt ?? ""))
+    .at(-1);
+  const activeTask = activeExecution
+    ? tasks.find((task) => task.id === activeExecution.taskId && task.status === "作業中" && !task.fixedStartTime)
+    : undefined;
   const orderedTasks = tasks
     .filter((task) => !task.fixedStartTime && task.status !== "完了")
-    .sort((left, right) => Number(right.status === "作業中") - Number(left.status === "作業中"));
+    .sort((left, right) => Number(right.id === activeTask?.id) - Number(left.id === activeTask?.id) || Number(right.status === "作業中") - Number(left.status === "作業中"));
+  let tasksToSchedule = orderedTasks;
   let cursor = new Date(now);
 
-  orderedTasks.forEach((task) => {
-    cursor = moveToNextWorkTime(cursor, breakPeriods);
+  const scheduleTask = (startFrom: Date, workMinutes: number) => {
+    cursor = moveToNextWorkTime(startFrom, breakPeriods);
     while (true) {
       const blockingInterval = fixedIntervals.find((interval) => interval.end.getTime() > cursor.getTime() && interval.start.getTime() <= cursor.getTime());
       if (!blockingInterval) break;
@@ -196,7 +236,7 @@ export function getTaskForecasts<TTask extends ForecastTask>(tasks: TTask[], now
       cursor = moveToNextWorkTime(cursor, breakPeriods);
     }
     const start = new Date(cursor);
-    let remainingMinutes = Math.max(1, task.estimate);
+    let remainingMinutes = Math.max(0, workMinutes);
 
     while (remainingMinutes > 0) {
       cursor = moveToNextWorkTime(cursor, breakPeriods);
@@ -221,7 +261,34 @@ export function getTaskForecasts<TTask extends ForecastTask>(tasks: TTask[], now
       }
     }
 
-    forecasts.set(task.id, { start, end: cursor, exceedsPlannedEnd: cursor.getTime() > plannedEnd.getTime() });
+    return { start, end: new Date(cursor) };
+  };
+
+  if (activeTask && activeExecution) {
+    const estimateMilliseconds = Math.max(1, activeTask.estimate) * 60_000;
+    const previousWorkedMilliseconds = getTaskWorkedMilliseconds(activeTask.id, executions, now, breakPeriods, activeExecution.id);
+    const totalWorkedMilliseconds = previousWorkedMilliseconds + getTaskWorkedMilliseconds(activeTask.id, [activeExecution], now, breakPeriods);
+
+    if (totalWorkedMilliseconds >= estimateMilliseconds) {
+      forecasts.set(activeTask.id, { start: new Date(now), end: new Date(now), exceedsPlannedEnd: now.getTime() > plannedEnd.getTime() });
+      cursor = new Date(now);
+    } else {
+      const startedAtMilliseconds = activeExecution.startedAt ? Date.parse(activeExecution.startedAt) : Number.NaN;
+      const activeStart = Number.isFinite(startedAtMilliseconds) ? new Date(startedAtMilliseconds) : new Date(now);
+      const remainingMinutesAtStart = Math.max(0, estimateMilliseconds - previousWorkedMilliseconds) / 60_000;
+      const scheduled = scheduleTask(activeStart, remainingMinutesAtStart);
+      forecasts.set(activeTask.id, {
+        start: activeStart,
+        end: scheduled.end,
+        exceedsPlannedEnd: scheduled.end.getTime() > plannedEnd.getTime(),
+      });
+    }
+    tasksToSchedule = orderedTasks.filter((task) => task.id !== activeTask.id);
+  }
+
+  tasksToSchedule.forEach((task) => {
+    const scheduled = scheduleTask(cursor, Math.max(1, task.estimate));
+    forecasts.set(task.id, { ...scheduled, exceedsPlannedEnd: scheduled.end.getTime() > plannedEnd.getTime() });
   });
 
   return forecasts;

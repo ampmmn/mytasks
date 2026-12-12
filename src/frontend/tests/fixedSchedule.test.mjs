@@ -4,6 +4,16 @@ import test from "node:test";
 import { applyFixedTaskSchedule, findFixedTimeConflict, getFixedTaskEndMinute, getTaskForecasts, normalizeFixedStartTimeForToday } from "../.test-build/fixedSchedule.js";
 
 const makeTask = (id, name, fixedStartTime, estimate = 30, status = "未着手") => ({ id, name, projectId: 1, estimate, fixedStartTime, status });
+const localTimestamp = (hours, minutes) => new Date(2026, 6, 17, hours, minutes).toISOString();
+const makeExecution = (id, taskId, startedAt, endedAt, status) => ({
+  id,
+  taskId,
+  projectId: 1,
+  workDate: "2026-07-17",
+  startedAt,
+  endedAt,
+  status,
+});
 
 test("固定区間の終了は23:59以内に制限され、端が接する区間は重複しない", () => {
   assert.equal(getFixedTaskEndMinute(makeTask(1, "朝会", "09:00", 60)), 600);
@@ -70,6 +80,65 @@ test("通常タスクの見込時刻を固定区間の後ろへ移動する", ()
   assert.equal(forecasts.get(1).end.getTime(), new Date(2026, 6, 17, 9, 30).getTime());
   assert.equal(forecasts.get(2).start.getTime(), new Date(2026, 6, 17, 8, 30).getTime());
   assert.equal(forecasts.get(2).end.getTime(), new Date(2026, 6, 17, 9, 0).getTime());
+});
+
+test("再開した作業中タスクは再開時点の残り見積時間で後続タスクを配置する", () => {
+  const now = new Date(2026, 6, 17, 10, 15);
+  const forecasts = getTaskForecasts([
+    makeTask(1, "再開した作業", null, 60, "作業中"),
+    makeTask(2, "次の作業", null, 30),
+  ], now, new Date(2026, 6, 17, 18, 0), [], [
+    makeExecution(1, 1, localTimestamp(9, 0), localTimestamp(9, 20), "中断"),
+    makeExecution(2, 1, localTimestamp(10, 0), null, "作業中"),
+  ]);
+
+  assert.equal(forecasts.get(1).start.getTime(), new Date(2026, 6, 17, 10, 0).getTime());
+  assert.equal(forecasts.get(1).end.getTime(), new Date(2026, 6, 17, 10, 40).getTime());
+  assert.equal(forecasts.get(2).start.getTime(), new Date(2026, 6, 17, 10, 40).getTime());
+});
+
+test("再開後の残り見積時間にも休憩時間を反映する", () => {
+  const now = new Date(2026, 6, 17, 10, 20);
+  const forecasts = getTaskForecasts([
+    makeTask(1, "再開した作業", null, 60, "作業中"),
+    makeTask(2, "次の作業", null, 30),
+  ], now, new Date(2026, 6, 17, 18, 0), [{ id: 1, name: "休憩", startTime: "10:10", endTime: "10:30" }], [
+    makeExecution(1, 1, localTimestamp(9, 0), localTimestamp(9, 20), "中断"),
+    makeExecution(2, 1, localTimestamp(10, 0), null, "作業中"),
+  ]);
+
+  assert.equal(forecasts.get(1).end.getTime(), new Date(2026, 6, 17, 11, 0).getTime());
+  assert.equal(forecasts.get(2).start.getTime(), new Date(2026, 6, 17, 11, 0).getTime());
+});
+
+test("累積作業時間が見積時間に達した時点で作業中タスクを現在時刻にし、次のタスクを配置する", () => {
+  const now = new Date(2026, 6, 17, 10, 15);
+  const forecasts = getTaskForecasts([
+    makeTask(1, "見積時間に達した作業", null, 60, "作業中"),
+    makeTask(2, "次の作業", null, 30),
+  ], now, new Date(2026, 6, 17, 18, 0), [], [
+    makeExecution(1, 1, localTimestamp(9, 0), localTimestamp(9, 45), "中断"),
+    makeExecution(2, 1, localTimestamp(10, 0), null, "作業中"),
+  ]);
+
+  assert.equal(forecasts.get(1).start.getTime(), now.getTime());
+  assert.equal(forecasts.get(1).end.getTime(), now.getTime());
+  assert.equal(forecasts.get(2).start.getTime(), now.getTime());
+});
+
+test("累積作業時間が見積時間を超過した場合も次のタスクを現在時刻から見積もる", () => {
+  const now = new Date(2026, 6, 17, 10, 15);
+  const forecasts = getTaskForecasts([
+    makeTask(1, "見積超過した作業", null, 60, "作業中"),
+    makeTask(2, "次の作業", null, 30),
+  ], now, new Date(2026, 6, 17, 18, 0), [], [
+    makeExecution(1, 1, localTimestamp(9, 0), localTimestamp(9, 50), "中断"),
+    makeExecution(2, 1, localTimestamp(10, 0), null, "作業中"),
+  ]);
+
+  assert.equal(forecasts.get(1).start.getTime(), now.getTime());
+  assert.equal(forecasts.get(1).end.getTime(), now.getTime());
+  assert.equal(forecasts.get(2).start.getTime(), now.getTime());
 });
 
 test("固定時間帯の途中から予測を始める場合は終了後に通常タスクを配置する", () => {

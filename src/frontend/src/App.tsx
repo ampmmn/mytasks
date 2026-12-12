@@ -12,7 +12,7 @@ import { TaskSetManagementView, type TaskSet } from "./TaskSetManagementView";
 import { TaskNote } from "./TaskNote";
 import { DailyTimeline } from "./DailyTimeline";
 import { FixedStartTimeField } from "./FixedStartTimeField";
-import { applyFixedTaskSchedule, findFixedTimeConflict, getFixedTimeValidationError, getTaskForecasts, normalizeFixedStartTimeForToday } from "./fixedSchedule";
+import { applyFixedTaskSchedule, findFixedTimeConflict, getFixedTimeValidationError, getTaskForecasts, getTaskWorkedMilliseconds, normalizeFixedStartTimeForToday } from "./fixedSchedule";
 import { shouldHideCompletedTasks } from "./taskFilters";
 import { getNextTaskIdAfterDelete } from "./taskSelection";
 import { getMenuViewForShortcut } from "./viewShortcuts";
@@ -181,24 +181,6 @@ const postWarningState = (warningState: { idle: boolean; overrunTaskId: number |
   const webview = (window as Window & { chrome?: { webview?: { postMessage: (message: string) => void } } }).chrome?.webview;
   webview?.postMessage(JSON.stringify({ type: "warning-state", ...warningState }));
 };
-
-const getTaskWorkedMilliseconds = (taskId: number, executions: TaskExecution[], currentTime: Date, breakPeriods: BreakPeriod[]) => executions.reduce((total, execution) => {
-  if (execution.taskId !== taskId || !execution.startedAt) return total;
-  const startMilliseconds = Date.parse(execution.startedAt);
-  const endMilliseconds = execution.endedAt ? Date.parse(execution.endedAt) : currentTime.getTime();
-  if (!Number.isFinite(startMilliseconds) || !Number.isFinite(endMilliseconds) || endMilliseconds <= startMilliseconds) return total;
-
-  let cursor = new Date(startMilliseconds);
-  let workedMilliseconds = 0;
-  while (cursor.getTime() < endMilliseconds) {
-    const nextDay = new Date(cursor);
-    nextDay.setHours(24, 0, 0, 0);
-    const segmentEnd = Math.min(endMilliseconds, nextDay.getTime());
-    workedMilliseconds += getWorkingTimeDifference(cursor, new Date(segmentEnd), breakPeriods);
-    cursor = new Date(segmentEnd);
-  }
-  return total + workedMilliseconds;
-}, 0);
 
 function App() {
   const [currentTime, setCurrentTime] = useState(() => new Date());
@@ -591,7 +573,7 @@ function App() {
     if (pendingTasks.length === 0) return { forecastTimes: new Map<number, { start: string; end: string; exceedsPlannedEnd: boolean }>(), forecastCompletionTime: null as Date | null };
     const plannedEnd = new Date(currentTime);
     plannedEnd.setHours(parsedPlannedEndTime.hours, parsedPlannedEndTime.minutes, 0, 0);
-    const rawForecasts = getTaskForecasts(pendingTasks, currentTime, plannedEnd, breakPeriods);
+    const rawForecasts = getTaskForecasts(pendingTasks, currentTime, plannedEnd, breakPeriods, taskExecutions);
     const forecasts = new Map([...rawForecasts].map(([taskId, forecast]) => [taskId, {
       start: forecastTimeLabel(forecast.start, currentTime),
       end: forecastTimeLabel(forecast.end, currentTime),
@@ -599,10 +581,10 @@ function App() {
     }]));
     const forecastCompletionTime = [...rawForecasts.values()].reduce<Date | null>((latest, forecast) => !latest || forecast.end.getTime() > latest.getTime() ? forecast.end : latest, null);
     return { forecastTimes: forecasts, forecastCompletionTime };
-  }, [tasks, currentTime, selectedDate, parsedPlannedEndTime.hours, parsedPlannedEndTime.minutes, breakPeriods]);
+  }, [tasks, currentTime, selectedDate, parsedPlannedEndTime.hours, parsedPlannedEndTime.minutes, breakPeriods, taskExecutions]);
 
   const overEstimateTaskIds = useMemo(() => new Set(Object.values(taskEntities)
-    .filter((task) => getTaskWorkedMilliseconds(task.id, taskExecutions, currentTime, breakPeriods) > Math.max(1, task.estimate) * 60_000)
+    .filter((task) => getTaskWorkedMilliseconds(task.id, taskExecutions, currentTime, breakPeriods) >= Math.max(1, task.estimate) * 60_000)
     .map((task) => task.id)), [taskEntities, taskExecutions, currentTime, breakPeriods]);
 
   const executionStatusIndicator = useMemo(() => {
