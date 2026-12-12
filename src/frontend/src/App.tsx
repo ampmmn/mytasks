@@ -14,6 +14,7 @@ import { DailyTimeline } from "./DailyTimeline";
 import { FixedStartTimeField } from "./FixedStartTimeField";
 import { applyFixedTaskSchedule, findFixedTimeConflict, getFixedTimeValidationError, getTaskForecasts, normalizeFixedStartTimeForToday } from "./fixedSchedule";
 import { shouldHideCompletedTasks } from "./taskFilters";
+import { getMenuViewForShortcut } from "./viewShortcuts";
 
 type Status = "未着手" | "作業中" | "中断" | "完了";
 type Task = {
@@ -1044,6 +1045,11 @@ function App() {
         return;
       }
 
+      if (document.querySelector(".modal-backdrop")) {
+        clearPendingShortcut();
+        return;
+      }
+
       const isCtrlE = event.ctrlKey && !event.altKey && !event.metaKey && !event.shiftKey && event.key.toLowerCase() === "e";
       if (isCtrlE) {
         if (activeView === "今日のタスク" && !isReadOnly && !isHelpOpen && !isTagManagerOpen && !isProjectManagerOpen && !isRoutineLoadOpen && !editingTask && !isCreating) {
@@ -1083,11 +1089,6 @@ function App() {
         return;
       }
 
-      if (activeView !== "今日のタスク") {
-        clearPendingShortcut();
-        return;
-      }
-
       const isShiftG = key === "g" && event.shiftKey;
       const taskIndex = selectedTask ? visibleTasks.findIndex((task) => task.id === selectedTask.id) : -1;
 
@@ -1096,7 +1097,7 @@ function App() {
         clearPendingShortcut();
         if (key === pendingShortcut.key && !event.shiftKey) {
           event.preventDefault();
-          if (pendingShortcut.key === "g" && visibleTasks.length > 0) {
+          if (pendingShortcut.key === "g" && activeView === "今日のタスク" && visibleTasks.length > 0) {
             const firstTaskId = visibleTasks[0].id;
             if (selectedTaskId === firstTaskId) {
               window.scrollTo({ top: 0, behavior: "auto" });
@@ -1105,8 +1106,16 @@ function App() {
               setSelectedTaskId(firstTaskId);
             }
           }
-          if (pendingShortcut.key === "d" && !pendingShortcut.suppressDouble && selectedTask && !selectedTask.isDeferred && selectedTask.status !== "作業中" && !isReadOnly) deleteTask(selectedTask);
+          if (pendingShortcut.key === "d" && activeView === "今日のタスク" && !pendingShortcut.suppressDouble && selectedTask && !selectedTask.isDeferred && selectedTask.status !== "作業中" && !isReadOnly) deleteTask(selectedTask);
           return;
+        }
+        if (pendingShortcut.key === "g") {
+          const nextView = !event.shiftKey ? getMenuViewForShortcut("g", key) : null;
+          if (nextView) {
+            setActiveView(nextView);
+            event.preventDefault();
+            return;
+          }
         }
       }
 
@@ -1116,6 +1125,11 @@ function App() {
           timeout: window.setTimeout(() => { pendingShortcutRef.current = null; }, 800),
         };
         event.preventDefault();
+        return;
+      }
+
+      if (activeView !== "今日のタスク") {
+        clearPendingShortcut();
         return;
       }
 
@@ -1859,6 +1873,12 @@ function RoutineLoadDialog({ targetDate, occurrences, taskSets, projects, priori
 
 function ShortcutHelpDialog({ routineLoadShortcut, onClose }: { routineLoadShortcut: string; onClose: () => void }) {
   const shortcuts = [
+    ["gt", "今日のタスク画面へ移動"],
+    ["gr", "レポート画面へ移動"],
+    ["gc", "カレンダー画面へ移動"],
+    ["gu", "ルーチンタスク画面へ移動"],
+    ["gs", "タスクセット画面へ移動"],
+    ["ga", "アプリ設定画面へ移動"],
     ["↓ / → / j", "次のタスクを選択"],
     ["↑ / ← / k", "前のタスクを選択"],
     ["Shift+J", "選択タスクを一つ下へ移動"],
