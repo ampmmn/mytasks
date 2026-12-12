@@ -28,6 +28,7 @@ import { getTaskDialogFocusForKey, type TaskDialogFocus, type TaskDialogTab } fr
 import { cloneTriggerAction, describeTriggerAction, getTriggerActionTypeLabel, normalizeTriggerAction, validateTriggerAction, type TriggerAction } from "./triggerAction";
 import { reduceScreenLockEvent, type ScreenLockCandidate } from "./screenLock";
 import { getReminderNotificationMessage, isReminderDue, normalizeReminder, validateReminder, type Reminder } from "./reminder";
+import { parseJumpDate } from "./dateJump";
 
 type Status = "未着手" | "作業中" | "中断" | "完了";
 type Task = {
@@ -263,6 +264,7 @@ function App() {
   const [isHelpOpen, setIsHelpOpen] = useState(false);
   const [backlogHelpRequest, setBacklogHelpRequest] = useState(0);
   const [isRoutineLoadOpen, setIsRoutineLoadOpen] = useState(false);
+  const [isDateJumpOpen, setIsDateJumpOpen] = useState(false);
   const [isTagManagerOpen, setIsTagManagerOpen] = useState(false);
   const [isProjectManagerOpen, setIsProjectManagerOpen] = useState(false);
   const [dialogFocus, setDialogFocus] = useState<TaskDialogFocus>("name");
@@ -1315,6 +1317,9 @@ function App() {
         } else if (isRoutineLoadOpen) {
           setIsRoutineLoadOpen(false);
           event.preventDefault();
+        } else if (isDateJumpOpen) {
+          setIsDateJumpOpen(false);
+          event.preventDefault();
         } else if (editingTask || isCreating) {
           closeDialog();
           event.preventDefault();
@@ -1343,6 +1348,15 @@ function App() {
         if (activeView === "今日のタスク" && !isReadOnly && !isHelpOpen && !isTagManagerOpen && !isProjectManagerOpen && !isRoutineLoadOpen && !editingTask && !isCreating) {
           plannedEndTimeInputRef.current?.focus();
           plannedEndTimeInputRef.current?.select();
+          event.preventDefault();
+        }
+        return;
+      }
+
+      const isCtrlJ = event.ctrlKey && !event.altKey && !event.metaKey && !event.shiftKey && event.key.toLowerCase() === "j";
+      if (isCtrlJ) {
+        if (activeView === "今日のタスク" && !isHelpOpen && !isTagManagerOpen && !isProjectManagerOpen && !isRoutineLoadOpen && !editingTask && !isCreating) {
+          setIsDateJumpOpen(true);
           event.preventDefault();
         }
         return;
@@ -1409,6 +1423,11 @@ function App() {
             }
           }
           if (pendingShortcut.key === "d" && activeView === "今日のタスク" && !pendingShortcut.suppressDouble && selectedTask && !selectedTask.isDeferred && !selectedTask.isBacklogMoved && selectedTask.status !== "作業中" && !isReadOnly) deleteTask(selectedTask);
+          return;
+        }
+        if (pendingShortcut.key === "g" && (key === "j" || event.code === "KeyJ") && activeView === "今日のタスク") {
+          setIsDateJumpOpen(true);
+          event.preventDefault();
           return;
         }
         if (pendingShortcut.key === "g") {
@@ -1601,7 +1620,7 @@ function App() {
 
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [activeView, canLoadTaskTemplates, canReorderTaskList, changeDate, currentTime, deferTaskToTomorrow, deleteTask, editingTask, isCreating, isHelpOpen, isPersistentApplication, isProjectManagerOpen, isReadOnly, isRoutineLoadOpen, isTagManagerOpen, movePastTaskToToday, moveTaskToBacklog, openNewTask, openRoutineLoad, openTaskAtPosition, openTaskEditor, pauseTask, selectedDate, selectedTask, selectedTaskId, startTask, visibleTasks]);
+  }, [activeView, canLoadTaskTemplates, canReorderTaskList, changeDate, currentTime, deferTaskToTomorrow, deleteTask, editingTask, isCreating, isDateJumpOpen, isHelpOpen, isPersistentApplication, isProjectManagerOpen, isReadOnly, isRoutineLoadOpen, isTagManagerOpen, movePastTaskToToday, moveTaskToBacklog, openNewTask, openRoutineLoad, openTaskAtPosition, openTaskEditor, pauseTask, selectedDate, selectedTask, selectedTaskId, startTask, visibleTasks]);
 
   const allTags = Array.from(new Set([
     ...Object.values(taskEntities).filter((task) => !task.isDeleted).flatMap((task) => task.tags),
@@ -1855,6 +1874,7 @@ function App() {
       {isTagManagerOpen && <TagVisibilityDialog tags={activeTags} visibleTags={sidebarTags} onToggle={toggleSidebarTag} onClose={() => setIsTagManagerOpen(false)} />}
       {isProjectManagerOpen && <ProjectManagerDialog projects={projects} onAdd={addProject} onUpdate={updateProject} onEnd={endProject} onRestore={restoreProject} onClose={() => setIsProjectManagerOpen(false)} />}
       {isRoutineLoadOpen && <RoutineLoadDialog targetDate={selectedDate} occurrences={routineLoadOccurrences} taskSets={taskSets} projects={projects} priorities={priorityEntries} onConfirm={confirmRoutineLoad} onConfirmTaskSet={confirmTaskSetLoad} onClose={() => setIsRoutineLoadOpen(false)} />}
+      {isDateJumpOpen && <DateJumpDialog selectedDate={selectedDate} onConfirm={(date) => { setSelectedDate(date); setIsDateJumpOpen(false); }} onClose={() => setIsDateJumpOpen(false)} />}
       </div>
     </EstimateHistoryProvider>
   );
@@ -2261,6 +2281,37 @@ function RoutineLoadDialog({ targetDate, occurrences, taskSets, projects, priori
   </section></div>;
 }
 
+type DateJumpDialogProps = {
+  selectedDate: string;
+  onConfirm: (date: string) => void;
+  onClose: () => void;
+};
+
+function DateJumpDialog({ selectedDate, onConfirm, onClose }: DateJumpDialogProps) {
+  const [input, setInput] = useState(selectedDate);
+  const [error, setError] = useState("");
+  const parsedDate = parseJumpDate(input);
+  const validationError = input.trim() && !parsedDate ? "YYYY-MM-DD、YYYYMMDD、YYYY/MM/DD のいずれかで有効な日付を入力してください。" : "";
+
+  const submit = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!parsedDate) {
+      setError("YYYY-MM-DD、YYYYMMDD、YYYY/MM/DD のいずれかで有効な日付を入力してください。");
+      return;
+    }
+    onConfirm(parsedDate);
+  };
+
+  return <div className="modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}><form className="task-dialog date-jump-dialog" role="dialog" aria-modal="true" aria-labelledby="date-jump-title" onSubmit={submit}>
+    <div className="dialog-heading"><div><span className="dialog-kicker">JUMP TO DATE</span><h2 id="date-jump-title">日付を指定して移動</h2></div><button type="button" className="dialog-close" onClick={onClose} aria-label="閉じる">×</button></div>
+    <p className="dialog-description">移動先の日付を入力してください。YYYY-MM-DD、YYYYMMDD、YYYY/MM/DD のいずれの形式も使えます。</p>
+    <label className="form-field"><span>日付</span><input autoFocus aria-label="移動先の日付" value={input} onChange={(event) => { setInput(event.target.value); setError(""); }} placeholder="YYYY-MM-DD / YYYYMMDD / YYYY/MM/DD" /></label>
+    <label className="form-field"><span>カレンダーから選択</span><input type="date" aria-label="カレンダーから日付を選択" value={parsedDate ?? ""} onChange={(event) => { setInput(event.target.value); setError(""); }} /></label>
+    {(error || validationError) && <p className="task-form-error" role="alert">{error || validationError}</p>}
+    <div className="dialog-footer"><span className="required-note">Escで閉じる</span><div><button type="button" className="cancel-button" onClick={onClose}>キャンセル</button><button type="submit" className="primary-button" disabled={!parsedDate}>移動する</button></div></div>
+  </form></div>;
+}
+
 function ShortcutHelpDialog({ routineLoadShortcut, onClose }: { routineLoadShortcut: string; onClose: () => void }) {
   const shortcuts = [
     ["gt", "レポートでは当日レポートへ移動。当日のレポートでは今日のタスク画面へ戻る。今日のタスク滞在中は当日に移動"],
@@ -2274,6 +2325,8 @@ function ShortcutHelpDialog({ routineLoadShortcut, onClose }: { routineLoadShort
     ["↑ / ← / k", "前のタスクを選択"],
     ["Shift+J", "選択タスクを一つ下へ移動"],
     ["Shift+K", "選択タスクを一つ上へ移動"],
+    ["gJ", "日付を指定して移動"],
+    ["Ctrl+J", "日付を指定して移動"],
     ["p", "固定時刻タスクを除き、今日の未着手・中断タスクを翌日に延期／過去日の未完了タスクを今日に移動"],
     ["b", "選択中の未完了タスクをバックログのInboxへ移動"],
     ["gg", "先頭のタスクを選択"],
