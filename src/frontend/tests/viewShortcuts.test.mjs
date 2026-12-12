@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { getInsertPositionForShortcut, getMenuViewForShortcut, isHideCompletedToggleShortcut, shouldDelegateBacklogShortcut, shouldResetDateToToday } from "../.test-build/viewShortcuts.js";
+import { canChangeDateWithShortcut, getInsertPositionForShortcut, getMenuViewForShortcut, isHideCompletedToggleShortcut, shouldDelegateBacklogShortcut, shouldMoveReportToToday, shouldResetDateToToday } from "../.test-build/viewShortcuts.js";
 
 test("gに続くキーが対応するメニュー画面を返す", () => {
   assert.deepEqual([
@@ -50,6 +50,25 @@ test("他画面からgtで戻る場合や当日移動以外の遷移では日付
   assert.equal(shouldResetDateToToday("今日のタスク", false), false);
   assert.equal(shouldResetDateToToday("レポート", true), false);
   assert.equal(shouldResetDateToToday(null, true), false);
+});
+
+test("日付移動ショートカットはタスク一覧とレポートで有効", () => {
+  assert.equal(canChangeDateWithShortcut("今日のタスク"), true);
+  assert.equal(canChangeDateWithShortcut("レポート"), true);
+  assert.equal(canChangeDateWithShortcut("カレンダー"), false);
+  assert.equal(canChangeDateWithShortcut("バックログ"), false);
+});
+
+test("今日以外のレポートではgtで今日のレポートへ移動する", () => {
+  assert.equal(shouldMoveReportToToday("レポート", "2026-12-01", "2026-12-07", "g", "t", false), true);
+});
+
+test("今日のレポートや他画面、Shift付きではgtを今日のレポート移動と判定しない", () => {
+  assert.equal(shouldMoveReportToToday("レポート", "2026-12-07", "2026-12-07", "g", "t", false), false);
+  assert.equal(shouldMoveReportToToday("今日のタスク", "2026-12-01", "2026-12-07", "g", "t", false), false);
+  assert.equal(shouldMoveReportToToday("レポート", "2026-12-01", "2026-12-07", "g", "t", true), false);
+  assert.equal(shouldMoveReportToToday("レポート", "2026-12-01", "2026-12-07", "z", "t", false), false);
+  assert.equal(shouldMoveReportToToday("レポート", "2026-12-01", "2026-12-07", "g", "r", false), false);
 });
 
 test("oは現在行の下(after)、Shift+Oは現在行の上(before)に挿入する", () => {

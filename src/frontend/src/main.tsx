@@ -16,6 +16,7 @@ import "./themes.css";
 import "./workplaceMarkers.css";
 import "./taskExecutionStatus.css";
 import "./dailyTimeline.css";
+import "./report.css";
 
 ReactDOM.createRoot(document.getElementById("root")!).render(
   <React.StrictMode>

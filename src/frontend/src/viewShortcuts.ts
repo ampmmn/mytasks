@@ -22,6 +22,19 @@ export const shouldDelegateBacklogShortcut = (activeView: string, prefix: string
 export const shouldResetDateToToday = (nextView: MenuView | null, isTaskView: boolean): boolean =>
   nextView === "今日のタスク" && isTaskView;
 
+export const canChangeDateWithShortcut = (activeView: string): boolean =>
+  activeView === "今日のタスク" || activeView === "レポート";
+
+export const shouldMoveReportToToday = (
+  activeView: string,
+  selectedDate: string,
+  todayDate: string,
+  prefix: string,
+  key: string,
+  shiftKey: boolean,
+): boolean =>
+  activeView === "レポート" && selectedDate !== todayDate && prefix === "g" && key === "t" && !shiftKey;
+
 // 完了・延期分を非表示フィルタリングのトグルショートカット(zh)を判定する。
 // タスク一覧画面かつ過去日でない場合のみ有効とする。
 export const isHideCompletedToggleShortcut = (
