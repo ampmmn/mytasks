@@ -1,17 +1,18 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { getMenuViewForShortcut, isHideCompletedToggleShortcut, shouldResetDateToToday } from "../.test-build/viewShortcuts.js";
+import { getMenuViewForShortcut, isHideCompletedToggleShortcut, shouldDelegateBacklogShortcut, shouldResetDateToToday } from "../.test-build/viewShortcuts.js";
 
-test("gに続く各キーが対応するメニュー画面を返す", () => {
+test("gに続くキーが対応するメニュー画面を返す", () => {
   assert.deepEqual([
     getMenuViewForShortcut("g", "t"),
     getMenuViewForShortcut("g", "r"),
     getMenuViewForShortcut("g", "c"),
     getMenuViewForShortcut("g", "u"),
     getMenuViewForShortcut("g", "s"),
+    getMenuViewForShortcut("g", "b"),
     getMenuViewForShortcut("g", "a"),
-  ], ["今日のタスク", "レポート", "カレンダー", "ルーチンタスク", "タスクセット", "アプリ設定"]);
+  ], ["今日のタスク", "レポート", "カレンダー", "ルーチンタスク", "タスクセット", "バックログ", "アプリ設定"]);
 });
 
 test("未登録のキー列やg以外のキー列は画面遷移しない", () => {
@@ -19,16 +20,23 @@ test("未登録のキー列やg以外のキー列は画面遷移しない", () =
   assert.equal(getMenuViewForShortcut("d", "t"), null);
 });
 
-test("zhは今日のタスク画面かつ過去日でない場合にフィルタリング切り替えと判定する", () => {
+test("バックログ画面のguはBacklogViewへ委譲する", () => {
+  assert.equal(shouldDelegateBacklogShortcut("バックログ", "g", "u"), true);
+  assert.equal(shouldDelegateBacklogShortcut("今日のタスク", "g", "u"), false);
+  assert.equal(shouldDelegateBacklogShortcut("バックログ", "g", "t"), false);
+  assert.equal(shouldDelegateBacklogShortcut("バックログ", "z", "u"), false);
+});
+
+test("zhは今日のタスク画面かつ過去日でない場合にフィルタリング切替えと判定する", () => {
   assert.equal(isHideCompletedToggleShortcut("z", "h", true, false), true);
 });
 
-test("zhでもタスク画面以外や過去日ではフィルタリング切り替えと判定しない", () => {
+test("zhでもタスク画面以外や過去日ではフィルタリング切替えと判定しない", () => {
   assert.equal(isHideCompletedToggleShortcut("z", "h", false, false), false);
   assert.equal(isHideCompletedToggleShortcut("z", "h", true, true), false);
 });
 
-test("zh以外のキー列はフィルタリング切り替えと判定しない", () => {
+test("zh以外のキー列はフィルタリング切替えと判定しない", () => {
   assert.equal(isHideCompletedToggleShortcut("g", "h", true, false), false);
   assert.equal(isHideCompletedToggleShortcut("z", "g", true, false), false);
   assert.equal(isHideCompletedToggleShortcut("d", "h", true, false), false);

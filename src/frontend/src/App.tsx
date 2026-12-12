@@ -9,13 +9,15 @@ import "./dragReorder.css";
 import { getRoutineOccurrencesForDate, type RoutineOccurrence } from "./routineSchedule";
 import { insertItemsBefore, moveItemRelative, moveItemRelativeAmongVisible, type DropPosition } from "./reorder";
 import { TaskSetManagementView, type TaskSet } from "./TaskSetManagementView";
+import { BacklogView } from "./BacklogView";
+import { ensureBacklogBuckets, getActiveBacklogBuckets, getBacklogBucketName, getBacklogMovesForDate, getDefaultBacklogBucket, moveTaskToBacklogBucket, normalizeTaskBacklogMoves, removeBacklogMoveNoticesForTask, removeTaskFromBacklogBuckets, type BacklogBucket, type TaskBacklogMove } from "./backlog";
 import { TaskNote } from "./TaskNote";
 import { DailyTimeline } from "./DailyTimeline";
 import { FixedStartTimeField } from "./FixedStartTimeField";
 import { applyFixedTaskSchedule, findFixedTimeConflict, getFixedTimeValidationError, getTaskForecasts, getTaskWorkedMilliseconds, normalizeFixedStartTimeForToday } from "./fixedSchedule";
 import { shouldHideCompletedTasks } from "./taskFilters";
 import { getNextTaskIdAfterDelete } from "./taskSelection";
-import { getMenuViewForShortcut, isHideCompletedToggleShortcut, shouldResetDateToToday } from "./viewShortcuts";
+import { getMenuViewForShortcut, isHideCompletedToggleShortcut, shouldDelegateBacklogShortcut, shouldResetDateToToday } from "./viewShortcuts";
 import { getEstimateHistoryCandidates, type EstimateHistoryCandidate } from "./estimateHistory";
 import { EstimateHistoryProvider } from "./estimateHistoryContext";
 import { TriggerActionField } from "./TriggerActionField";
@@ -64,11 +66,18 @@ type TaskEntry = Task & {
   end: string;
   isDeferred?: boolean;
   deferredToDate?: string;
+  isBacklogMoved?: boolean;
+  movedToBucketName?: string;
 };
 
 type DeferredTaskEntry = TaskEntry & {
   isDeferred: true;
   deferredToDate: string;
+};
+
+type BacklogMovedTaskEntry = TaskEntry & {
+  isBacklogMoved: true;
+  movedToBucketName: string;
 };
 
 type RoutineLoadOccurrence = RoutineOccurrence & { loaded: boolean };
@@ -199,6 +208,8 @@ function App() {
   const [taskExecutions, setTaskExecutions] = useState<TaskExecution[]>(initialTaskExecutions);
   const [applicationSessions, setApplicationSessions] = useState<ApplicationSession[]>([]);
   const [taskDeferrals, setTaskDeferrals] = useState<TaskDeferral[]>([]);
+  const [backlogBuckets, setBacklogBuckets] = useState<BacklogBucket[]>(() => ensureBacklogBuckets([]));
+  const [taskBacklogMoves, setTaskBacklogMoves] = useState<TaskBacklogMove[]>([]);
   const [plannedEndTimes, setPlannedEndTimes] = useState<Record<string, string>>({});
   const [plannedEndTimeDraft, setPlannedEndTimeDraft] = useState<string>(appSettings.defaultPlannedEndTime);
   const [defaultPlannedEndTime, setDefaultPlannedEndTime] = useState<string>(appSettings.defaultPlannedEndTime);
@@ -225,8 +236,10 @@ function App() {
   const [taskSets, setTaskSets] = useState<TaskSet[]>([]);
   const [projects, setProjects] = useState<Project[]>(initialProjects);
   const [editingTask, setEditingTask] = useState<Task | null>(null);
+  const [taskEditContext, setTaskEditContext] = useState<"daily" | "backlog">("daily");
   const [isCreating, setIsCreating] = useState(false);
   const [isHelpOpen, setIsHelpOpen] = useState(false);
+  const [backlogHelpRequest, setBacklogHelpRequest] = useState(0);
   const [isRoutineLoadOpen, setIsRoutineLoadOpen] = useState(false);
   const [isTagManagerOpen, setIsTagManagerOpen] = useState(false);
   const [isProjectManagerOpen, setIsProjectManagerOpen] = useState(false);
@@ -312,7 +325,16 @@ function App() {
       const task = taskEntities[deferral.taskId];
       return task && !task.isDeleted ? [{ ...getTaskEntry(task, selectedDate, taskExecutions), isDeferred: true as const, deferredToDate: deferral.toDate }] : [];
     });
-  const displayedTasks = isHideCompletedActive ? tasks.filter((task) => task.status !== "完了") : [...tasks, ...deferredTasks];
+  const backlogMovedTasks: BacklogMovedTaskEntry[] = getBacklogMovesForDate(taskBacklogMoves, selectedDate)
+    .flatMap((move) => {
+      const task = taskEntities[move.taskId];
+      return task && !task.isDeleted ? [{
+        ...getTaskEntry(task, selectedDate, taskExecutions),
+        isBacklogMoved: true as const,
+        movedToBucketName: getBacklogBucketName(backlogBuckets, move.bucketId),
+      }] : [];
+    });
+  const displayedTasks = isHideCompletedActive ? tasks.filter((task) => task.status !== "完了") : [...tasks, ...deferredTasks, ...backlogMovedTasks];
   const savedPlannedEndTime = plannedEndTimes[selectedDate];
   const plannedEndTime = savedPlannedEndTime && parseClockTime(savedPlannedEndTime) ? savedPlannedEndTime : defaultPlannedEndTime;
   const parsedPlannedEndTime = parseClockTime(plannedEndTime) ?? parseClockTime(defaultPlannedEndTime)!;
@@ -409,6 +431,8 @@ function App() {
             projectId: Number.isInteger(execution.projectId) ? execution.projectId : loadedTaskEntities[execution.taskId]?.projectId,
           })));
           setTaskDeferrals((state.taskDeferrals ?? []) as TaskDeferral[]);
+          setBacklogBuckets(ensureBacklogBuckets(state.backlogBuckets));
+          setTaskBacklogMoves(normalizeTaskBacklogMoves(state.taskBacklogMoves));
           setPlannedEndTimes(Object.fromEntries(Object.entries(state.plannedEndTimes ?? {}).filter(([, value]) => parseClockTime(value) !== null)));
           setDefaultPlannedEndTime(state.defaultPlannedEndTime || appSettings.defaultPlannedEndTime);
           setDefaultTaskEstimateMinutes(state.defaultTaskEstimateMinutes || appSettings.defaultTaskEstimateMinutes);
@@ -435,6 +459,8 @@ function App() {
           setTaskIdsByDate({});
           setTaskExecutions([]);
           setTaskDeferrals([]);
+          setBacklogBuckets(ensureBacklogBuckets([]));
+          setTaskBacklogMoves([]);
           setPlannedEndTimes({});
           setDefaultPlannedEndTime(appSettings.defaultPlannedEndTime);
           setDefaultTaskEstimateMinutes(appSettings.defaultTaskEstimateMinutes);
@@ -471,6 +497,8 @@ function App() {
     taskIdsByDate,
     taskExecutions,
     taskDeferrals,
+    backlogBuckets,
+    taskBacklogMoves,
     plannedEndTimes,
     defaultPlannedEndTime,
     defaultTaskEstimateMinutes,
@@ -487,7 +515,7 @@ function App() {
     taskSets,
     projects,
     sidebarTags,
-  }), [taskEntities, taskIdsByDate, taskExecutions, taskDeferrals, plannedEndTimes, defaultPlannedEndTime, defaultTaskEstimateMinutes, theme, priorityEntries, defaultPriorityId, breakPeriods, workplaceSettings, defaultWorkplace, tagSettings, nonWorkingDates, workplaceByDate, routines, taskSets, projects, sidebarTags]);
+  }), [taskEntities, taskIdsByDate, taskExecutions, taskDeferrals, backlogBuckets, taskBacklogMoves, plannedEndTimes, defaultPlannedEndTime, defaultTaskEstimateMinutes, theme, priorityEntries, defaultPriorityId, breakPeriods, workplaceSettings, defaultWorkplace, tagSettings, nonWorkingDates, workplaceByDate, routines, taskSets, projects, sidebarTags]);
 
   useEffect(() => {
     if (!persistenceReady || !persistenceAvailableRef.current) return;
@@ -519,7 +547,7 @@ function App() {
   };
 
   const handleTaskDragOver = (event: ReactDragEvent<HTMLTableRowElement>, task: TaskEntry) => {
-    if (!canReorderTaskList || draggedTaskId === null || draggedTaskId === task.id || task.isDeferred) return;
+    if (!canReorderTaskList || draggedTaskId === null || draggedTaskId === task.id || task.isDeferred || task.isBacklogMoved) return;
     event.preventDefault();
     event.dataTransfer.dropEffect = "move";
     const bounds = event.currentTarget.getBoundingClientRect();
@@ -531,7 +559,7 @@ function App() {
 
   const handleTaskDrop = (event: ReactDragEvent<HTMLTableRowElement>, task: TaskEntry) => {
     event.preventDefault();
-    if (!canReorderTaskList || draggedTaskId === null || draggedTaskId === task.id || task.isDeferred) return;
+    if (!canReorderTaskList || draggedTaskId === null || draggedTaskId === task.id || task.isDeferred || task.isBacklogMoved) return;
     const bounds = event.currentTarget.getBoundingClientRect();
     const position = event.clientY < bounds.top + bounds.height / 2 ? "before" : "after";
     setTaskIdsByDate((current) => {
@@ -685,7 +713,7 @@ function App() {
   }, []);
 
   const completedCount = tasks.filter((task) => task.status === "完了").length;
-  const totalTaskCount = tasks.length + deferredTasks.length;
+  const totalTaskCount = tasks.length + deferredTasks.length + backlogMovedTasks.length;
   const taskEstimateTotal = tasks.filter((task) => task.status !== "完了").reduce((total, task) => total + task.estimate, 0);
   const totalEstimate = selectedDate === localDate(currentTime) && forecastCompletionTime
     ? Math.ceil((forecastCompletionTime.getTime() - currentTime.getTime()) / 60_000)
@@ -843,16 +871,118 @@ function App() {
     }
     setSelectedTaskId(taskToSave.id);
     setEditingTask(null);
+    setTaskEditContext("daily");
     setIsCreating(false);
     setInsertPosition(null);
+  };
+
+  const saveBacklogTask = (task: Task) => {
+    const taskToSave = { ...task, fixedStartTime: null };
+    setTaskEntities((current) => ({ ...current, [taskToSave.id]: taskToSave }));
+    registerTags(taskToSave.tags);
+    setEditingTask(null);
+    setTaskEditContext("daily");
+    setIsCreating(false);
+    setInsertPosition(null);
+  };
+
+  const removeTaskEntity = (taskId: number) => {
+    setTaskEntities((current) => ({ ...current, [taskId]: { ...current[taskId], isDeleted: true } }));
+    setBacklogBuckets((current) => removeTaskFromBacklogBuckets(current, taskId));
+    setTaskBacklogMoves((current) => current.filter((move) => move.taskId !== taskId));
   };
 
   const deleteTask = (task: Task) => {
     if (isReadOnly) return;
     if (selectedTask?.id === task.id) {
-      setSelectedTaskId(getNextTaskIdAfterDelete(visibleTasks.map((visibleTask) => visibleTask.id), task.id));
+      setSelectedTaskId(getNextTaskIdAfterDelete(visibleTasks.filter((visibleTask) => !visibleTask.isBacklogMoved).map((visibleTask) => visibleTask.id), task.id));
     }
-    setTaskEntities((current) => ({ ...current, [task.id]: { ...current[task.id], isDeleted: true } }));
+    removeTaskEntity(task.id);
+  };
+
+  const deleteBacklogTask = (task: Task) => {
+    removeTaskEntity(task.id);
+  };
+
+  const moveTaskToBacklog = (task: TaskEntry) => {
+    if (task.isDeferred || task.isBacklogMoved) return;
+    if (task.fixedStartTime) {
+      window.alert("固定開始時刻のあるタスクはバックログへ移動できません。");
+      return;
+    }
+    if (task.status === "作業中" || task.status === "完了") return;
+
+    const normalizedBuckets = ensureBacklogBuckets(backlogBuckets);
+    const inbox = getDefaultBacklogBucket(normalizedBuckets);
+    if (!inbox) return;
+    const sourceDate = selectedDate;
+    if (!(taskIdsByDate[sourceDate] ?? []).includes(task.id)) return;
+
+    if (selectedTask?.id === task.id) {
+      setSelectedTaskId(getNextTaskIdAfterDelete(visibleTasks.filter((visibleTask) => !visibleTask.isBacklogMoved).map((visibleTask) => visibleTask.id), task.id));
+    }
+    setBacklogBuckets((current) => moveTaskToBacklogBucket(ensureBacklogBuckets(current), task.id, inbox.id));
+    setTaskIdsByDate((current) => ({
+      ...current,
+      [sourceDate]: (current[sourceDate] ?? []).filter((taskId) => taskId !== task.id),
+    }));
+    setTaskBacklogMoves((current) => {
+      if (current.some((move) => move.taskId === task.id && move.fromDate === sourceDate)) return current;
+      const nextId = current.reduce((maximum, move) => Math.max(maximum, move.id), 0) + 1;
+      return [...current, {
+        id: nextId,
+        taskId: task.id,
+        fromDate: sourceDate,
+        bucketId: inbox.id,
+        movedAt: new Date().toISOString(),
+      }];
+    });
+  };
+
+  const returnBacklogTaskToToday = (taskId: number) => {
+    const task = taskEntities[taskId];
+    if (!task || task.isDeleted) return;
+    const todayDate = localDate(currentTime);
+    if (nonWorkingDates.has(todayDate)) {
+      window.alert("今日は非稼働日のため、バックログからタスクを戻せません。");
+      return;
+    }
+
+    let taskToReturn = task;
+    if (task.fixedStartTime) {
+      const normalized = normalizeFixedStartTimeForToday(task.fixedStartTime, new Date());
+      if (!normalized.time) {
+        window.alert("現在時刻から当日中に設定できる開始時刻がありません。");
+        return;
+      }
+      taskToReturn = { ...task, fixedStartTime: normalized.time };
+      const assignedTasks = (taskIdsByDate[todayDate] ?? [])
+        .filter((id) => id !== task.id)
+        .map((id) => taskEntities[id])
+        .filter((existing): existing is Task => Boolean(existing) && !existing.isDeleted);
+      const conflict = findFixedTimeConflict([...assignedTasks, taskToReturn]);
+      if (conflict) {
+        window.alert(`${conflict.first.name}と${conflict.second.name}の固定時間が重なっているため、今日へ戻せません。`);
+        return;
+      }
+      if (normalized.adjusted) {
+        window.alert(`開始時刻が過去のため、${normalized.time}に変更しました。`);
+      }
+      setTaskEntities((current) => ({ ...current, [task.id]: taskToReturn }));
+    }
+
+    setTaskIdsByDate((current) => {
+      const withoutTask = Object.fromEntries(Object.entries(current).map(([date, ids]) => [
+        date,
+        ids.filter((id) => id !== taskId),
+      ]));
+      return {
+        ...withoutTask,
+        [todayDate]: [...(withoutTask[todayDate] ?? []), taskId],
+      };
+    });
+    setBacklogBuckets((current) => removeTaskFromBacklogBuckets(current, taskId));
+    setTaskBacklogMoves((current) => removeBacklogMoveNoticesForTask(current, taskId, todayDate));
   };
 
   const deferTaskToTomorrow = (task: TaskEntry) => {
@@ -1020,6 +1150,7 @@ function App() {
     const defaultProject = activeProjects[0];
     if (!defaultProject) return;
     setEditingTask({ id: Date.now(), name: "", projectId: defaultProject.id, tags: [], priorityId: defaultPriorityId, estimate: defaultTaskEstimateMinutes, note: "" });
+    setTaskEditContext("daily");
     setIsCreating(true);
     setInsertPosition(null);
     setDialogFocus("name");
@@ -1030,6 +1161,7 @@ function App() {
     const selectedProject = getProject(selectedTask.projectId);
     const projectId = selectedProject && !selectedProject.isEnded ? selectedProject.id : activeProjects[0].id;
     setEditingTask({ id: Date.now(), name: "", projectId, tags: [], priorityId: defaultPriorityId, estimate: defaultTaskEstimateMinutes, note: "" });
+    setTaskEditContext("daily");
     setIsCreating(true);
     setInsertPosition({ taskId: selectedTask.id, position });
     setDialogFocus("name");
@@ -1037,14 +1169,26 @@ function App() {
 
   const openTaskEditor = (task: TaskEntry, focus: "name" | "tags" = "name") => {
     setEditingTask(taskEntities[task.id] ?? task);
+    setTaskEditContext("daily");
     setIsCreating(false);
     setInsertPosition(null);
     setDialogFocus(focus);
   };
 
+  const openBacklogTaskEditor = (taskId: number) => {
+    const task = taskEntities[taskId];
+    if (!task || task.isDeleted) return;
+    setEditingTask(task);
+    setTaskEditContext("backlog");
+    setIsCreating(false);
+    setInsertPosition(null);
+    setDialogFocus("name");
+  };
+
   useEffect(() => {
     const closeDialog = () => {
       setEditingTask(null);
+      setTaskEditContext("daily");
       setIsCreating(false);
       setInsertPosition(null);
     };
@@ -1123,7 +1267,7 @@ function App() {
       }
 
       const key = event.key.toLowerCase();
-      if (key === "?") {
+      if (key === "?" && activeView !== "バックログ") {
         setIsHelpOpen(true);
         event.preventDefault();
         return;
@@ -1154,10 +1298,11 @@ function App() {
               setSelectedTaskId(firstTaskId);
             }
           }
-          if (pendingShortcut.key === "d" && activeView === "今日のタスク" && !pendingShortcut.suppressDouble && selectedTask && !selectedTask.isDeferred && selectedTask.status !== "作業中" && !isReadOnly) deleteTask(selectedTask);
+          if (pendingShortcut.key === "d" && activeView === "今日のタスク" && !pendingShortcut.suppressDouble && selectedTask && !selectedTask.isDeferred && !selectedTask.isBacklogMoved && selectedTask.status !== "作業中" && !isReadOnly) deleteTask(selectedTask);
           return;
         }
         if (pendingShortcut.key === "g") {
+          if (shouldDelegateBacklogShortcut(activeView, pendingShortcut.key, key)) return;
           const nextView = !event.shiftKey ? getMenuViewForShortcut("g", key) : null;
           if (nextView) {
             setActiveView(nextView);
@@ -1210,7 +1355,7 @@ function App() {
         return;
       }
 
-      if (key === "p" && !event.shiftKey && selectedTask && !selectedTask.isDeferred && !selectedTask.fixedStartTime && activeView === "今日のタスク") {
+      if (key === "p" && !event.shiftKey && selectedTask && !selectedTask.isDeferred && !selectedTask.isBacklogMoved && !selectedTask.fixedStartTime && activeView === "今日のタスク") {
         const todayDate = localDate(currentTime);
         if (selectedDate < todayDate && selectedTask.status !== "完了") {
           movePastTaskToToday(selectedTask);
@@ -1229,13 +1374,19 @@ function App() {
         return;
       }
 
+      if (key === "b" && !event.shiftKey && selectedTask && !selectedTask.isDeferred && !selectedTask.isBacklogMoved && activeView === "今日のタスク") {
+        moveTaskToBacklog(selectedTask);
+        event.preventDefault();
+        return;
+      }
+
       const isArrowNavigation = key === "arrowup" || key === "arrowdown" || key === "arrowleft" || key === "arrowright";
       if (key === "j" || key === "k" || isArrowNavigation) {
         if (event.shiftKey && (key === "j" || key === "k")) {
-          if (selectedTask && !selectedTask.isDeferred && canReorderTaskList && taskIndex >= 0) {
+          if (selectedTask && !selectedTask.isDeferred && !selectedTask.isBacklogMoved && canReorderTaskList && taskIndex >= 0) {
             const adjacentIndex = taskIndex + (key === "j" ? 1 : -1);
             const adjacentTask = visibleTasks[adjacentIndex];
-            if (adjacentTask && !adjacentTask.isDeferred) {
+            if (adjacentTask && !adjacentTask.isDeferred && !adjacentTask.isBacklogMoved) {
               setTaskIdsByDate((current) => {
                 const currentIds = [...(current[selectedDate] ?? [])];
                 const currentIndex = currentIds.indexOf(selectedTask.id);
@@ -1273,44 +1424,44 @@ function App() {
       }
 
       if (key === "delete") {
-        if (selectedTask && !selectedTask.isDeferred && selectedTask.status !== "作業中" && !isReadOnly) deleteTask(selectedTask);
+        if (selectedTask && !selectedTask.isDeferred && !selectedTask.isBacklogMoved && selectedTask.status !== "作業中" && !isReadOnly) deleteTask(selectedTask);
         event.preventDefault();
         return;
       }
 
-      if (key === "s" && selectedTask && !selectedTask.isDeferred) {
+      if (key === "s" && selectedTask && !selectedTask.isDeferred && !selectedTask.isBacklogMoved) {
         startTask(selectedTask);
         event.preventDefault();
         return;
       }
 
-      if (key === "c" && selectedTask && !selectedTask.isDeferred) {
+      if (key === "c" && selectedTask && !selectedTask.isDeferred && !selectedTask.isBacklogMoved) {
         pauseTask(selectedTask);
         event.preventDefault();
         return;
       }
 
       if (key === "o" && !isReadOnly) {
-        if (!selectedTask) openNewTask();
+        if (!selectedTask || selectedTask.isBacklogMoved) openNewTask();
         else if (event.shiftKey) openTaskAtPosition("after");
         else openTaskAtPosition("before");
         event.preventDefault();
         return;
       }
 
-      if (key === "r" && selectedTask && !isReadOnly) {
+      if (key === "r" && selectedTask && !selectedTask.isBacklogMoved && !isReadOnly) {
         openTaskEditor(selectedTask, "name");
         event.preventDefault();
         return;
       }
 
-      if (key === "t" && selectedTask && !isReadOnly) {
+      if (key === "t" && selectedTask && !selectedTask.isBacklogMoved && !isReadOnly) {
         openTaskEditor(selectedTask, "tags");
         event.preventDefault();
         return;
       }
 
-      if (key === "e" && selectedTask) {
+      if (key === "e" && selectedTask && !selectedTask.isBacklogMoved) {
         openTaskEditor(selectedTask);
         event.preventDefault();
         return;
@@ -1330,7 +1481,7 @@ function App() {
 
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [activeView, canReorderTaskList, changeDate, currentTime, deferTaskToTomorrow, deleteTask, editingTask, isCreating, isHelpOpen, isPersistentApplication, isProjectManagerOpen, isReadOnly, isRoutineLoadOpen, isTagManagerOpen, movePastTaskToToday, openNewTask, openRoutineLoad, openTaskAtPosition, openTaskEditor, pauseTask, selectedDate, selectedTask, selectedTaskId, startTask, visibleTasks]);
+  }, [activeView, canReorderTaskList, changeDate, currentTime, deferTaskToTomorrow, deleteTask, editingTask, isCreating, isHelpOpen, isPersistentApplication, isProjectManagerOpen, isReadOnly, isRoutineLoadOpen, isTagManagerOpen, movePastTaskToToday, moveTaskToBacklog, openNewTask, openRoutineLoad, openTaskAtPosition, openTaskEditor, pauseTask, selectedDate, selectedTask, selectedTaskId, startTask, visibleTasks]);
 
   const allTags = Array.from(new Set([
     ...Object.values(taskEntities).filter((task) => !task.isDeleted).flatMap((task) => task.tags),
@@ -1490,6 +1641,7 @@ function App() {
         <div className="workspace-label">ワークスペース</div>
         <nav className="primary-nav" aria-label="メインメニュー">
           <button className={`nav-item ${activeView === "今日のタスク" ? "active" : ""}`} onClick={() => setActiveView("今日のタスク")}><span className="nav-icon">▦</span><span>今日のタスク</span><span className="nav-count">{tasks.length - completedCount}</span></button>
+          <button className={`nav-item ${activeView === "バックログ" ? "active" : ""}`} onClick={() => setActiveView("バックログ")}><span className="nav-icon">◫</span><span>バックログ</span><span className="nav-count">{getActiveBacklogBuckets(backlogBuckets).length}</span></button>
           <button className={`nav-item ${activeView === "レポート" ? "active" : ""}`} onClick={() => setActiveView("レポート")}><span className="nav-icon">▥</span><span>レポート</span></button>
           <button className={`nav-item ${activeView === "カレンダー" ? "active" : ""}`} onClick={() => setActiveView("カレンダー")}><span className="nav-icon">▦</span><span>カレンダー</span></button>
           <button className={`nav-item ${activeView === "ルーチンタスク" ? "active" : ""}`} onClick={() => setActiveView("ルーチンタスク")}><span className="nav-icon">↻</span><span>ルーチンタスク</span><span className="nav-count">{routines.length}</span></button>
@@ -1516,7 +1668,7 @@ function App() {
       </aside>
 
       <main className="main-area">
-        <header className="topbar"><div className="breadcrumb"><span>ワークスペース</span><span className="crumb-separator">/</span><strong>{activeView}</strong></div><div className="topbar-actions"><div className={`execution-status-indicator is-${executionStatusIndicator.state}`} role="img" aria-label={executionStatusIndicator.label} title={executionStatusIndicator.label}><span className="execution-status-indicator-dot" aria-hidden="true" /></div><button className="icon-button help-button" aria-label="ヘルプ" onClick={() => setIsHelpOpen(true)}>?</button></div></header>
+        <header className="topbar"><div className="breadcrumb"><span>ワークスペース</span><span className="crumb-separator">/</span><strong>{activeView}</strong></div><div className="topbar-actions"><div className={`execution-status-indicator is-${executionStatusIndicator.state}`} role="img" aria-label={executionStatusIndicator.label} title={executionStatusIndicator.label}><span className="execution-status-indicator-dot" aria-hidden="true" /></div><button className="icon-button help-button" aria-label="ヘルプ" onClick={() => activeView === "バックログ" ? setBacklogHelpRequest((current) => current + 1) : setIsHelpOpen(true)}>?</button></div></header>
 
         {activeView === "今日のタスク" ? <>
           <section className="page-heading">
@@ -1549,7 +1701,7 @@ function App() {
           <section ref={taskPanelRef} className="task-panel" aria-label="タスク一覧" tabIndex={-1}>
             <div className="task-panel-heading compact-task-header">
               <div className="task-panel-title"><h2>タスク一覧</h2><span className="task-total">{visibleTasks.length} 件</span></div>
-              <div className="task-toolbar compact-task-toolbar"><label className="search-box"><span>⌕</span><input ref={searchInputRef} value={query} onChange={(event) => setQuery(event.target.value)} placeholder="タスクを検索..." /><kbd>/</kbd></label><div className="task-toolbar-right"><label className="completed-toggle" title="完了・延期分を非表示（zh）"><input type="checkbox" checked={isHideCompletedActive} disabled={isReadOnly} onChange={(event) => setHideCompleted(event.target.checked)} /><span className="toggle-track"><span /></span><span>完了・延期分を非表示</span></label><button className="filter-button" title="プロジェクト・タグで絞り込み" onClick={() => setSelectedProjectId(selectedProjectId === null ? activeProjects[0]?.id ?? null : null)}>☷<span>フィルター</span>{selectedProjectId !== null || selectedTag !== null ? <i /> : null}</button><button className="reorder-hint" title={canReorderTaskList ? "Shift+J/Kまたは左端の⠿をドラッグして順序変更" : isReadOnly ? "過去日は並べ替えできません" : "検索・絞り込み中は並べ替えできません"}>↕ <span>Shift+J/K</span></button></div></div>
+              <div className="task-toolbar compact-task-toolbar"><label className="search-box"><span>⌕</span><input ref={searchInputRef} value={query} onChange={(event) => setQuery(event.target.value)} placeholder="タスクを検索..." /><kbd>/</kbd></label><div className="task-toolbar-right"><label className="completed-toggle" title="完了・延期・バックログ移動分を非表示（zh）"><input type="checkbox" checked={isHideCompletedActive} disabled={isReadOnly} onChange={(event) => setHideCompleted(event.target.checked)} /><span className="toggle-track"><span /></span><span>完了・延期・バックログ移動分を非表示</span></label><button className="filter-button" title="プロジェクト・タグで絞り込み" onClick={() => setSelectedProjectId(selectedProjectId === null ? activeProjects[0]?.id ?? null : null)}>☷<span>フィルター</span>{selectedProjectId !== null || selectedTag !== null ? <i /> : null}</button><button className="reorder-hint" title={canReorderTaskList ? "Shift+J/Kまたは左端の⠿をドラッグして順序変更" : isReadOnly ? "過去日は並べ替えできません" : "検索・絞り込み中は並べ替えできません"}>↕ <span>Shift+J/K</span></button></div></div>
             </div>
             <div className="task-table-wrap"><table className="task-table"><thead><tr><th className="drag-column" aria-label="並べ替え" /><th className="task-name-column">タスク</th><th className="task-note-column">メモ</th><th>プロジェクト</th><th>優先度</th><th>見積もり</th><th title="現在時刻から見積もり作業時間を順に加算">見込開始</th><th title="現在時刻から見積もり作業時間を順に加算">見込終了</th><th>開始</th><th>終了</th><th>状態</th><th aria-label="操作" /></tr></thead><tbody>
                 {visibleTasks.map((task, index) => {
@@ -1557,28 +1709,28 @@ function App() {
                   const triggerLabel = getTriggerActionTypeLabel(task.triggerAction);
                   const triggerFlashNonce = triggerFlash?.taskId === task.id ? triggerFlash.nonce : null;
                   const isTriggerFlashing = triggerFlashNonce !== null;
-                  const rowClassName = `${task.status === "完了" ? "is-complete" : ""} ${task.status === "作業中" ? "is-working" : ""} ${task.isDeferred ? "is-deferred" : ""} ${task.fixedStartTime ? "is-fixed-start" : ""} ${forecastTimes.get(task.id)?.exceedsPlannedEnd ? "is-after-planned-end" : ""} ${selectedTask?.id === task.id ? "is-selected" : ""} ${draggedTaskId === task.id ? "dragging-row" : ""} ${dropPosition ? `drag-drop-${dropPosition}` : ""}`;
-                 return <tr key={`${task.id}:${task.isDeferred ? "deferred" : "scheduled"}`} ref={selectedTask?.id === task.id ? selectedRowRef : null} aria-selected={selectedTask?.id === task.id} className={rowClassName} onClick={() => setSelectedTaskId(task.id)} onDragOver={(event) => handleTaskDragOver(event, task)} onDrop={(event) => handleTaskDrop(event, task)}>
-                 <td className="drag-cell">{task.isDeferred ? <span className="deferred-row-mark">↪</span> : <button type="button" className="drag-reorder-handle" aria-label={`${task.name}の順序を変更`} title={canReorderTaskList ? "ドラッグして順序変更（Shift+J/Kも利用できます）" : isReadOnly ? "過去日は並べ替えできません" : "検索・絞り込み中は並べ替えできません"} draggable={canReorderTaskList} disabled={!canReorderTaskList} onDragStart={(event) => handleTaskDragStart(event, task.id)} onDragEnd={clearTaskDrag}>⠿</button>}<span className="row-number">{String(index + 1).padStart(2, "0")}</span></td>
-                   <td className="task-name-column task-name-cell"><div className={`task-check ${task.status === "完了" ? "checked" : ""}`}>{task.status === "完了" ? "✓" : task.status === "作業中" ? <span /> : ""}</div><div className="task-title-wrap"><button className="task-title" title={task.name} onClick={() => openTaskEditor(task)}>{task.name}</button><div className="task-meta-line">{triggerLabel && <span key={isTriggerFlashing ? `trigger-${task.id}-${triggerFlashNonce}` : `trigger-${task.id}`} className={`trigger-action-badge${isTriggerFlashing ? " is-triggered" : ""}`} title={`着手・再開時に実行: ${describeTriggerAction(task.triggerAction)}`}>{`着手時: ${triggerLabel}`}</span>}<div className="tag-list">{task.tags.map((tag) => <span className={`tag ${isDeletedTag(tag) ? "is-deleted" : ""}`} key={tag}>{getTagLabel(tag)}</span>)}{task.fixedStartTime && <span className="fixed-start-badge">固定 {task.fixedStartTime}</span>}{task.isDeferred && <span className="task-deferred-badge">{task.deferredToDate ? `${formatShortDate(task.deferredToDate)}へ延期` : "延期済み"}</span>}</div></div></div></td>
+                  const rowClassName = `${task.status === "完了" ? "is-complete" : ""} ${task.status === "作業中" ? "is-working" : ""} ${task.isDeferred ? "is-deferred" : ""} ${task.isBacklogMoved ? "is-backlog-moved" : ""} ${task.fixedStartTime ? "is-fixed-start" : ""} ${forecastTimes.get(task.id)?.exceedsPlannedEnd ? "is-after-planned-end" : ""} ${selectedTask?.id === task.id ? "is-selected" : ""} ${draggedTaskId === task.id ? "dragging-row" : ""} ${dropPosition ? `drag-drop-${dropPosition}` : ""}`;
+                  return <tr key={`${task.id}:${task.isDeferred ? "deferred" : task.isBacklogMoved ? "backlog-moved" : "scheduled"}`} ref={selectedTask?.id === task.id ? selectedRowRef : null} aria-selected={!task.isBacklogMoved && selectedTask?.id === task.id} className={rowClassName} onClick={task.isBacklogMoved ? undefined : () => setSelectedTaskId(task.id)} onDragOver={(event) => handleTaskDragOver(event, task)} onDrop={(event) => handleTaskDrop(event, task)}>
+                                   <td className="drag-cell">{task.isDeferred ? <span className="deferred-row-mark">↪</span> : task.isBacklogMoved ? <span className="backlog-moved-row-mark">◫</span> : <button type="button" className="drag-reorder-handle" aria-label={`${task.name}の順序を変更`} title={canReorderTaskList ? "ドラッグして順序変更（Shift+J/Kも利用できます）" : isReadOnly ? "過去日は並べ替えできません" : "検索・絞り込み中は並べ替えできません"} draggable={canReorderTaskList} disabled={!canReorderTaskList} onDragStart={(event) => handleTaskDragStart(event, task.id)} onDragEnd={clearTaskDrag}>⠿</button>}<span className="row-number">{String(index + 1).padStart(2, "0")}</span></td>
+                   <td className="task-name-column task-name-cell"><div className={`task-check ${task.status === "完了" ? "checked" : ""}`}>{task.status === "完了" ? "✓" : task.status === "作業中" ? <span /> : ""}</div><div className="task-title-wrap">{task.isBacklogMoved ? <span className="task-title" title={task.name}>{task.name}</span> : <button className="task-title" title={task.name} onClick={() => openTaskEditor(task)}>{task.name}</button>}<div className="task-meta-line">{triggerLabel && <span key={isTriggerFlashing ? `trigger-${task.id}-${triggerFlashNonce}` : `trigger-${task.id}`} className={`trigger-action-badge${isTriggerFlashing ? " is-triggered" : ""}`} title={`着手・再開時に実行: ${describeTriggerAction(task.triggerAction)}`}>{`着手時: ${triggerLabel}`}</span>}<div className="tag-list">{task.tags.map((tag) => <span className={`tag ${isDeletedTag(tag) ? "is-deleted" : ""}`} key={tag}>{getTagLabel(tag)}</span>)}{task.fixedStartTime && <span className="fixed-start-badge">固定 {task.fixedStartTime}</span>}{task.isDeferred && <span className="task-deferred-badge">{task.deferredToDate ? `${formatShortDate(task.deferredToDate)}へ延期` : "延期済み"}</span>}{task.isBacklogMoved && <span className="task-backlog-moved-badge">{task.movedToBucketName ? `${task.movedToBucketName}へ移動` : "バックログへ移動"}</span>}</div></div></div></td>
                 <td className="task-note-column"><TaskNote note={task.note} /></td>
                 <td><span className="project-cell" title={getProjectLabel(task.projectId)}><span className={`project-dot ${getProject(task.projectId)?.color ?? defaultProjectColor(task.projectId)}`} />{getProjectLabel(task.projectId)}</span></td>
                 <td><span className={`priority ${getPriorityRankClass(task.priorityId)}`}>{getPriorityRankIndicator(task.priorityId)}<span>{getPriorityLabel(task.priorityId)}</span></span></td>
                 <td className="estimate-cell">◷ <span>{task.estimate}分</span></td><td className="time-cell forecast-time-cell">{forecastTimes.get(task.id)?.start ?? "—"}</td><td className="time-cell forecast-time-cell">{forecastTimes.get(task.id)?.end ?? "—"}</td><td className="time-cell">{task.start || "—"}</td><td className="time-cell">{task.end || "—"}</td>
-                <td><span className={`status-pill status-${task.status}`}>{task.status === "作業中" && <i />}{task.status}</span></td>
-                <td className="row-actions"><button className="row-action-button" disabled={!canChangeTaskStatus || task.isDeferred || task.status === "完了" || Boolean(activeTask?.fixedStartTime && activeTask.id !== task.id)} onClick={() => updateStatus(task)} title={activeTask?.fixedStartTime && activeTask.id !== task.id ? "固定タスクの実施中は他のタスクを開始できません" : isFutureDate ? "将来日のため状態を変更できません" : isNonWorkingDate ? "非稼働日のため状態を変更できません" : task.status === "作業中" ? "中断" : task.status === "完了" ? "完了済み" : triggerLabel ? `着手（${triggerLabel}を実行）` : "着手"}>{task.status === "作業中" ? "Ⅱ" : task.status === "完了" ? "✓" : "▶"}</button><button className="row-complete-button" disabled={!canChangeTaskStatus || task.isDeferred || task.status === "完了" || Boolean(activeTask?.fixedStartTime && activeTask.id !== task.id)} onClick={() => finishTask(task)} title={activeTask?.fixedStartTime && activeTask.id !== task.id ? "固定タスクの実施中は他のタスクを完了できません" : isFutureDate ? "将来日のため状態を変更できません" : isNonWorkingDate ? "非稼働日のため状態を変更できません" : "終了"}>✓</button><button className="row-more" disabled={isReadOnly} onClick={() => openTaskEditor(task)} aria-label="タスクを編集">···</button></td>
+                 <td>{task.isBacklogMoved ? <span className="status-pill status-backlog-moved">移動済み</span> : <span className={`status-pill status-${task.status}`}>{task.status === "作業中" && <i />}{task.status}</span>}</td>
+                 <td className="row-actions">{task.isBacklogMoved ? null : <><button className="row-action-button" disabled={!canChangeTaskStatus || task.isDeferred || task.status === "完了" || Boolean(activeTask?.fixedStartTime && activeTask.id !== task.id)} onClick={() => updateStatus(task)} title={activeTask?.fixedStartTime && activeTask.id !== task.id ? "固定タスクの実施中は他のタスクを開始できません" : isFutureDate ? "将来日のため状態を変更できません" : isNonWorkingDate ? "非稼働日のため状態を変更できません" : task.status === "作業中" ? "中断" : task.status === "完了" ? "完了済み" : triggerLabel ? `着手（${triggerLabel}を実行）` : "着手"}>{task.status === "作業中" ? "Ⅱ" : task.status === "完了" ? "✓" : "▶"}</button><button className="row-complete-button" disabled={!canChangeTaskStatus || task.isDeferred || task.status === "完了" || Boolean(activeTask?.fixedStartTime && activeTask.id !== task.id)} onClick={() => finishTask(task)} title={activeTask?.fixedStartTime && activeTask.id !== task.id ? "固定タスクの実施中は他のタスクを完了できません" : isFutureDate ? "将来日のため状態を変更できません" : isNonWorkingDate ? "非稼働日のため状態を変更できません" : "終了"}>✓</button><button className="row-more" disabled={isReadOnly} onClick={() => openTaskEditor(task)} aria-label="タスクを編集">···</button></>}</td>
                </tr>;
                })}
             </tbody></table>
-             {visibleTasks.length === 0 && <div className="empty-state"><span>{tasks.length === 0 && !hasOnlyHiddenTasks ? "▤" : "⌕"}</span><strong>{hasOnlyHiddenTasks ? "完了・延期分は非表示です" : tasks.length === 0 ? "この日のタスクはありません" : "タスクが見つかりません"}</strong><p>{hasOnlyHiddenTasks ? "「完了・延期分を非表示」をオフにすると、該当タスクを表示できます。" : tasks.length === 0 ? "ルーチンタスクまたはタスクセットをロードするか、新しいタスクを追加してください。" : "検索条件を変えるか、新しいタスクを追加してください。"}</p>{tasks.length === 0 && !hasOnlyHiddenTasks ? !isReadOnly && <button onClick={openRoutineLoad} disabled={!canLoadTaskTemplates} title={isNonWorkingDate ? "非稼働日のためロードできません" : isFutureDate ? "将来日のためロードできません" : undefined}>タスクをロード</button> : !hasOnlyHiddenTasks && <button onClick={() => { setQuery(""); setSelectedProjectId(null); setSelectedTag(null); }}>検索条件をクリア</button>}</div>}
+             {visibleTasks.length === 0 && <div className="empty-state"><span>{tasks.length === 0 && !hasOnlyHiddenTasks ? "▤" : "⌕"}</span><strong>{hasOnlyHiddenTasks ? "完了・延期・バックログ移動分は非表示です" : tasks.length === 0 ? "この日のタスクはありません" : "タスクが見つかりません"}</strong><p>{hasOnlyHiddenTasks ? "「完了・延期・バックログ移動分を非表示」をオフにすると、該当タスクを表示できます。" : tasks.length === 0 ? "ルーチンタスクまたはタスクセットをロードするか、新しいタスクを追加してください。" : "検索条件を変えるか、新しいタスクを追加してください。"}</p>{tasks.length === 0 && !hasOnlyHiddenTasks ? !isReadOnly && <button onClick={openRoutineLoad} disabled={!canLoadTaskTemplates} title={isNonWorkingDate ? "非稼働日のためロードできません" : isFutureDate ? "将来日のためロードできません" : undefined}>タスクをロード</button> : !hasOnlyHiddenTasks && <button onClick={() => { setQuery(""); setSelectedProjectId(null); setSelectedTag(null); }}>検索条件をクリア</button>}</div>}
             </div>
             {!isReadOnly && <button className="add-task-row" onClick={openNewTask} disabled={isNonWorkingDate || activeProjects.length === 0}><span>＋</span>タスクを追加</button>}
              <div className="task-panel-footer"><span><span className="footer-dot" /> 固定タスクの時間帯を確保し、休憩を除いて見積作業時間を加算</span><span>{isPersistentApplication ? "変更はSQLiteデータベースに保存" : "変更はブラウザー内の仮データに反映"}</span></div>
           </section>
-        </> : activeView === "カレンダー" ? <CalendarAdminView year={calendarYear} currentYear={currentTime.getFullYear()} onYearChange={setCalendarYear} selectedDate={calendarSelectedDate} onSelectedDateChange={setCalendarSelectedDate} nonWorkingDates={nonWorkingDates} setNonWorkingDates={setNonWorkingDates} workplaceByDate={workplaceByDate} workplaceMarkerColors={workplaceMarkerColors} setWorkplaceByDate={setWorkplaceByDate} workplaces={activeWorkplaces} deletedWorkplaces={deletedWorkplaceNames} defaultPlace={defaultWorkplace} /> : activeView === "ルーチンタスク" ? <RoutineManagementView routines={routines} setRoutines={setRoutines} workplaces={activeWorkplaces} deletedWorkplaces={deletedWorkplaceNames} deletedTags={deletedTagNames} projects={projects} priorities={priorityEntries} defaultPriorityId={defaultPriorityId} onTagsChanged={registerTags} defaultTaskEstimateMinutes={defaultTaskEstimateMinutes} /> : activeView === "タスクセット" ? <TaskSetManagementView taskSets={taskSets} setTaskSets={setTaskSets} projects={projects} priorities={priorityEntries} defaultPriorityId={defaultPriorityId} defaultTaskEstimateMinutes={defaultTaskEstimateMinutes} onTagsChanged={registerTags} /> : activeView === "アプリ設定" ? <AppSettingsView theme={theme} onThemeChange={setTheme} projects={projects} onProjectColorChange={updateProjectColor} defaultPlannedEndTime={defaultPlannedEndTime} onDefaultPlannedEndTimeChange={setDefaultPlannedEndTime} defaultTaskEstimateMinutes={defaultTaskEstimateMinutes} onDefaultTaskEstimateMinutesChange={setDefaultTaskEstimateMinutes} priorities={priorityEntries} defaultPriorityId={defaultPriorityId} onDefaultPriorityChange={setDefaultPriorityId} onAddPriority={addPriority} onUpdatePriority={updatePriority} onDeletePriority={deletePriority} onRestorePriority={restorePriority} onMovePriority={movePriority} breakPeriods={breakPeriods} onAddBreakPeriod={addBreakPeriod} onUpdateBreakPeriod={updateBreakPeriod} onDeleteBreakPeriod={deleteBreakPeriod} workplaces={sortedWorkplaceSettings} defaultWorkplace={defaultWorkplace} onDefaultWorkplaceChange={setDefaultWorkplace} onAddWorkplace={addWorkplace} onRenameWorkplace={renameWorkplace} onDeleteWorkplace={deleteWorkplace} onRestoreWorkplace={restoreWorkplace} tags={tagSettings} onAddTag={addTag} onRenameTag={renameTag} onDeleteTag={deleteTag} onRestoreTag={restoreTag} databasePath={databasePath} onDatabasePathChange={setDatabasePath} /> : <section className="placeholder-view"><div className="placeholder-icon">▥</div><div className="eyebrow">COMING SOON</div><h1>レポート</h1><p>タスクの実施状況を振り返る画面を、これから一緒に考えていきましょう。</p><button className="secondary-button" onClick={() => setActiveView("今日のタスク")}>今日のタスクに戻る</button></section>}
+        </> : activeView === "カレンダー" ? <CalendarAdminView year={calendarYear} currentYear={currentTime.getFullYear()} onYearChange={setCalendarYear} selectedDate={calendarSelectedDate} onSelectedDateChange={setCalendarSelectedDate} nonWorkingDates={nonWorkingDates} setNonWorkingDates={setNonWorkingDates} workplaceByDate={workplaceByDate} workplaceMarkerColors={workplaceMarkerColors} setWorkplaceByDate={setWorkplaceByDate} workplaces={activeWorkplaces} deletedWorkplaces={deletedWorkplaceNames} defaultPlace={defaultWorkplace} /> : activeView === "ルーチンタスク" ? <RoutineManagementView routines={routines} setRoutines={setRoutines} workplaces={activeWorkplaces} deletedWorkplaces={deletedWorkplaceNames} deletedTags={deletedTagNames} projects={projects} priorities={priorityEntries} defaultPriorityId={defaultPriorityId} onTagsChanged={registerTags} defaultTaskEstimateMinutes={defaultTaskEstimateMinutes} /> : activeView === "タスクセット" ? <TaskSetManagementView taskSets={taskSets} setTaskSets={setTaskSets} projects={projects} priorities={priorityEntries} defaultPriorityId={defaultPriorityId} defaultTaskEstimateMinutes={defaultTaskEstimateMinutes} onTagsChanged={registerTags} /> : activeView === "バックログ" ? <BacklogView buckets={backlogBuckets} setBuckets={setBacklogBuckets} tasks={Object.values(taskEntities).filter((task) => !task.isDeleted)} projects={projects} priorities={priorityEntries} onEditTask={openBacklogTaskEditor} onDeleteTask={deleteBacklogTask} onReturnToToday={returnBacklogTaskToToday} helpRequest={backlogHelpRequest} /> : activeView === "アプリ設定" ? <AppSettingsView theme={theme} onThemeChange={setTheme} projects={projects} onProjectColorChange={updateProjectColor} defaultPlannedEndTime={defaultPlannedEndTime} onDefaultPlannedEndTimeChange={setDefaultPlannedEndTime} defaultTaskEstimateMinutes={defaultTaskEstimateMinutes} onDefaultTaskEstimateMinutesChange={setDefaultTaskEstimateMinutes} priorities={priorityEntries} defaultPriorityId={defaultPriorityId} onDefaultPriorityChange={setDefaultPriorityId} onAddPriority={addPriority} onUpdatePriority={updatePriority} onDeletePriority={deletePriority} onRestorePriority={restorePriority} onMovePriority={movePriority} breakPeriods={breakPeriods} onAddBreakPeriod={addBreakPeriod} onUpdateBreakPeriod={updateBreakPeriod} onDeleteBreakPeriod={deleteBreakPeriod} workplaces={sortedWorkplaceSettings} defaultWorkplace={defaultWorkplace} onDefaultWorkplaceChange={setDefaultWorkplace} onAddWorkplace={addWorkplace} onRenameWorkplace={renameWorkplace} onDeleteWorkplace={deleteWorkplace} onRestoreWorkplace={restoreWorkplace} tags={tagSettings} onAddTag={addTag} onRenameTag={renameTag} onDeleteTag={deleteTag} onRestoreTag={restoreTag} databasePath={databasePath} onDatabasePathChange={setDatabasePath} /> : <section className="placeholder-view"><div className="placeholder-icon">▥</div><div className="eyebrow">COMING SOON</div><h1>レポート</h1><p>タスクの実施状況を振り返る画面を、これから一緒に考えていきましょう。</p><button className="secondary-button" onClick={() => setActiveView("今日のタスク")}>今日のタスクに戻る</button></section>}
       </main>
 
-      {(editingTask || isCreating) && editingTask && <TaskDialog key={editingTask.id} task={editingTask} status={getTaskEntry(editingTask, selectedDate, taskExecutions).status} executions={taskExecutions.filter((execution) => execution.taskId === editingTask.id)} isCreating={isCreating} isReadOnlyView={isReadOnly && !isCreating} initialFocus={dialogFocus} projects={projects} priorities={priorityEntries} onSave={saveTask} onDelete={isCreating || isReadOnly ? undefined : deleteTask} onClose={() => { setEditingTask(null); setIsCreating(false); setInsertPosition(null); }} />}
+      {(editingTask || isCreating) && editingTask && <TaskDialog key={`${taskEditContext}:${editingTask.id}`} task={editingTask} status={taskEditContext === "backlog" ? "未着手" : getTaskEntry(editingTask, selectedDate, taskExecutions).status} executions={taskEditContext === "backlog" ? [] : taskExecutions.filter((execution) => execution.taskId === editingTask.id)} isCreating={isCreating} isReadOnlyView={taskEditContext === "daily" && isReadOnly && !isCreating} isBacklogMode={taskEditContext === "backlog"} initialFocus={dialogFocus} projects={projects} priorities={priorityEntries} onSave={taskEditContext === "backlog" ? saveBacklogTask : saveTask} onDelete={isCreating ? undefined : taskEditContext === "backlog" ? deleteBacklogTask : isReadOnly ? undefined : deleteTask} onClose={() => { setEditingTask(null); setTaskEditContext("daily"); setIsCreating(false); setInsertPosition(null); }} />}
       {isHelpOpen && <ShortcutHelpDialog routineLoadShortcut={isPersistentApplication ? "Ctrl+L" : "Alt+L"} onClose={() => setIsHelpOpen(false)} />}
       {isTagManagerOpen && <TagVisibilityDialog tags={activeTags} visibleTags={sidebarTags} onToggle={toggleSidebarTag} onClose={() => setIsTagManagerOpen(false)} />}
       {isProjectManagerOpen && <ProjectManagerDialog projects={projects} onAdd={addProject} onUpdate={updateProject} onEnd={endProject} onRestore={restoreProject} onClose={() => setIsProjectManagerOpen(false)} />}
@@ -1706,6 +1858,7 @@ type TaskDialogProps = {
   executions: TaskExecution[];
   isCreating: boolean;
   isReadOnlyView: boolean;
+  isBacklogMode: boolean;
   initialFocus: "name" | "tags";
   projects: Project[];
   priorities: PriorityEntry[];
@@ -1714,7 +1867,7 @@ type TaskDialogProps = {
   onClose: () => void;
 };
 
-function TaskDialog({ task, status, executions, isCreating, isReadOnlyView, initialFocus, projects, priorities, onSave, onDelete, onClose }: TaskDialogProps) {
+function TaskDialog({ task, status, executions, isCreating, isReadOnlyView, isBacklogMode, initialFocus, projects, priorities, onSave, onDelete, onClose }: TaskDialogProps) {
   const [draft, setDraft] = useState(task);
   const [tagInput, setTagInput] = useState(task.tags.join(", "));
   const [fixedTimeError, setFixedTimeError] = useState("");
@@ -1737,11 +1890,13 @@ function TaskDialog({ task, status, executions, isCreating, isReadOnlyView, init
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (isReadOnlyView) return;
-    const validationError = getFixedTimeValidationError(draft);
-    if (validationError) {
-      setFixedTimeError(validationError);
-      setActiveTab("basic");
-      return;
+    if (!isBacklogMode) {
+      const validationError = getFixedTimeValidationError(draft);
+      if (validationError) {
+        setFixedTimeError(validationError);
+        setActiveTab("basic");
+        return;
+      }
     }
     setFixedTimeError("");
     const triggerValidationError = validateTriggerAction(draft.triggerAction);
@@ -1751,7 +1906,12 @@ function TaskDialog({ task, status, executions, isCreating, isReadOnlyView, init
       return;
     }
     setTriggerActionError("");
-    onSave({ ...draft, tags: tagInput.split(",").map((tag) => tag.trim()).filter(Boolean), triggerAction: normalizeTriggerAction(draft.triggerAction) ?? undefined });
+    onSave({
+      ...draft,
+      fixedStartTime: isBacklogMode ? null : draft.fixedStartTime,
+      tags: tagInput.split(",").map((tag) => tag.trim()).filter(Boolean),
+      triggerAction: normalizeTriggerAction(draft.triggerAction) ?? undefined,
+    });
   };
 
   return <div className="modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}><form className="task-dialog task-dialog-tabbed" role="dialog" aria-modal="true" aria-labelledby="task-dialog-title" onSubmit={submit} onKeyDown={(event) => {
@@ -1775,12 +1935,12 @@ function TaskDialog({ task, status, executions, isCreating, isReadOnlyView, init
     <div className="task-dialog-tab-panel" role="tabpanel" id="task-dialog-panel-basic" aria-labelledby="task-dialog-tab-basic" tabIndex={0} hidden={activeTab !== "basic"}>
       <label className="form-field"><span>タスク名 {!isReadOnlyView && <i>*</i>}</span><input ref={nameInputRef} required={!isReadOnlyView} readOnly={isReadOnlyView} value={draft.name} onChange={(event) => setDraft({ ...draft, name: event.target.value })} onInvalid={() => { setActiveTab("basic"); requestAnimationFrame(() => nameInputRef.current?.focus()); }} placeholder="例：資料を作成する" /></label>
       <div className="form-row"><label className="form-field"><span>プロジェクト</span><select disabled={isReadOnlyView} value={draft.projectId} onChange={(event) => setDraft({ ...draft, projectId: Number(event.target.value) })}>{availableProjects.map((project) => <option key={project.id} value={project.id}>{project.name}{project.isEnded ? "（終了）" : ""}</option>)}</select></label><label className="form-field"><span>優先度</span><select disabled={isReadOnlyView} value={draft.priorityId} onChange={(event) => setDraft({ ...draft, priorityId: Number(event.target.value) })}>{availablePriorities.map((priority) => <option key={priority.id} value={priority.id}>{priority.name}{priority.isDeleted ? "（削除済み）" : ""}</option>)}</select></label></div>
-      <div className="form-row"><label className="form-field"><span>見積もり（分）</span><input type="number" min="1" disabled={isReadOnlyView} value={draft.estimate} onChange={(event) => setDraft({ ...draft, estimate: Number(event.target.value) })} onInvalid={(event) => { setActiveTab("basic"); const input = event.currentTarget; requestAnimationFrame(() => input.focus()); }} /></label><label className="form-field"><span>状態</span><input value={status} readOnly /></label></div>
-      <FixedStartTimeField value={draft.fixedStartTime} disabled={isReadOnlyView} onChange={(fixedStartTime) => { setDraft({ ...draft, fixedStartTime }); setFixedTimeError(""); }} />
+      <div className="form-row"><label className="form-field"><span>見積もり（分）</span><input type="number" min="1" disabled={isReadOnlyView} value={draft.estimate} onChange={(event) => setDraft({ ...draft, estimate: Number(event.target.value) })} onInvalid={(event) => { setActiveTab("basic"); const input = event.currentTarget; requestAnimationFrame(() => input.focus()); }} /></label>{!isBacklogMode && <label className="form-field"><span>状態</span><input value={status} readOnly /></label>}</div>
+      {!isBacklogMode && <FixedStartTimeField value={draft.fixedStartTime} disabled={isReadOnlyView} onChange={(fixedStartTime) => { setDraft({ ...draft, fixedStartTime }); setFixedTimeError(""); }} />}
       {fixedTimeError && <p className="task-form-error" role="alert">{fixedTimeError}</p>}
       <label className="form-field"><span>タグ <small>カンマ区切り</small></span><input ref={tagInputRef} readOnly={isReadOnlyView} value={tagInput} onChange={(event) => setTagInput(event.target.value)} placeholder="設計, 集中" /></label>
       <label className="form-field"><span>備考（メモ）</span><textarea rows={2} readOnly={isReadOnlyView} value={draft.note} onChange={(event) => setDraft({ ...draft, note: event.target.value })} placeholder="タスクの補足情報" /></label>
-      {!isCreating && <section className="task-execution-history" aria-label="実行履歴">
+      {!isCreating && !isBacklogMode && <section className="task-execution-history" aria-label="実行履歴">
         <h3>実行履歴</h3>
         {executionHistory.length > 0 ? <ol className="task-execution-list">{executionHistory.map((execution) => <li className="task-execution-row" key={execution.id}>
           <strong>{executionDateLabel(execution.workDate)} ・ {execution.status}</strong>
@@ -1965,12 +2125,14 @@ function ShortcutHelpDialog({ routineLoadShortcut, onClose }: { routineLoadShort
     ["gc", "カレンダー画面へ移動"],
     ["gu", "ルーチンタスク画面へ移動"],
     ["gs", "タスクセット画面へ移動"],
+    ["gb", "バックログ画面へ移動"],
     ["ga", "アプリ設定画面へ移動"],
     ["↓ / → / j", "次のタスクを選択"],
     ["↑ / ← / k", "前のタスクを選択"],
     ["Shift+J", "選択タスクを一つ下へ移動"],
     ["Shift+K", "選択タスクを一つ上へ移動"],
     ["p", "固定時刻タスクを除き、今日の未着手・中断タスクを翌日に延期／過去日の未完了タスクを今日に移動"],
+    ["b", "選択中の未完了タスクをバックログのInboxへ移動"],
     ["gg", "先頭のタスクを選択"],
     ["Shift+G", "末尾のタスクを選択"],
     ["Home", "先頭のタスクを選択"],
@@ -1990,7 +2152,7 @@ function ShortcutHelpDialog({ routineLoadShortcut, onClose }: { routineLoadShort
     ["e", "タスクの詳細を編集"],
     ["Shift+, (<)", "前日に移動"],
     ["Shift+. (>)", "翌日に移動"],
-    ["zh", "完了・延期分を非表示を切り替える"],
+    ["zh", "完了・延期・バックログ移動分を非表示を切り替える"],
     ["/", "タスク名の検索欄にフォーカス"],
     ["Esc", "入力欄のフォーカスを外す／ダイアログを閉じる"],
   ];

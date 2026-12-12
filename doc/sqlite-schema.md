@@ -7,8 +7,8 @@
 | 項目 | 内容 |
 | --- | --- |
 | データベースファイル | `%USERPROFILE%\.config\mytasks\data.sqlite3` |
-| 現行スキーマバージョン | 9（`PRAGMA user_version`） |
-| テーブル数 | 20 |
+| 現行スキーマバージョン | 10（`PRAGMA user_version`） |
+| テーブル数 | 23 |
 | 外部キー制約 | 接続時に `PRAGMA foreign_keys = ON` を設定 |
 
 SQLiteの型は列に宣言された型を記載する。SQLiteは動的型付けのため、宣言型は格納値の厳密な型制約を意味しない。`INTEGER` の真偽値は通常 `0`（偽）または `1`（真）で保存する。日時・日付・時刻は `TEXT` として保存する。
@@ -129,6 +129,40 @@ SQLiteの型は列に宣言された型を記載する。SQLiteは動的型付�
 | `from_date` | TEXT | NOT NULL | 延期元の日付（`YYYY-MM-DD`） |
 | `to_date` | TEXT | NOT NULL | 延期先の日付（`YYYY-MM-DD`） |
 | `deferred_at` | TEXT | NOT NULL | 延期した日時 |
+
+#### `backlog_buckets` — バックログのバケット
+
+バックログ内のタスクを分類するバケットを保持する。削除は論理削除で管理し、既定バケットは削除できない。
+
+| 列 | 型 | 制約・既定値 | 用途 |
+| --- | --- | --- | --- |
+| `id` | INTEGER | PK | バケットID |
+| `name` | TEXT | NOT NULL | バケット名 |
+| `sort_order` | INTEGER | NOT NULL | 表示順 |
+| `is_deleted` | INTEGER | NOT NULL、既定値 `0` | 論理削除状態 |
+| `is_default` | INTEGER | NOT NULL、既定値 `0`、CHECK: `is_default IN (0, 1)` | 既定バケット（Inbox）かどうか |
+
+#### `backlog_bucket_items` — バケット内タスク
+
+バケットに所属するタスクと表示順を保持する。`task_id` が主キーのため、一つのタスクは同時に一つのバケットにのみ所属する。
+
+| 列 | 型 | 制約・既定値 | 用途 |
+| --- | --- | --- | --- |
+| `task_id` | INTEGER | PK、FK → `tasks.id` | タスクID |
+| `bucket_id` | INTEGER | NOT NULL、FK → `backlog_buckets.id` | 所属バケット |
+| `sort_order` | INTEGER | NOT NULL | バケット内の表示順 |
+
+#### `task_backlog_moves` — バックログ移動履歴
+
+タスクを日付一覧からバックログへ移動した履歴を保持する。同日中にタスク一覧へ戻した場合は対応する履歴を削除する。
+
+| 列 | 型 | 制約・既定値 | 用途 |
+| --- | --- | --- | --- |
+| `id` | INTEGER | PK | 移動履歴ID |
+| `task_id` | INTEGER | NOT NULL、FK → `tasks.id` | 対象タスク |
+| `from_date` | TEXT | NOT NULL | 移動元の日付（`YYYY-MM-DD`） |
+| `bucket_id` | INTEGER | NOT NULL、FK → `backlog_buckets.id` | 移動先バケット |
+| `moved_at` | TEXT | NOT NULL | 移動した日時 |
 
 ### ルーチン
 
@@ -278,6 +312,8 @@ SQLiteの型は列に宣言された型を記載する。SQLiteは動的型付�
 | --- | --- | --- | --- |
 | `idx_task_executions_task_date` | `task_executions` | `(task_id, work_date)` | タスクと実行日による実行記録の検索 |
 | `idx_task_deferrals_task_dates` | `task_deferrals` | `(task_id, from_date, to_date)` | タスクと延期元・延期先の日付による検索 |
+| `idx_backlog_bucket_items_bucket` | `backlog_bucket_items` | `(bucket_id, sort_order)` | バケット内タスクの表示順検索 |
+| `idx_task_backlog_moves_task_date` | `task_backlog_moves` | `(task_id, from_date)` | タスクと移動元日付による移動履歴の検索 |
 | `idx_application_sessions_started_at` | `application_sessions` | `(started_at)` | 起動日時によるセッション検索・並べ替え |
 
 ## ER図
@@ -371,6 +407,25 @@ erDiagram
         TEXT to_date
         TEXT deferred_at
     }
+    backlog_buckets {
+        INTEGER id PK
+        TEXT name
+        INTEGER sort_order
+        INTEGER is_deleted
+        INTEGER is_default
+    }
+    backlog_bucket_items {
+        INTEGER task_id PK, FK
+        INTEGER bucket_id FK
+        INTEGER sort_order
+    }
+    task_backlog_moves {
+        INTEGER id PK
+        INTEGER task_id FK
+        TEXT from_date
+        INTEGER bucket_id FK
+        TEXT moved_at
+    }
     calendar_day_settings {
         TEXT calendar_date PK
         INTEGER is_nonworking
@@ -445,6 +500,10 @@ erDiagram
     tasks ||--o{ task_executions : execution
     projects o|--o{ task_executions : execution_project
     tasks ||--o{ task_deferrals : deferral
+    tasks ||--o| backlog_bucket_items : backlog_item
+    backlog_buckets ||--o{ backlog_bucket_items : bucket
+    tasks ||--o{ task_backlog_moves : backlog_move
+    backlog_buckets ||--o{ task_backlog_moves : move_bucket
     workplaces o|--o{ calendar_day_settings : workplace
     routine_templates ||--o{ routine_tags : routine
     tags ||--o{ routine_tags : tag
@@ -465,5 +524,8 @@ erDiagram
 - `task_assignments` はタスク本体と別に日付割当を管理する。タスクを別の日に移動しても、タスク本体のIDを維持する。
 - `task_executions` の `project_id` は実行記録に保持する任意項目で、`tasks.project_id` とは独立して参照する。
 - `trigger_action_json` はトリガーアクションを表すJSON文字列を保存する。URLの場合は `{"type":"url","url":"..."}`、コマンドの場合は `{"type":"command","command":"C:\\...","arguments":["..."]}` の形式とし、未設定時はNULLとする。
-- 外部キー列に個別のインデックスがあるとは限らない。追加インデックスは上記「インデックス」に列挙した3件。
-- 新規DBではテーブル作成後に移行処理も実行され、最終的に `PRAGMA user_version = 9` となる。
+- `backlog_buckets` は論理削除を保持する。既定バケット（Inbox）は削除できず、バケット削除時は所属タスクをInboxへ移動する。
+- `backlog_bucket_items` は日付一覧に割り当てられていないバックログ内タスクを保持する。タスクを今日へ戻すと、この行は削除され `task_assignments` に割当が作成される。
+- `task_backlog_moves` は日付一覧からバックログへの移動通知に使用する。同日中にタスク一覧へ戻した場合は対応する行を削除する。
+- 外部キー列に個別のインデックスがあるとは限らない。追加インデックスは上記「インデックス」に列挙した5件。
+- 新規DBではテーブル作成後に移行処理も実行され、最終的に `PRAGMA user_version = 10` となる。

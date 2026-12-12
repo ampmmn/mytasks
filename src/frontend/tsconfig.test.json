@@ -8,5 +8,5 @@
     "incremental": false,
     "allowImportingTsExtensions": false
   },
-  "include": ["src/routineSchedule.ts", "src/fixedSchedule.ts", "src/estimateHistory.ts", "src/taskFilters.ts", "src/taskSelection.ts", "src/viewShortcuts.ts", "src/triggerAction.ts", "src/taskDialogTabs.ts"]
+  "include": ["src/routineSchedule.ts", "src/fixedSchedule.ts", "src/estimateHistory.ts", "src/taskFilters.ts", "src/taskSelection.ts", "src/viewShortcuts.ts", "src/triggerAction.ts", "src/taskDialogTabs.ts", "src/backlog.ts"]
 }

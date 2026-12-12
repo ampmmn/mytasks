@@ -254,6 +254,18 @@ Json CreateState() {
         {"toDate", "2026-12-07"},
         {"deferredAt", "2026-12-06T09:30:00.000Z"},
     }});
+    state["backlogBuckets"] = Json::array({
+        Json{{"id", 1}, {"name", "Inbox"}, {"isDefault", true}, {"isDeleted", false}, {"taskIds", Json::array({102})}},
+        Json{{"id", 2}, {"name", "Archive"}, {"isDefault", false}, {"isDeleted", false}, {"taskIds", Json::array({103})}},
+        Json{{"id", 3}, {"name", "Old"}, {"isDefault", false}, {"isDeleted", true}, {"taskIds", Json::array()}},
+    });
+    state["taskBacklogMoves"] = Json::array({Json{
+        {"id", 1},
+        {"taskId", 104},
+        {"fromDate", "2026-12-06"},
+        {"bucketId", 1},
+        {"movedAt", "2026-12-06T10:00:00.000Z"},
+    }});
     state["plannedEndTimes"] = Json{{"2026-12-06", "18:15"}};
     state["defaultPlannedEndTime"] = "17:45";
     state["defaultTaskEstimateMinutes"] = 45;
@@ -320,6 +332,12 @@ void RunPersistenceTest() {
         Expect(Json::parse(QueryText(executionDatabase, "SELECT trigger_action_json FROM tasks WHERE id = 101;")) == expected["taskEntities"]["101"]["triggerAction"], "タスクのトリガーアクションが正規化テーブルへ保存されていません。");
         Expect(Json::parse(QueryText(executionDatabase, "SELECT trigger_action_json FROM routine_templates WHERE id = 401;")) == expected["routines"][0]["triggerAction"], "ルーチンのトリガーアクションが正規化テーブルへ保存されていません。");
         Expect(Json::parse(QueryText(executionDatabase, "SELECT trigger_action_json FROM task_set_items WHERE id = 301;")) == expected["taskSets"][0]["tasks"][0]["triggerAction"], "セット内タスクのトリガーアクションが正規化テーブルへ保存されていません。");
+        Expect(QueryText(executionDatabase, "SELECT name FROM backlog_buckets WHERE id = 1;") == "Inbox", "バックログの既定バケットが正規化テーブルへ保存されていません。");
+        Expect(QueryInteger(executionDatabase, "SELECT is_default FROM backlog_buckets WHERE id = 1;") == 1, "バックログの既定バケット属性が保存されていません。");
+        Expect(QueryInteger(executionDatabase, "SELECT is_deleted FROM backlog_buckets WHERE id = 3;") == 1, "削除済みバケットが論理削除として保存されていません。");
+        Expect(QueryInteger(executionDatabase, "SELECT bucket_id FROM backlog_bucket_items WHERE task_id = 102;") == 1, "バックログ内タスクの所属バケットが保存されていません。");
+        Expect(QueryInteger(executionDatabase, "SELECT sort_order FROM backlog_bucket_items WHERE task_id = 103;") == 0, "バックログ内タスクの並び順が保存されていません。");
+        Expect(QueryInteger(executionDatabase, "SELECT bucket_id FROM task_backlog_moves WHERE task_id = 104;") == 1, "バックログ移動履歴が正規化テーブルへ保存されていません。");
         const auto loadedTrigger = store.LoadTaskTriggerAction(101);
         Expect(loadedTrigger.taskFound, "保存済みタスクのトリガーアクションを取得できません。");
         Expect(loadedTrigger.action.has_value() && *loadedTrigger.action == expected["taskEntities"]["101"]["triggerAction"], "タスクのトリガーアクションが保存内容と一致しません。");
@@ -390,6 +408,8 @@ void RunPersistenceTest() {
         expected["taskIdsByDate"] = Json{{"2026-12-07", Json::array({101})}};
         expected["taskExecutions"] = Json::array();
         expected["taskDeferrals"] = Json::array();
+        expected["backlogBuckets"] = Json::array();
+        expected["taskBacklogMoves"] = Json::array();
         expected["plannedEndTimes"] = Json::object();
         expected["workplaceByDate"] = Json::object();
         expected["nonWorkingDates"] = Json::array();
@@ -418,6 +438,9 @@ void RunPersistenceTest() {
         Expect(QueryText(database, "SELECT assigned_date FROM task_assignments WHERE task_id = 101;") == "2026-12-07", "タスク割当の日付が更新されていません。");
         Expect(QueryInteger(database, "SELECT COUNT(*) FROM task_executions;") == 0, "削除済みの実行履歴が残っています。");
         Expect(QueryInteger(database, "SELECT COUNT(*) FROM task_deferrals;") == 0, "削除済みの延期履歴が残っています。");
+        Expect(QueryInteger(database, "SELECT COUNT(*) FROM backlog_bucket_items;") == 0, "削除済みのバックログ内タスクが残っています。");
+        Expect(QueryInteger(database, "SELECT COUNT(*) FROM task_backlog_moves;") == 0, "削除済みのバックログ移動履歴が残っています。");
+        Expect(QueryInteger(database, "SELECT COUNT(*) FROM backlog_buckets WHERE is_deleted = 1;") == 3, "削除したバケットが論理削除として保存されていません。");
         Expect(QueryInteger(database, "SELECT COUNT(*) FROM calendar_day_settings;") == 0, "削除済みのカレンダー設定が残っています。");
         Expect(QueryText(database, "SELECT marker_color FROM workplaces WHERE id = 1;") == "blue", "作業場所マーカー色が正規化テーブルへ保存されていません。");
         Expect(QueryText(database, "SELECT description FROM projects WHERE id = 1;") == "Project description", "プロジェクトの説明が正規化テーブルへ保存されていません。");
@@ -501,7 +524,7 @@ void RunSchemaVersionTest() {
         Expect(!store.LoadState().has_value(), "初期スキーマ移行後に存在しない状態が返されました。");
     }
     if (sqlite3_open16(initialDatabasePath.c_str(), &database) != SQLITE_OK) throw std::runtime_error("初期スキーマ移行後のDBを開けません。");
-    Expect(QueryInteger(database, "PRAGMA user_version;") == 9, "初期スキーマがバージョン9へ移行されていません。");
+    Expect(QueryInteger(database, "PRAGMA user_version;") == 10, "初期スキーマがバージョン10へ移行されていません。");
     Expect(QueryInteger(database, "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'app_state';") == 1, "初期スキーマに状態テーブルがありません。");
     Expect(QueryInteger(database, "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'window_placement';") == 1, "初期スキーマにウィンドウ配置テーブルがありません。");
     Expect(QueryInteger(database, "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'task_set_items';") == 1, "初期スキーマにセット内タスクテーブルがありません。");
@@ -515,6 +538,9 @@ void RunSchemaVersionTest() {
     Expect(QueryInteger(database, "SELECT COUNT(*) FROM pragma_table_info('tasks') WHERE name = 'trigger_action_json';") == 1, "初期スキーマにタスクのトリガーアクション列がありません。");
     Expect(QueryInteger(database, "SELECT COUNT(*) FROM pragma_table_info('routine_templates') WHERE name = 'trigger_action_json';") == 1, "初期スキーマにルーチンのトリガーアクション列がありません。");
     Expect(QueryInteger(database, "SELECT COUNT(*) FROM pragma_table_info('task_set_items') WHERE name = 'trigger_action_json';") == 1, "初期スキーマにセット内タスクのトリガーアクション列がありません。");
+    Expect(QueryInteger(database, "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'backlog_buckets';") == 1, "初期スキーマにバックログバケットテーブルがありません。");
+    Expect(QueryInteger(database, "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'backlog_bucket_items';") == 1, "初期スキーマにバックログ内タスクテーブルがありません。");
+    Expect(QueryInteger(database, "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'task_backlog_moves';") == 1, "初期スキーマにバックログ移動履歴テーブルがありません。");
     sqlite3_close(database);
     database = nullptr;
 
@@ -528,7 +554,7 @@ void RunSchemaVersionTest() {
         Expect(!store.LoadWindowPlacement().has_value(), "スキーマ移行前のDBにウィンドウ配置が存在しています。");
     }
     if (sqlite3_open16(existingDatabasePath.c_str(), &database) != SQLITE_OK) throw std::runtime_error("既存スキーマ移行後のDBを開けません。");
-    Expect(QueryInteger(database, "PRAGMA user_version;") == 9, "既存スキーマがバージョン9へ移行されていません。");
+    Expect(QueryInteger(database, "PRAGMA user_version;") == 10, "既存スキーマがバージョン10へ移行されていません。");
     Expect(QueryText(database, "SELECT snapshot_json FROM app_state WHERE id = 1;") == "{\"retained\":true}", "移行後に既存の状態JSONが変更されました。");
     Expect(QueryText(database, "SELECT name FROM workplaces WHERE id = 7;") == "Office", "スキーマ移行後に既存の作業場所が失われました。");
     Expect(QueryInteger(database, "SELECT marker_color IS NULL FROM workplaces WHERE id = 7;") == 1, "移行前の作業場所色が無印として初期化されていません。");
@@ -549,11 +575,12 @@ void RunSchemaVersionTest() {
     Expect(QueryInteger(database, "SELECT color IS NULL FROM projects WHERE id = 9;") == 1, "移行前のプロジェクト色が初期値なしとして保持されていません。");
     Expect(QueryInteger(database, "SELECT COUNT(*) FROM pragma_table_info('tasks') WHERE name = 'task_set_item_id';") == 1, "既存タスクテーブルが作成元セット項目IDに移行されていません。");
     Expect(QueryInteger(database, "SELECT COUNT(*) FROM pragma_table_info('tasks') WHERE name = 'trigger_action_json';") == 1, "既存タスクテーブルがトリガーアクション列に移行されていません。");
+    Expect(QueryInteger(database, "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'backlog_buckets';") == 1, "既存DBにバックログバケットテーブルが作成されていません。");
     sqlite3_close(database);
     database = nullptr;
 
     if (sqlite3_open16(newerDatabasePath.c_str(), &database) != SQLITE_OK) throw std::runtime_error("将来スキーマテスト用DBを作成できません。");
-    ExecuteSql(database, "CREATE TABLE preserved_data(value TEXT NOT NULL); INSERT INTO preserved_data VALUES('preserved'); PRAGMA user_version = 10;");
+    ExecuteSql(database, "CREATE TABLE preserved_data(value TEXT NOT NULL); INSERT INTO preserved_data VALUES('preserved'); PRAGMA user_version = 11;");
     sqlite3_close(database);
     database = nullptr;
     bool newerVersionRejected = false;
@@ -564,7 +591,7 @@ void RunSchemaVersionTest() {
     }
     Expect(newerVersionRejected, "未対応の将来スキーマを拒否していません。");
     if (sqlite3_open16(newerDatabasePath.c_str(), &database) != SQLITE_OK) throw std::runtime_error("将来スキーマのDBを再確認できません。");
-    Expect(QueryInteger(database, "PRAGMA user_version;") == 10, "未対応の将来スキーマのバージョンが書き換わりました。");
+    Expect(QueryInteger(database, "PRAGMA user_version;") == 11, "未対応の将来スキーマのバージョンが書き換わりました。");
     Expect(QueryText(database, "SELECT value FROM preserved_data;") == "preserved", "未対応の将来スキーマのデータが変更されました。");
     sqlite3_close(database);
 

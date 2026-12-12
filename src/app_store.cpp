@@ -158,7 +158,7 @@ void AppStore::InitializeSchema() {
     }
     const int schemaVersion = sqlite3_column_int(versionStatement, 0);
     sqlite3_finalize(versionStatement);
-    if (schemaVersion > 9) {
+    if (schemaVersion > 10) {
         throw std::runtime_error("このデータベースのスキーマバージョンには対応していません。");
     }
 
@@ -243,6 +243,25 @@ void AppStore::InitializeSchema() {
             to_date TEXT NOT NULL,
             deferred_at TEXT NOT NULL
         );
+        CREATE TABLE IF NOT EXISTS backlog_buckets (
+            id INTEGER PRIMARY KEY,
+            name TEXT NOT NULL,
+            sort_order INTEGER NOT NULL,
+            is_deleted INTEGER NOT NULL DEFAULT 0,
+            is_default INTEGER NOT NULL DEFAULT 0 CHECK (is_default IN (0, 1))
+        );
+        CREATE TABLE IF NOT EXISTS backlog_bucket_items (
+            task_id INTEGER PRIMARY KEY REFERENCES tasks(id),
+            bucket_id INTEGER NOT NULL REFERENCES backlog_buckets(id),
+            sort_order INTEGER NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS task_backlog_moves (
+            id INTEGER PRIMARY KEY,
+            task_id INTEGER NOT NULL REFERENCES tasks(id),
+            from_date TEXT NOT NULL,
+            bucket_id INTEGER NOT NULL REFERENCES backlog_buckets(id),
+            moved_at TEXT NOT NULL
+        );
         CREATE TABLE IF NOT EXISTS calendar_day_settings (
             calendar_date TEXT PRIMARY KEY,
             is_nonworking INTEGER NOT NULL DEFAULT 0,
@@ -303,6 +322,8 @@ void AppStore::InitializeSchema() {
         );
         CREATE INDEX IF NOT EXISTS idx_task_executions_task_date ON task_executions(task_id, work_date);
         CREATE INDEX IF NOT EXISTS idx_task_deferrals_task_dates ON task_deferrals(task_id, from_date, to_date);
+        CREATE INDEX IF NOT EXISTS idx_backlog_bucket_items_bucket ON backlog_bucket_items(bucket_id, sort_order);
+        CREATE INDEX IF NOT EXISTS idx_task_backlog_moves_task_date ON task_backlog_moves(task_id, from_date);
         CREATE INDEX IF NOT EXISTS idx_application_sessions_started_at ON application_sessions(started_at);
     )sql");
         if (schemaVersion < 5) {
@@ -325,7 +346,7 @@ void AppStore::InitializeSchema() {
             Execute("ALTER TABLE routine_templates ADD COLUMN trigger_action_json TEXT;");
             Execute("ALTER TABLE task_set_items ADD COLUMN trigger_action_json TEXT;");
         }
-        Execute("PRAGMA user_version = 9;");
+        Execute("PRAGMA user_version = 10;");
         Execute("COMMIT;");
     } catch (...) {
         try { Execute("ROLLBACK;"); } catch (...) {}
@@ -487,6 +508,7 @@ void AppStore::SynchronizeNormalizedTables(const nlohmann::json& state) {
     const auto workplaces = ArrayOrEmpty(state, "workplaceSettings");
     const auto routines = ArrayOrEmpty(state, "routines");
     const auto taskSets = ArrayOrEmpty(state, "taskSets");
+    const auto backlogBuckets = ArrayOrEmpty(state, "backlogBuckets");
     const auto taskEntities = ObjectOrEmpty(state, "taskEntities");
     const auto taskIdsByDate = ObjectOrEmpty(state, "taskIdsByDate");
 
@@ -641,6 +663,43 @@ void AppStore::SynchronizeNormalizedTables(const nlohmann::json& state) {
         deferralStatement.BindText(4, TextValue(deferral, "toDate"));
         deferralStatement.BindText(5, TextValue(deferral, "deferredAt"));
         deferralStatement.Run();
+    }
+
+    Execute("UPDATE backlog_buckets SET is_deleted = 1;");
+    Execute("DELETE FROM backlog_bucket_items;");
+    Statement backlogBucketStatement(database_, "INSERT INTO backlog_buckets(id, name, sort_order, is_deleted, is_default) VALUES(?1, ?2, ?3, ?4, ?5) ON CONFLICT(id) DO UPDATE SET name = excluded.name, sort_order = excluded.sort_order, is_deleted = excluded.is_deleted, is_default = excluded.is_default;");
+    Statement backlogItemStatement(database_, "INSERT OR REPLACE INTO backlog_bucket_items(task_id, bucket_id, sort_order) VALUES(?1, ?2, ?3);");
+    std::int64_t bucketSortOrder = 0;
+    for (const auto& bucket : backlogBuckets) {
+        const auto bucketId = IntegerValue(bucket, "id");
+        backlogBucketStatement.BindInteger(1, bucketId);
+        backlogBucketStatement.BindText(2, TextValue(bucket, "name"));
+        backlogBucketStatement.BindInteger(3, bucketSortOrder++);
+        backlogBucketStatement.BindInteger(4, BooleanValue(bucket, "isDeleted") ? 1 : 0);
+        backlogBucketStatement.BindInteger(5, BooleanValue(bucket, "isDefault") ? 1 : 0);
+        backlogBucketStatement.Run();
+
+        const auto taskIds = bucket.find("taskIds");
+        if (taskIds == bucket.end() || !taskIds->is_array()) continue;
+        std::int64_t itemSortOrder = 0;
+        for (const auto& taskId : *taskIds) {
+            if (!taskId.is_number_integer()) continue;
+            backlogItemStatement.BindInteger(1, taskId.get<std::int64_t>());
+            backlogItemStatement.BindInteger(2, bucketId);
+            backlogItemStatement.BindInteger(3, itemSortOrder++);
+            backlogItemStatement.Run();
+        }
+    }
+
+    Execute("DELETE FROM task_backlog_moves;");
+    Statement backlogMoveStatement(database_, "INSERT INTO task_backlog_moves(id, task_id, from_date, bucket_id, moved_at) VALUES(?1, ?2, ?3, ?4, ?5);");
+    for (const auto& move : ArrayOrEmpty(state, "taskBacklogMoves")) {
+        backlogMoveStatement.BindInteger(1, IntegerValue(move, "id"));
+        backlogMoveStatement.BindInteger(2, IntegerValue(move, "taskId"));
+        backlogMoveStatement.BindText(3, TextValue(move, "fromDate"));
+        backlogMoveStatement.BindInteger(4, IntegerValue(move, "bucketId"));
+        backlogMoveStatement.BindText(5, TextValue(move, "movedAt"));
+        backlogMoveStatement.Run();
     }
 
     Execute("DELETE FROM routine_tags;");

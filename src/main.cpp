@@ -274,6 +274,10 @@ private:
             settings->put_AreDevToolsEnabled(FALSE);
             settings->put_IsStatusBarEnabled(FALSE);
             settings->put_IsZoomControlEnabled(FALSE);
+            Microsoft::WRL::ComPtr<ICoreWebView2Settings3> settings3;
+            if (SUCCEEDED(settings.As(&settings3)) && settings3) {
+                settings3->put_AreBrowserAcceleratorKeysEnabled(FALSE);
+            }
         }
 
         webView_->AddScriptToExecuteOnDocumentCreated(

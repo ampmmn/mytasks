@@ -3,6 +3,8 @@ export type PersistedAppState = {
   taskIdsByDate: Record<string, number[]>;
   taskExecutions: unknown[];
   taskDeferrals: unknown[];
+  backlogBuckets?: unknown[];
+  taskBacklogMoves?: unknown[];
   plannedEndTimes: Record<string, string>;
   defaultPlannedEndTime: string;
   defaultTaskEstimateMinutes: number;
