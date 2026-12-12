@@ -14,6 +14,7 @@ import { DailyTimeline } from "./DailyTimeline";
 import { FixedStartTimeField } from "./FixedStartTimeField";
 import { applyFixedTaskSchedule, findFixedTimeConflict, getFixedTimeValidationError, getTaskForecasts, normalizeFixedStartTimeForToday } from "./fixedSchedule";
 import { shouldHideCompletedTasks } from "./taskFilters";
+import { getNextTaskIdAfterDelete } from "./taskSelection";
 import { getMenuViewForShortcut } from "./viewShortcuts";
 
 type Status = "未着手" | "作業中" | "中断" | "完了";
@@ -807,6 +808,9 @@ function App() {
 
   const deleteTask = (task: Task) => {
     if (isReadOnly) return;
+    if (selectedTask?.id === task.id) {
+      setSelectedTaskId(getNextTaskIdAfterDelete(visibleTasks.map((visibleTask) => visibleTask.id), task.id));
+    }
     setTaskEntities((current) => ({ ...current, [task.id]: { ...current[task.id], isDeleted: true } }));
   };
 
