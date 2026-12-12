@@ -15,7 +15,7 @@ import { FixedStartTimeField } from "./FixedStartTimeField";
 import { applyFixedTaskSchedule, findFixedTimeConflict, getFixedTimeValidationError, getTaskForecasts, getTaskWorkedMilliseconds, normalizeFixedStartTimeForToday } from "./fixedSchedule";
 import { shouldHideCompletedTasks } from "./taskFilters";
 import { getNextTaskIdAfterDelete } from "./taskSelection";
-import { getMenuViewForShortcut, isHideCompletedToggleShortcut, shouldResetDateToToday } from "./viewShortcuts";
+import { getInsertPositionForShortcut, getMenuViewForShortcut, isHideCompletedToggleShortcut, shouldResetDateToToday } from "./viewShortcuts";
 import { getEstimateHistoryCandidates, type EstimateHistoryCandidate } from "./estimateHistory";
 import { EstimateHistoryProvider } from "./estimateHistoryContext";
 import { TriggerActionField } from "./TriggerActionField";
@@ -1290,10 +1290,10 @@ function App() {
         return;
       }
 
-      if (key === "o" && !isReadOnly) {
+      const insertPositionForShortcut = getInsertPositionForShortcut(key, event.shiftKey);
+      if (insertPositionForShortcut && !isReadOnly) {
         if (!selectedTask) openNewTask();
-        else if (event.shiftKey) openTaskAtPosition("after");
-        else openTaskAtPosition("before");
+        else openTaskAtPosition(insertPositionForShortcut);
         event.preventDefault();
         return;
       }
@@ -1980,8 +1980,8 @@ function ShortcutHelpDialog({ routineLoadShortcut, onClose }: { routineLoadShort
     ["Ctrl+E", "予定終業時刻欄にフォーカス"],
     ["s", "タスクを開始／再開"],
     ["c", "タスクを中断"],
-    ["o", "選択行の前に挿入（未選択時は追加）"],
-    ["Shift+O", "選択行の後に挿入（未選択時は追加）"],
+    ["o", "選択行の後に挿入（未選択時は追加）"],
+    ["Shift+O", "選択行の前に挿入（未選択時は追加）"],
     ["r", "タスク名を編集"],
     ["?", "このヘルプを表示"],
     ["t", "タグを編集"],

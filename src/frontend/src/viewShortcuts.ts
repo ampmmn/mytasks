@@ -25,3 +25,13 @@ export const isHideCompletedToggleShortcut = (
   isTaskView: boolean,
   isReadOnly: boolean,
 ): boolean => prefix === "z" && key === "h" && isTaskView && !isReadOnly;
+
+// タスク挿入ショートカット(o / Shift+O)の挿入位置を返す。
+// Vimに合わせて o は現在行の下(after)、Shift+O は現在行の上(before)とする。
+export const getInsertPositionForShortcut = (
+  key: string,
+  shiftKey: boolean,
+): "before" | "after" | null => {
+  if (key !== "o") return null;
+  return shiftKey ? "before" : "after";
+};
