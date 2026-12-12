@@ -514,11 +514,13 @@ void RunSchemaVersionTest() {
     const auto initialDatabasePath = std::filesystem::temp_directory_path() / (L"mytasks-schema-v0-test-" + std::to_wstring(uniqueSuffix) + L".sqlite3");
     const auto existingDatabasePath = std::filesystem::temp_directory_path() / (L"mytasks-schema-v4-test-" + std::to_wstring(uniqueSuffix) + L".sqlite3");
     const auto legacyExecutionDatabasePath = std::filesystem::temp_directory_path() / (L"mytasks-schema-v5-execution-test-" + std::to_wstring(uniqueSuffix) + L".sqlite3");
+    const auto version7DatabasePath = std::filesystem::temp_directory_path() / (L"mytasks-schema-v7-test-" + std::to_wstring(uniqueSuffix) + L".sqlite3");
     const auto newerDatabasePath = std::filesystem::temp_directory_path() / (L"mytasks-schema-v12-test-" + std::to_wstring(uniqueSuffix) + L".sqlite3");
     std::error_code ignored;
     std::filesystem::remove(initialDatabasePath, ignored);
     std::filesystem::remove(existingDatabasePath, ignored);
     std::filesystem::remove(legacyExecutionDatabasePath, ignored);
+    std::filesystem::remove(version7DatabasePath, ignored);
     std::filesystem::remove(newerDatabasePath, ignored);
 
     sqlite3* database = nullptr;
@@ -590,6 +592,38 @@ void RunSchemaVersionTest() {
     sqlite3_close(database);
     database = nullptr;
 
+    if (sqlite3_open16(version7DatabasePath.c_str(), &database) != SQLITE_OK) throw std::runtime_error("スキーマv7テスト用DBを作成できません。");
+    ExecuteSql(database, "CREATE TABLE app_state(id INTEGER PRIMARY KEY CHECK (id = 1), snapshot_json TEXT NOT NULL, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP); INSERT INTO app_state(id, snapshot_json) VALUES(1, '{\"v7\":true}'); CREATE TABLE projects(id INTEGER PRIMARY KEY, name TEXT NOT NULL, description TEXT NOT NULL DEFAULT '', is_ended INTEGER NOT NULL DEFAULT 0, color TEXT); INSERT INTO projects(id, name, color) VALUES(1, 'Legacy project', 'blue'); CREATE TABLE priorities(id INTEGER PRIMARY KEY, name TEXT NOT NULL, description TEXT NOT NULL DEFAULT '', sort_order INTEGER NOT NULL, is_deleted INTEGER NOT NULL DEFAULT 0); INSERT INTO priorities(id, name, sort_order) VALUES(1, 'High', 0); CREATE TABLE tasks(id INTEGER PRIMARY KEY, name TEXT NOT NULL, project_id INTEGER NOT NULL, priority_id INTEGER NOT NULL, estimate_minutes INTEGER NOT NULL, note TEXT NOT NULL DEFAULT '', is_deleted INTEGER NOT NULL DEFAULT 0, routine_id INTEGER, routine_scheduled_date TEXT, fixed_start_time TEXT); INSERT INTO tasks(id, name, project_id, priority_id, estimate_minutes, fixed_start_time) VALUES(101, 'Legacy task', 1, 1, 30, '09:30'); CREATE TABLE task_sets(id INTEGER PRIMARY KEY, name TEXT NOT NULL, is_deleted INTEGER NOT NULL DEFAULT 0); INSERT INTO task_sets(id, name) VALUES(5, 'Legacy set'); CREATE TABLE task_set_items(id INTEGER PRIMARY KEY, task_set_id INTEGER NOT NULL, name TEXT NOT NULL, project_id INTEGER NOT NULL, priority_id INTEGER NOT NULL, estimate_minutes INTEGER NOT NULL, note TEXT NOT NULL DEFAULT '', sort_order INTEGER NOT NULL, is_deleted INTEGER NOT NULL DEFAULT 0, fixed_start_time TEXT); INSERT INTO task_set_items(id, task_set_id, name, project_id, priority_id, estimate_minutes, sort_order, fixed_start_time) VALUES(301, 5, 'Legacy set item', 1, 1, 30, 0, '10:00'); CREATE TABLE routine_templates(id INTEGER PRIMARY KEY, name TEXT NOT NULL, project_id INTEGER NOT NULL, priority_id INTEGER NOT NULL, estimate_minutes INTEGER NOT NULL, note TEXT NOT NULL DEFAULT '', date_rule_json TEXT NOT NULL, workplace_id INTEGER, nonworking_policy TEXT NOT NULL, is_deleted INTEGER NOT NULL DEFAULT 0, fixed_start_time TEXT); INSERT INTO routine_templates(id, name, project_id, priority_id, estimate_minutes, date_rule_json, nonworking_policy, fixed_start_time) VALUES(401, 'Legacy routine', 1, 1, 30, '{}', 'ignore', '11:00'); PRAGMA user_version = 7;");
+    sqlite3_close(database);
+    database = nullptr;
+    {
+        AppStore store(version7DatabasePath);
+        Expect(store.LoadState() == Json{{"v7", true}}, "スキーマv7からの移行でアプリ状態が変更されました。");
+    }
+    if (sqlite3_open16(version7DatabasePath.c_str(), &database) != SQLITE_OK) throw std::runtime_error("スキーマv7移行後のDBを開けません。");
+    Expect(QueryInteger(database, "PRAGMA user_version;") == 11, "スキーマv7がバージョン11へ移行されていません。");
+    Expect(QueryText(database, "SELECT name FROM tasks WHERE id = 101;") == "Legacy task", "スキーマv7移行で既存タスクが失われました。");
+    Expect(QueryText(database, "SELECT fixed_start_time FROM tasks WHERE id = 101;") == "09:30", "スキーマv7のタスク固定開始時刻が保持されていません。");
+    Expect(QueryText(database, "SELECT fixed_start_time FROM routine_templates WHERE id = 401;") == "11:00", "スキーマv7のルーチン固定開始時刻が保持されていません。");
+    Expect(QueryText(database, "SELECT fixed_start_time FROM task_set_items WHERE id = 301;") == "10:00", "スキーマv7のセット項目固定開始時刻が保持されていません。");
+    Expect(QueryInteger(database, "SELECT COUNT(*) FROM pragma_table_info('tasks') WHERE name = 'task_set_item_id';") == 1, "スキーマv7のタスクに作成元セット項目IDが追加されていません。");
+    Expect(QueryInteger(database, "SELECT COUNT(*) FROM pragma_table_info('tasks') WHERE name = 'trigger_action_json';") == 1, "スキーマv7のタスクにトリガーアクション列が追加されていません。");
+    Expect(QueryInteger(database, "SELECT COUNT(*) FROM pragma_table_info('routine_templates') WHERE name = 'trigger_action_json';") == 1, "スキーマv7のルーチンにトリガーアクション列が追加されていません。");
+    Expect(QueryInteger(database, "SELECT COUNT(*) FROM pragma_table_info('task_set_items') WHERE name = 'trigger_action_json';") == 1, "スキーマv7のセット項目にトリガーアクション列が追加されていません。");
+    Expect(QueryInteger(database, "SELECT COUNT(*) FROM pragma_table_info('tasks') WHERE name = 'no_screen_lock_interrupt';") == 1, "スキーマv7のタスクにスクリーンロック中断設定列が追加されていません。");
+    Expect(QueryInteger(database, "SELECT COUNT(*) FROM pragma_table_info('routine_templates') WHERE name = 'no_screen_lock_interrupt';") == 1, "スキーマv7のルーチンにスクリーンロック中断設定列が追加されていません。");
+    Expect(QueryInteger(database, "SELECT COUNT(*) FROM pragma_table_info('task_set_items') WHERE name = 'no_screen_lock_interrupt';") == 1, "スキーマv7のセット項目にスクリーンロック中断設定列が追加されていません。");
+    Expect(QueryInteger(database, "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'backlog_buckets';") == 1, "スキーマv7移行後にバックログバケットテーブルが作成されていません。");
+    Expect(QueryInteger(database, "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'backlog_bucket_items';") == 1, "スキーマv7移行後にバックログ内タスクテーブルが作成されていません。");
+    Expect(QueryInteger(database, "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'task_backlog_moves';") == 1, "スキーマv7移行後にバックログ移動履歴テーブルが作成されていません。");
+    Expect(QueryInteger(database, "SELECT no_screen_lock_interrupt FROM tasks WHERE id = 101;") == 0, "スキーマv7のタスクのスクリーンロック中断設定が既定値0になっていません。");
+    Expect(QueryInteger(database, "SELECT no_screen_lock_interrupt FROM routine_templates WHERE id = 401;") == 0, "スキーマv7のルーチンのスクリーンロック中断設定が既定値0になっていません。");
+    Expect(QueryInteger(database, "SELECT no_screen_lock_interrupt FROM task_set_items WHERE id = 301;") == 0, "スキーマv7のセット項目のスクリーンロック中断設定が既定値0になっていません。");
+    Expect(QueryInteger(database, "SELECT task_set_item_id IS NULL FROM tasks WHERE id = 101;") == 1, "スキーマv7のタスクに作成元セット項目IDが設定されました。");
+    Expect(QueryInteger(database, "SELECT trigger_action_json IS NULL FROM tasks WHERE id = 101;") == 1, "スキーマv7のタスクにトリガーアクションが設定されました。");
+    sqlite3_close(database);
+    database = nullptr;
+
     if (sqlite3_open16(newerDatabasePath.c_str(), &database) != SQLITE_OK) throw std::runtime_error("将来スキーマテスト用DBを作成できません。");
     ExecuteSql(database, "CREATE TABLE preserved_data(value TEXT NOT NULL); INSERT INTO preserved_data VALUES('preserved'); PRAGMA user_version = 12;");
     sqlite3_close(database);
@@ -609,6 +643,7 @@ void RunSchemaVersionTest() {
     std::filesystem::remove(initialDatabasePath, ignored);
     std::filesystem::remove(existingDatabasePath, ignored);
     std::filesystem::remove(legacyExecutionDatabasePath, ignored);
+    std::filesystem::remove(version7DatabasePath, ignored);
     std::filesystem::remove(newerDatabasePath, ignored);
 }
 
