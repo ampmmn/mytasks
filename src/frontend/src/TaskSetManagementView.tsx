@@ -9,7 +9,7 @@ import { EstimateUpdateDialog, type EstimateUpdateEntry } from "./EstimateUpdate
 import { useEstimateHistory } from "./estimateHistoryContext";
 import { TriggerActionField } from "./TriggerActionField";
 import { TaskDialogTabBar } from "./TaskDialogTabBar";
-import { type TaskDialogTab } from "./taskDialogTabs";
+import { defaultTaskDialogTabs, type TaskDialogTab } from "./taskDialogTabs";
 import { describeTriggerAction, normalizeTriggerAction, validateTriggerAction, type TriggerAction } from "./triggerAction";
 import "./taskSets.css";
 
@@ -271,7 +271,7 @@ function TaskSetTaskDialog({ task, projects, priorities, onSave, onClose }: {
     }
   }}>
     <div className="dialog-heading"><div><span className="dialog-kicker">TASK SET ITEM</span><h2 id="task-set-item-dialog-title">{task.name ? "セット内タスクを編集" : "セット内タスクを追加"}</h2></div><button type="button" className="dialog-close" onClick={onClose} aria-label="閉じる">×</button></div>
-    <TaskDialogTabBar idPrefix="task-set-item-dialog" activeTab={activeTab} onChange={setActiveTab} label="セット内タスク設定" triggerConfigured={Boolean(draft.triggerAction)} />
+    <TaskDialogTabBar idPrefix="task-set-item-dialog" activeTab={activeTab} onChange={setActiveTab} label="セット内タスク設定" tabs={defaultTaskDialogTabs} triggerConfigured={Boolean(draft.triggerAction)} />
     <div className="task-dialog-tab-panel" role="tabpanel" id="task-set-item-dialog-panel-basic" aria-labelledby="task-set-item-dialog-tab-basic" tabIndex={0} hidden={activeTab !== "basic"}>
       <label className="form-field"><span>タスク名 <i>*</i></span><input ref={nameInputRef} required autoFocus value={draft.name} onChange={(event) => updateDraft({ name: event.target.value })} onInvalid={() => { setActiveTab("basic"); requestAnimationFrame(() => nameInputRef.current?.focus()); }} placeholder="例：状況を確認する" /></label>
       <div className="form-row"><label className="form-field"><span>プロジェクト</span><select value={draft.projectId} onChange={(event) => updateDraft({ projectId: Number(event.target.value) })}>{availableProjects.map((project) => <option key={project.id} value={project.id}>{project.name}{project.isEnded ? "（終了）" : ""}</option>)}</select></label><label className="form-field"><span>優先度</span><select value={draft.priorityId} onChange={(event) => updateDraft({ priorityId: Number(event.target.value) })}>{availablePriorities.map((priority) => <option key={priority.id} value={priority.id}>{priority.name}{priority.isDeleted ? "（削除済み）" : ""}</option>)}</select></label></div>

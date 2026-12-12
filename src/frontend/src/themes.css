@@ -276,8 +276,8 @@
   background-color: var(--theme-accent);
 }
 
-.app-shell[data-theme="dark"] .trigger-action-field,
-.app-shell[data-theme="zenburn"] .trigger-action-field {
+.app-shell[data-theme="dark"] :is(.trigger-action-field, .reminder-field),
+.app-shell[data-theme="zenburn"] :is(.trigger-action-field, .reminder-field) {
   border-color: var(--theme-border);
 }
 
@@ -337,6 +337,13 @@
   border-color: var(--theme-border);
   background-color: var(--theme-accent-background);
   color: var(--theme-accent);
+}
+
+.app-shell[data-theme="dark"] .task-table .reminder-badge,
+.app-shell[data-theme="zenburn"] .task-table .reminder-badge {
+  border-color: var(--theme-border);
+  background-color: var(--theme-surface-hover);
+  color: #e2bd68;
 }
 
 .app-shell[data-theme="dark"] :is(.nav-item.active, .tag-nav-item.selected, .project-management-actions button, .project-management-row > .text-button, .tag-nav-empty:hover, .tag-section-heading button:hover, .tag-nav-mark, .tag-visibility-name > span, .priority-order, .priority-default-label, .forecast-time-cell, .workday-time-difference),

@@ -407,6 +407,18 @@ private:
             }
             return;
         }
+        if (messageType == "show-notification") {
+            const auto messageField = message.find("message");
+            if (messageField == message.end() || !messageField->is_string()) return;
+            std::wstring title = L"リマインダー";
+            const auto titleField = message.find("title");
+            if (titleField != message.end() && titleField->is_string()) {
+                const auto utf8Title = titleField->get<std::string>();
+                if (!utf8Title.empty()) title = WideFromUtf8(utf8Title);
+            }
+            ShowNotification(title, WideFromUtf8(messageField->get<std::string>()), NIIF_INFO);
+            return;
+        }
         if (messageType != "warning-state") return;
 
         const auto idleField = message.find("idle");
@@ -441,14 +453,14 @@ private:
         }
     }
 
-    void ShowNotification(const std::wstring& title, const std::wstring& message) {
+    void ShowNotification(const std::wstring& title, const std::wstring& message, DWORD icon = NIIF_WARNING) {
         if (!trayIconRegistered_) return;
         NOTIFYICONDATAW notification{};
         notification.cbSize = sizeof(notification);
         notification.hWnd = window_;
         notification.uID = kTrayIconId;
         notification.uFlags = NIF_INFO;
-        notification.dwInfoFlags = NIIF_WARNING;
+        notification.dwInfoFlags = icon;
         wcsncpy_s(notification.szInfoTitle, title.c_str(), _TRUNCATE);
         wcsncpy_s(notification.szInfo, message.c_str(), _TRUNCATE);
         Shell_NotifyIconW(NIM_MODIFY, &notification);

@@ -7,7 +7,7 @@
 | 項目 | 内容 |
 | --- | --- |
 | データベースファイル | `%USERPROFILE%\.config\mytasks\data.sqlite3` |
-| 現行スキーマバージョン | 11（`PRAGMA user_version`） |
+| 現行スキーマバージョン | 12（`PRAGMA user_version`） |
 | テーブル数 | 23 |
 | 外部キー制約 | 接続時に `PRAGMA foreign_keys = ON` を設定 |
 
@@ -84,7 +84,8 @@ SQLiteの型は列に宣言された型を記載する。SQLiteは動的型付�
 | `task_set_item_id` | INTEGER | NULL可、FK → `task_set_items.id`。スキーマv8で追加 | 作成元タスクセット項目。通常タスク・ルーチン由来タスクではNULL |
 | `fixed_start_time` | TEXT | NULL可。スキーマv7で追加 | 固定開始時刻 |
 | `trigger_action_json` | TEXT | NULL可。スキーマv9で追加 | 着手時に実行するトリガーアクションを表すJSON文字列 |
-| `no_screen_lock_interrupt` | INTEGER | NOT NULL、既定値 `0`、CHECK: `0` または `1`。スキーマv10で追加 | スクリーンロック中に中断させないかどうか |
+| `no_screen_lock_interrupt` | INTEGER | NOT NULL、既定値 `0`、CHECK: `0` または `1`。スキーマv11で追加 | スクリーンロック中に中断させないかどうか |
+| `reminder_json` | TEXT | NULL可。スキーマv12で追加 | リマインダーの時刻とメッセージを表すJSON文字列。未設定・無効時はNULL |
 
 #### `task_tags` — タスクとタグの関連
 
@@ -185,7 +186,7 @@ SQLiteの型は列に宣言された型を記載する。SQLiteは動的型付�
 | `is_deleted` | INTEGER | NOT NULL、既定値 `0` | 論理削除状態 |
 | `fixed_start_time` | TEXT | NULL可。スキーマv7で追加 | 固定開始時刻 |
 | `trigger_action_json` | TEXT | NULL可。スキーマv9で追加 | ロード時に作成タスクへ引き継ぐトリガーアクションのJSON文字列 |
-| `no_screen_lock_interrupt` | INTEGER | NOT NULL、既定値 `0`、CHECK: `0` または `1`。スキーマv10で追加 | ロード時に作成タスクへ引き継ぐスクリーンロック中断設定 |
+| `no_screen_lock_interrupt` | INTEGER | NOT NULL、既定値 `0`、CHECK: `0` または `1`。スキーマv11で追加 | ロード時に作成タスクへ引き継ぐスクリーンロック中断設定 |
 
 #### `routine_tags` — ルーチンとタグの関連
 
@@ -225,7 +226,7 @@ SQLiteの型は列に宣言された型を記載する。SQLiteは動的型付�
 | `is_deleted` | INTEGER | NOT NULL、既定値 `0` | 論理削除状態 |
 | `fixed_start_time` | TEXT | NULL可。スキーマv7で追加 | 固定開始時刻 |
 | `trigger_action_json` | TEXT | NULL可。スキーマv9で追加 | ロード時に作成タスクへ引き継ぐトリガーアクションのJSON文字列 |
-| `no_screen_lock_interrupt` | INTEGER | NOT NULL、既定値 `0`、CHECK: `0` または `1`。スキーマv10で追加 | ロード時に作成タスクへ引き継ぐスクリーンロック中断設定 |
+| `no_screen_lock_interrupt` | INTEGER | NOT NULL、既定値 `0`、CHECK: `0` または `1`。スキーマv11で追加 | ロード時に作成タスクへ引き継ぐスクリーンロック中断設定 |
 
 #### `task_set_item_tags` — セット項目とタグの関連
 
@@ -386,6 +387,7 @@ erDiagram
         TEXT fixed_start_time
         TEXT trigger_action_json
         INTEGER no_screen_lock_interrupt
+        TEXT reminder_json
     }
     task_tags {
         INTEGER task_id PK, FK
@@ -530,12 +532,13 @@ erDiagram
 - `task_assignments` はタスク本体と別に日付割当を管理する。タスクを別の日に移動しても、タスク本体のIDを維持する。
 - `task_executions` の `project_id` は実行記録に保持する任意項目で、`tasks.project_id` とは独立して参照する。
 - `trigger_action_json` はトリガーアクションを表すJSON文字列を保存する。URLの場合は `{"type":"url","url":"..."}`、コマンドの場合は `{"type":"command","command":"C:\\...","arguments":["..."]}` の形式とし、未設定時はNULLとする。
+- `reminder_json` はリマインダーを表すJSON文字列を保存する。`{"time":"HH:MM","message":"..."}` の形式とし、リマインダー無効時はNULLとする。メッセージが空文字の場合は通知時に既定文を使用する。
 - `backlog_buckets` は論理削除を保持する。既定バケット（Inbox）は削除できず、バケット削除時は所属タスクをInboxへ移動する。
 - `backlog_bucket_items` は日付一覧に割り当てられていないバックログ内タスクを保持する。タスクを今日へ戻すと、この行は削除され `task_assignments` に割当が作成される。
 - `task_backlog_moves` は日付一覧からバックログへの移動通知に使用する。同日中にタスク一覧へ戻した場合は対応する行を削除する。
 - 外部キー列に個別のインデックスがあるとは限らない。追加インデックスは上記「インデックス」に列挙した5件。
 - `no_screen_lock_interrupt` は、スクリーンロック中に中断させない場合に `1`、中断させる場合に `0` を保存する。タスク・ルーチン・タスクセット項目で同じ意味を持つ。
-- 新規DBではテーブル作成後に移行処理も実行され、最終的に `PRAGMA user_version = 11` となる。
+- 新規DBではテーブル作成後に移行処理も実行され、最終的に `PRAGMA user_version = 12` となる。
 
 ## スキーマバージョン履歴
 
@@ -543,7 +546,7 @@ erDiagram
 
 | バージョン | 変更内容 |
 | --- | --- |
-| 0 | 新規作成（未初期化）。テーブル作成後にバージョン11まで移行する。 |
+| 0 | 新規作成（未初期化）。テーブル作成後にバージョン12まで移行する。 |
 | 1 | 初期スキーマ。 |
 | 2 | `window_placement` テーブルを追加（ウィンドウの位置・サイズ・最大化状態）。 |
 | 3 | `task_sets`・`task_set_items`・`task_set_item_tags` を追加（タスクセット機能）。 |
@@ -555,12 +558,13 @@ erDiagram
 | 9 | `tasks`・`routine_templates`・`task_set_items` に `trigger_action_json` を追加（トリガーアクション）。 |
 | 10 | `backlog_buckets`・`backlog_bucket_items`・`task_backlog_moves` と `idx_backlog_bucket_items_bucket`・`idx_task_backlog_moves_task_date` を追加（バックログ機能）。 |
 | 11 | `tasks`・`routine_templates`・`task_set_items` に `no_screen_lock_interrupt` を追加（スクリーンロック中に中断しない設定）。 |
+| 12 | `tasks.reminder_json` を追加（リマインダー）。 |
 
 ### マイグレーションの仕様
 
-- 起動時に `PRAGMA user_version` を読み、11より大きい場合は「このデータベースのスキーマバージョンには対応していません」として起動を拒否する。DBのバージョンやデータは変更しない。
+- 起動時に `PRAGMA user_version` を読み、12より大きい場合は「このデータベースのスキーマバージョンには対応していません」として起動を拒否する。DBのバージョンやデータは変更しない。
 - 不足しているテーブル・インデックスは `CREATE TABLE IF NOT EXISTS` / `CREATE INDEX IF NOT EXISTS` で最新定義のとおり作成する。
-- 既存テーブルへの列追加は、`if (schemaVersion < N)` を**累積的に**適用する。たとえばバージョン7のDBでは、v8・v9・v11の列追加ブロックが順に実行される。
-- 下限バージョンのチェックは設けていない。v2〜v4・v10 は新規テーブルの追加のみで、不足分は `CREATE TABLE IF NOT EXISTS` で補完されるため、v0〜v11のいずれからでもバージョン11へ移行できる。
-- 移行は一方通行で、一度バージョン11へ更新すると旧バージョンのアプリでは開けない。旧バージョンへ戻す可能性がある場合は、事前にデータベースファイルを退避する。
-- 自動テストでは、v0・v4・v5・v7・v12（未対応の将来版）からの移行を検証している（`tests/app_store_tests.cpp`）。
+- 既存テーブルへの列追加は、`if (schemaVersion < N)` を**累積的に**適用する。たとえばバージョン7のDBでは、v8・v9・v11・v12の列追加ブロックが順に実行される。
+- 下限バージョンのチェックは設けていない。v2〜v4・v10 は新規テーブルの追加のみで、不足分は `CREATE TABLE IF NOT EXISTS` で補完されるため、v0〜v12のいずれからでもバージョン12へ移行できる。
+- 移行は一方通行で、一度バージョン12へ更新すると旧バージョンのアプリでは開けない。旧バージョンへ戻す可能性がある場合は、事前にデータベースファイルを退避する。
+- 自動テストでは、v0・v4・v5・v7・v13（未対応の将来版）からの移行を検証している（`tests/app_store_tests.cpp`）。

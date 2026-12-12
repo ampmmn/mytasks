@@ -187,3 +187,39 @@
   outline: 2px solid #7863e8;
   outline-offset: 2px;
 }
+
+.reminder-field {
+  display: grid;
+  gap: 8px;
+  margin: 8px 0 12px;
+  padding: 10px 12px;
+  border: 1px solid #e2e3ec;
+  border-radius: 8px;
+}
+
+.reminder-field legend {
+  padding: 0 4px;
+  color: #55566a;
+  font-size: 12px;
+}
+
+.reminder-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: #55566a;
+  font-size: 12px;
+}
+
+.reminder-toggle input {
+  accent-color: #6e5bd4;
+}
+
+.reminder-time-field {
+  max-width: 220px;
+}
+
+.reminder-field-hint {
+  color: #858697;
+  font-size: 10px;
+}

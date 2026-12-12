@@ -1,16 +1,25 @@
-export type TaskDialogTab = "basic" | "trigger";
+export type TaskDialogTab = "basic" | "trigger" | "reminder";
 
 export type TaskDialogFocus = "name" | "tags" | "estimate" | "priority" | "note" | "trigger";
 
 export const taskDialogTabLabels: Record<TaskDialogTab, string> = {
   basic: "基本設定",
   trigger: "トリガーアクション",
+  reminder: "リマインダー",
 };
 
-export function getTaskDialogTabForKey(current: TaskDialogTab, key: string): TaskDialogTab | null {
-  if (key === "Home") return "basic";
-  if (key === "End") return "trigger";
-  if (key === "ArrowLeft" || key === "ArrowRight") return current === "basic" ? "trigger" : "basic";
+export const defaultTaskDialogTabs: TaskDialogTab[] = ["basic", "trigger"];
+
+export function getTaskDialogTabForKey(current: TaskDialogTab, key: string, tabs: TaskDialogTab[] = defaultTaskDialogTabs): TaskDialogTab | null {
+  if (tabs.length === 0) return null;
+  if (key === "Home") return tabs[0];
+  if (key === "End") return tabs[tabs.length - 1];
+  if (key === "ArrowLeft" || key === "ArrowRight") {
+    const index = tabs.indexOf(current);
+    if (index < 0) return tabs[0];
+    const offset = key === "ArrowRight" ? 1 : -1;
+    return tabs[(index + offset + tabs.length) % tabs.length];
+  }
   return null;
 }
 
