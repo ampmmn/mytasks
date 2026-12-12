@@ -341,6 +341,8 @@ void RunPersistenceTest() {
         Expect(QueryText(executionDatabase, "SELECT name FROM backlog_buckets WHERE id = 1;") == "Inbox", "バックログの既定バケットが正規化テーブルへ保存されていません。");
         Expect(QueryInteger(executionDatabase, "SELECT is_default FROM backlog_buckets WHERE id = 1;") == 1, "バックログの既定バケット属性が保存されていません。");
         Expect(QueryInteger(executionDatabase, "SELECT is_deleted FROM backlog_buckets WHERE id = 3;") == 1, "削除済みバケットが論理削除として保存されていません。");
+        Expect(QueryInteger(executionDatabase, "SELECT sort_order FROM backlog_buckets WHERE id = 2;") == 1, "バックログのバケットの並び順がスナップショットの配列順で保存されていません。");
+        Expect(QueryInteger(executionDatabase, "SELECT sort_order FROM backlog_buckets WHERE id = 3;") == 2, "削除済みバケットを含む並び順が保存されていません。");
         Expect(QueryInteger(executionDatabase, "SELECT bucket_id FROM backlog_bucket_items WHERE task_id = 102;") == 1, "バックログ内タスクの所属バケットが保存されていません。");
         Expect(QueryInteger(executionDatabase, "SELECT sort_order FROM backlog_bucket_items WHERE task_id = 103;") == 0, "バックログ内タスクの並び順が保存されていません。");
         Expect(QueryInteger(executionDatabase, "SELECT bucket_id FROM task_backlog_moves WHERE task_id = 104;") == 1, "バックログ移動履歴が正規化テーブルへ保存されていません。");

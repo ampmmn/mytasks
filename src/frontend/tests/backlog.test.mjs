@@ -10,6 +10,7 @@ import {
   getHorizontalBacklogBucketIndex,
   getVerticalBacklogBucketIndex,
   isBacklogBucketNameTaken,
+  moveBacklogBucket,
   moveTaskToBacklogBucket,
   moveTaskToBacklogBucketAt,
   removeBacklogMoveNoticesForTask,
@@ -50,6 +51,25 @@ test("左右移動は同じ行の範囲内に限定する", () => {
 test("詳細画面の前後バケットは配列順で判定する", () => {
   assert.equal(getAdjacentBacklogBucketIndex(3, 1, 1), 2);
   assert.equal(getAdjacentBacklogBucketIndex(3, 0, -1), null);
+});
+
+test("バケットを上下に入れ替えられる", () => {
+  const buckets = [bucket(1, "Inbox", [], true), bucket(2, "Later"), bucket(3, "Someday")];
+  assert.deepEqual(moveBacklogBucket(buckets, 2, -1).map((item) => item.id), [2, 1, 3]);
+  assert.deepEqual(moveBacklogBucket(buckets, 2, 1).map((item) => item.id), [1, 3, 2]);
+});
+
+test("削除済みバケットを飛ばして並べ替える", () => {
+  const buckets = [bucket(1, "Inbox", [], true), bucket(9, "Old", [], false, true), bucket(2, "Later"), bucket(3, "Someday")];
+  const moved = moveBacklogBucket(buckets, 3, -1);
+  assert.deepEqual(moved.map((item) => item.id), [1, 9, 3, 2]);
+});
+
+test("端や存在しないバケットの並べ替えは変更しない", () => {
+  const buckets = [bucket(1, "Inbox", [], true), bucket(2, "Later")];
+  assert.equal(moveBacklogBucket(buckets, 1, -1), buckets);
+  assert.equal(moveBacklogBucket(buckets, 2, 1), buckets);
+  assert.equal(moveBacklogBucket(buckets, 99, 1), buckets);
 });
 
 test("バケット間でタスクを移動し、所属は一つだけになる", () => {

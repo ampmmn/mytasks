@@ -150,6 +150,24 @@ export function moveTaskToBacklogBucketAt(
   });
 }
 
+export function moveBacklogBucket(
+  buckets: BacklogBucket[],
+  bucketId: number,
+  direction: -1 | 1,
+): BacklogBucket[] {
+  const activeIndices = buckets.flatMap((bucket, index) => bucket.isDeleted ? [] : [index]);
+  const sourceIndex = buckets.findIndex((bucket) => bucket.id === bucketId && !bucket.isDeleted);
+  if (sourceIndex < 0) return buckets;
+
+  const activePosition = activeIndices.indexOf(sourceIndex);
+  const targetIndex = activeIndices[activePosition + direction];
+  if (activePosition < 0 || targetIndex === undefined) return buckets;
+
+  const next = [...buckets];
+  [next[sourceIndex], next[targetIndex]] = [next[targetIndex], next[sourceIndex]];
+  return next;
+}
+
 export function deleteBacklogBucket(buckets: BacklogBucket[], bucketId: number): BacklogBucket[] {
   const normalizedBuckets = ensureBacklogBuckets(buckets);
   const target = normalizedBuckets.find((bucket) => bucket.id === bucketId && !bucket.isDeleted);

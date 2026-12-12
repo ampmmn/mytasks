@@ -10,6 +10,7 @@ import {
   getHorizontalBacklogBucketIndex,
   getVerticalBacklogBucketIndex,
   isBacklogBucketNameTaken,
+  moveBacklogBucket,
   moveTaskToBacklogBucket,
   moveTaskToBacklogBucketAt,
   renameBacklogBucket,
@@ -73,6 +74,7 @@ export function BacklogView({ buckets, setBuckets, tasks, projects, priorities, 
   const [selectedTaskId, setSelectedTaskId] = useState<number | null>(initialTaskId);
   const [columns, setColumns] = useState(3);
   const [isHelpOpen, setIsHelpOpen] = useState(false);
+  const [isReorderOpen, setIsReorderOpen] = useState(false);
   const [bucketDialog, setBucketDialog] = useState<BucketDialogState | null>(null);
   const [moveDialogTaskId, setMoveDialogTaskId] = useState<number | null>(null);
   const [draggingTask, setDraggingTask] = useState<{ bucketId: number; taskId: number } | null>(null);
@@ -300,6 +302,10 @@ export function BacklogView({ buckets, setBuckets, tasks, projects, priorities, 
     setBucketDialog({ mode: "rename", bucketId: bucket.id, name: bucket.name, error: "" });
   };
 
+  const moveBucket = (bucketId: number, direction: -1 | 1) => {
+    setBuckets((current) => moveBacklogBucket(current, bucketId, direction));
+  };
+
   const submitBucketDialog = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (!bucketDialog) return;
@@ -408,6 +414,9 @@ export function BacklogView({ buckets, setBuckets, tasks, projects, priorities, 
           event.preventDefault();
         } else if (bucketDialog) {
           setBucketDialog(null);
+          event.preventDefault();
+        } else if (isReorderOpen) {
+          setIsReorderOpen(false);
           event.preventDefault();
         } else if (moveDialogTaskId !== null) {
           setMoveDialogTaskId(null);
@@ -572,7 +581,7 @@ export function BacklogView({ buckets, setBuckets, tasks, projects, priorities, 
 
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [activeBuckets, bucketDialog, buckets, columns, isHelpOpen, moveDialogTaskId, screen, selectedBucket, selectedBucketId, selectedBucketTasks, selectedTask, selectedTaskId, selectedTaskIndex, setBuckets]);
+  }, [activeBuckets, bucketDialog, buckets, columns, isHelpOpen, isReorderOpen, moveDialogTaskId, screen, selectedBucket, selectedBucketId, selectedBucketTasks, selectedTask, selectedTaskId, selectedTaskIndex, setBuckets]);
 
   const renderBucketActions = (bucket: BacklogBucket) => <div className="backlog-bucket-actions">
     <button type="button" onClick={(event) => { event.stopPropagation(); openRenameBucketDialog(bucket); }}>名前変更</button>
@@ -610,7 +619,10 @@ export function BacklogView({ buckets, setBuckets, tasks, projects, priorities, 
     {screen === "list" ? <>
       <div className="page-heading admin-page-heading">
         <div className="heading-copy"><h1>バックログ</h1><p>いつかやるタスクをバケットに分けて管理します。</p></div>
-        <button type="button" className="primary-button" onClick={openAddBucketDialog}><span className="button-plus">＋</span>バケットを追加</button>
+        <div className="page-heading-actions">
+          <button type="button" className="secondary-button" onClick={() => setIsReorderOpen(true)} disabled={activeBuckets.length <= 1} title={activeBuckets.length <= 1 ? "並べ替えるバケットがありません" : "バケットの表示順を変更"}><span>↕</span> 並べ替え</button>
+          <button type="button" className="primary-button" onClick={openAddBucketDialog}><span className="button-plus">＋</span>バケットを追加</button>
+        </div>
       </div>
       <div className="backlog-toolbar">
         <span>{activeBuckets.length} バケット</span>
@@ -703,6 +715,24 @@ export function BacklogView({ buckets, setBuckets, tasks, projects, priorities, 
         <div className="dialog-heading"><div><span className="dialog-kicker">BACKLOG SHORTCUTS</span><h2 id="backlog-shortcut-title">{screen === "list" ? "バケット一覧" : "バケット内"}のショートカット</h2></div><button type="button" className="dialog-close" onClick={() => setIsHelpOpen(false)} aria-label="閉じる">×</button></div>
         <div className="shortcut-list">{(screen === "list" ? listShortcuts : detailShortcuts).map(([shortcut, description]) => <div className="shortcut-row" key={shortcut}><kbd>{shortcut}</kbd><span>{description}</span></div>)}</div>
         <div className="dialog-footer"><span className="required-note">Escで閉じる</span><div><button type="button" className="primary-button" onClick={() => setIsHelpOpen(false)}>閉じる</button></div></div>
+      </section>
+    </div>}
+
+    {isReorderOpen && <div className="modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) setIsReorderOpen(false); }}>
+      <section className="task-dialog backlog-reorder-dialog" role="dialog" aria-modal="true" aria-labelledby="backlog-reorder-title">
+        <div className="dialog-heading"><div><span className="dialog-kicker">BACKLOG ORDER</span><h2 id="backlog-reorder-title">バケットの並べ替え</h2></div><button type="button" className="dialog-close" onClick={() => setIsReorderOpen(false)} aria-label="閉じる">×</button></div>
+        <p className="dialog-description">矢印ボタンでバケットの表示順を変更します。変更は自動で保存されます。</p>
+        <ol className="backlog-reorder-list">
+          {activeBuckets.map((bucket, index) => <li className="backlog-reorder-entry" key={bucket.id}>
+            <span className="backlog-reorder-order">{index + 1}</span>
+            <span className="backlog-reorder-copy"><strong>{bucket.name}</strong><small>{bucket.isDefault ? "既定 ・ " : ""}{getBucketTasks(bucket).length} 件</small></span>
+            <div className="backlog-reorder-actions">
+              <button type="button" className="backlog-reorder-button" aria-label={`${bucket.name}を上へ`} title="上へ" disabled={index === 0} onClick={() => moveBucket(bucket.id, -1)}>↑</button>
+              <button type="button" className="backlog-reorder-button" aria-label={`${bucket.name}を下へ`} title="下へ" disabled={index === activeBuckets.length - 1} onClick={() => moveBucket(bucket.id, 1)}>↓</button>
+            </div>
+          </li>)}
+        </ol>
+        <div className="dialog-footer"><span className="required-note">既定バケットも並べ替えできます。Escで閉じる</span><div><button type="button" className="primary-button" onClick={() => setIsReorderOpen(false)}>閉じる</button></div></div>
       </section>
     </div>}
 
