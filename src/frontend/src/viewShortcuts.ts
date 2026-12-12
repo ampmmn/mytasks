@@ -12,6 +12,11 @@ const menuViewsByShortcut: Record<string, MenuView> = {
 export const getMenuViewForShortcut = (prefix: string, key: string): MenuView | null =>
   prefix === "g" ? menuViewsByShortcut[key] ?? null : null;
 
+// gtで当日へ移動するのは、既にタスク画面に滞在している場合のみとする。
+// 他画面からgtで戻る場合は選択中の日付を維持する。
+export const shouldResetDateToToday = (nextView: MenuView | null, isTaskView: boolean): boolean =>
+  nextView === "今日のタスク" && isTaskView;
+
 // 完了・延期分を非表示フィルタリングのトグルショートカット(zh)を判定する。
 // タスク一覧画面かつ過去日でない場合のみ有効とする。
 export const isHideCompletedToggleShortcut = (

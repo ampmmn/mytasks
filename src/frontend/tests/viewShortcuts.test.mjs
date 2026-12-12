@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { getMenuViewForShortcut, isHideCompletedToggleShortcut } from "../.test-build/viewShortcuts.js";
+import { getMenuViewForShortcut, isHideCompletedToggleShortcut, shouldResetDateToToday } from "../.test-build/viewShortcuts.js";
 
 test("gに続く各キーが対応するメニュー画面を返す", () => {
   assert.deepEqual([
@@ -32,4 +32,14 @@ test("zh以外のキー列はフィルタリング切り替えと判定しない
   assert.equal(isHideCompletedToggleShortcut("g", "h", true, false), false);
   assert.equal(isHideCompletedToggleShortcut("z", "g", true, false), false);
   assert.equal(isHideCompletedToggleShortcut("d", "h", true, false), false);
+});
+
+test("gtで当日へ移動するのはタスク画面に滞在中のときのみ", () => {
+  assert.equal(shouldResetDateToToday("今日のタスク", true), true);
+});
+
+test("他画面からgtで戻る場合や当日移動以外の遷移では日付を維持する", () => {
+  assert.equal(shouldResetDateToToday("今日のタスク", false), false);
+  assert.equal(shouldResetDateToToday("レポート", true), false);
+  assert.equal(shouldResetDateToToday(null, true), false);
 });

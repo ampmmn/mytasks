@@ -15,7 +15,7 @@ import { FixedStartTimeField } from "./FixedStartTimeField";
 import { applyFixedTaskSchedule, findFixedTimeConflict, getFixedTimeValidationError, getTaskForecasts, getTaskWorkedMilliseconds, normalizeFixedStartTimeForToday } from "./fixedSchedule";
 import { shouldHideCompletedTasks } from "./taskFilters";
 import { getNextTaskIdAfterDelete } from "./taskSelection";
-import { getMenuViewForShortcut, isHideCompletedToggleShortcut } from "./viewShortcuts";
+import { getMenuViewForShortcut, isHideCompletedToggleShortcut, shouldResetDateToToday } from "./viewShortcuts";
 import { getEstimateHistoryCandidates, type EstimateHistoryCandidate } from "./estimateHistory";
 import { EstimateHistoryProvider } from "./estimateHistoryContext";
 
@@ -1131,6 +1131,9 @@ function App() {
           const nextView = !event.shiftKey ? getMenuViewForShortcut("g", key) : null;
           if (nextView) {
             setActiveView(nextView);
+            if (shouldResetDateToToday(nextView, activeView === "今日のタスク")) {
+              setSelectedDate(localDate(today));
+            }
             event.preventDefault();
             return;
           }
@@ -1907,7 +1910,7 @@ function RoutineLoadDialog({ targetDate, occurrences, taskSets, projects, priori
 
 function ShortcutHelpDialog({ routineLoadShortcut, onClose }: { routineLoadShortcut: string; onClose: () => void }) {
   const shortcuts = [
-    ["gt", "今日のタスク画面へ移動"],
+    ["gt", "今日のタスク画面へ移動（滞在中は当日に移動）"],
     ["gr", "レポート画面へ移動"],
     ["gc", "カレンダー画面へ移動"],
     ["gu", "ルーチンタスク画面へ移動"],
