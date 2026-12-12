@@ -2,7 +2,7 @@ import { useMemo, type CSSProperties } from "react";
 import type { Project } from "./AdminViews";
 import type { TaskBacklogMove } from "./backlog";
 import type { BreakPeriod } from "./appSettings";
-import { buildDailyReport, formatReportDuration, formatReportMinutes, type ReportDeferral, type ReportExecution, type ReportTagTime, type ReportTask, type ReportTimeSlice, type ReportTimeline, type ReportTimelineSegment } from "./report";
+import { buildDailyReport, formatReportDuration, formatReportMinutes, reportTaskOriginDescription, reportTaskOriginLabel, type ReportDeferral, type ReportExecution, type ReportTagTime, type ReportTask, type ReportTimeSlice, type ReportTimeline, type ReportTimelineSegment } from "./report";
 
 type ReportViewProps = {
   date: string;
@@ -97,17 +97,19 @@ function TagTimeTable({ tagTimes, deletedTagNames }: { tagTimes: ReportTagTime[]
 
 function TimelineSegment({ segment }: { segment: ReportTimelineSegment }) {
   const timeLabel = segment.isPoint ? `${segment.endLabel}に完了` : `${segment.startLabel}〜${segment.endLabel}`;
+  const originDescription = segment.origin ? reportTaskOriginDescription[segment.origin] : "";
   return <button
     type="button"
     className={`report-timeline-segment ${segment.isPoint ? "is-point" : ""}`}
     style={{ left: `${segment.left}%`, width: segment.isPoint ? undefined : `${Math.max(segment.width, 0.5)}%`, "--project-color": segment.projectColor } as CSSProperties}
-    aria-label={`${segment.taskName}、${segment.projectName}、${segment.status}、${timeLabel}、${formatReportDuration(segment.durationMilliseconds)}`}
+    aria-label={`${segment.taskName}、${segment.projectName}、${segment.status}、${timeLabel}、${formatReportDuration(segment.durationMilliseconds)}${originDescription ? `、${originDescription}` : ""}`}
   >
     {!segment.isPoint && segment.width >= 8 ? <span className="report-timeline-segment-label">{segment.startLabel}–{segment.endLabel}</span> : null}
     <span className="report-timeline-tooltip" role="tooltip">
       <strong>{segment.taskName}</strong>
       <span>{segment.projectName}・{segment.status}・{timeLabel}</span>
       <span>作業時間 {formatReportDuration(segment.durationMilliseconds)}</span>
+      {originDescription ? <span>{originDescription}</span> : null}
     </span>
   </button>;
 }
@@ -129,7 +131,12 @@ function DetailedTimeline({ timeline, hasRange }: { timeline: ReportTimeline | n
     </div>
     {timeline.lanes.map((lane) => <div className="report-timeline-lane" key={lane.taskId}>
       <div className="report-timeline-lane-label" title={lane.taskName}>
-        <span className="report-timeline-task-name"><span className="report-legend-dot" style={{ backgroundColor: lane.projectColor }} aria-hidden="true" />{lane.taskName}{lane.isDeleted ? <small>（削除済み）</small> : null}</span>
+        <span className="report-timeline-task-name">
+          <span className="report-legend-dot" style={{ backgroundColor: lane.projectColor }} aria-hidden="true" />
+          <span className="report-timeline-task-name-text">{lane.taskName}</span>
+          {lane.origin ? <span className={`report-timeline-origin-badge report-timeline-origin-${lane.origin}`} title={reportTaskOriginDescription[lane.origin]}>{reportTaskOriginLabel[lane.origin]}</span> : null}
+          {lane.isDeleted ? <small>（削除済み）</small> : null}
+        </span>
         <span className="report-timeline-lane-meta">{lane.projectName}・{formatReportDuration(lane.milliseconds)}</span>
       </div>
       <div className="report-timeline-track" role="group" aria-label={`${lane.taskName}の実施区間`}>

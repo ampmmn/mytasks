@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { buildDailyReport, formatReportDuration, formatReportMinutes, getReportRange } from "../.test-build/report.js";
+import { buildDailyReport, formatReportDuration, formatReportMinutes, getReportRange, getReportTaskOrigin } from "../.test-build/report.js";
 
 const date = "2026-12-07";
 const at = (value, time) => new Date(`${value}T${time}:00`).toISOString();
@@ -10,8 +10,8 @@ const projects = [
   { id: 2, name: "事務", color: "orange" },
 ];
 const tasks = [
-  { id: 1, name: "設計する", projectId: 1, tags: ["設計", "調査"], estimate: 60 },
-  { id: 2, name: "定例を行う", projectId: 2, tags: ["定例"], estimate: 30 },
+  { id: 1, name: "設計する", projectId: 1, tags: ["設計", "調査"], estimate: 60, routineId: 10, routineScheduledDate: date },
+  { id: 2, name: "定例を行う", projectId: 2, tags: ["定例"], estimate: 30, taskSetItemId: 20 },
   { id: 3, name: "削除済みの作業", projectId: 1, tags: [], estimate: 15, isDeleted: true },
   { id: 4, name: "延期された作業", projectId: 2, tags: ["設計"], estimate: 20 },
   { id: 5, name: "バックログへ送った作業", projectId: 2, tags: ["調査"], estimate: 10 },
@@ -84,6 +84,25 @@ test("詳細タイムラインはタスクごとのレーンと完了点を作�
   const task4 = report.timeline.lanes.find((lane) => lane.taskId === 4);
   assert.equal(task4.segments[0].isPoint, true);
   assert.equal(task4.segments[0].endLabel, "11:00");
+});
+
+test("追加区分はルーチン・タスクセット・手動を判定し、未検出はnullを返す", () => {
+  assert.equal(getReportTaskOrigin({ routineId: 10 }), "routine");
+  assert.equal(getReportTaskOrigin({ taskSetItemId: 20 }), "taskSet");
+  assert.equal(getReportTaskOrigin({ routineId: null, taskSetItemId: null }), "manual");
+  assert.equal(getReportTaskOrigin({}), "manual");
+  assert.equal(getReportTaskOrigin(undefined), null);
+});
+
+test("詳細タイムラインはタスクごとの追加区分を返す", () => {
+  const report = buildReport();
+  const originOf = (taskId) => report.timeline.lanes.find((lane) => lane.taskId === taskId)?.origin;
+  assert.equal(originOf(1), "routine");
+  assert.equal(originOf(2), "taskSet");
+  assert.equal(originOf(3), "manual");
+  assert.equal(originOf(4), "manual");
+  const task1 = report.timeline.lanes.find((lane) => lane.taskId === 1);
+  assert.equal(task1.segments[0].origin, "routine");
 });
 
 test("作業中の実行記録は現在時刻までを実績に含める", () => {

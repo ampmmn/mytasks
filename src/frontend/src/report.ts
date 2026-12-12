@@ -16,7 +16,30 @@ export type ReportTask = {
   tags: string[];
   estimate: number;
   isDeleted?: boolean;
+  routineId?: number | null;
+  taskSetItemId?: number | null;
 };
+
+export type ReportTaskOrigin = "routine" | "taskSet" | "manual";
+
+export const reportTaskOriginLabel: Record<ReportTaskOrigin, string> = {
+  routine: "ルーチン",
+  taskSet: "セット",
+  manual: "手動",
+};
+
+export const reportTaskOriginDescription: Record<ReportTaskOrigin, string> = {
+  routine: "ルーチンタスクから追加",
+  taskSet: "タスクセットから追加",
+  manual: "手動で追加",
+};
+
+export function getReportTaskOrigin(task: Pick<ReportTask, "routineId" | "taskSetItemId"> | undefined): ReportTaskOrigin | null {
+  if (!task) return null;
+  if (task.routineId !== undefined && task.routineId !== null) return "routine";
+  if (task.taskSetItemId !== undefined && task.taskSetItemId !== null) return "taskSet";
+  return "manual";
+}
 
 export type ReportExecution = {
   id: number;
@@ -88,6 +111,7 @@ export type ReportTimelineSegment = {
   endLabel: string;
   durationMilliseconds: number;
   isPoint: boolean;
+  origin: ReportTaskOrigin | null;
 };
 
 export type ReportTimelineLane = {
@@ -97,6 +121,7 @@ export type ReportTimelineLane = {
   projectColor: string;
   tags: string[];
   isDeleted: boolean;
+  origin: ReportTaskOrigin | null;
   milliseconds: number;
   segments: ReportTimelineSegment[];
 };
@@ -358,6 +383,7 @@ const buildTimeline = (
         projectColor: info.color,
         tags: task?.tags ?? [],
         isDeleted: task?.isDeleted === true,
+        origin: getReportTaskOrigin(task),
         milliseconds: 0,
         segments: [],
       };
@@ -381,6 +407,7 @@ const buildTimeline = (
           endLabel: clockLabel(new Date(endMilliseconds)),
           durationMilliseconds: 0,
           isPoint: true,
+          origin: lane.origin,
         });
         lanes.set(execution.taskId, lane);
         return;
@@ -407,6 +434,7 @@ const buildTimeline = (
         endLabel: execution.endedAt ? clockLabel(new Date(endMilliseconds)) : "現在",
         durationMilliseconds,
         isPoint: false,
+        origin: lane.origin,
       });
       lanes.set(execution.taskId, lane);
     });

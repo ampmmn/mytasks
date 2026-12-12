@@ -346,12 +346,44 @@
   display: flex;
   align-items: center;
   gap: 6px;
+  min-width: 0;
   overflow: hidden;
   color: #414252;
   font-size: 11px;
   font-weight: 600;
+  white-space: nowrap;
+}
+
+.report-timeline-task-name-text {
+  min-width: 0;
+  overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.report-timeline-origin-badge {
+  flex: none;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--origin-color) 13%, #fff);
+  color: var(--origin-color);
+  font-size: 8px;
+  font-weight: 600;
+  line-height: 1.4;
+  letter-spacing: 0.2px;
+  white-space: nowrap;
+}
+
+.report-timeline-origin-routine {
+  --origin-color: #4a72c4;
+}
+
+.report-timeline-origin-taskSet {
+  --origin-color: #3f8a66;
+}
+
+.report-timeline-origin-manual {
+  --origin-color: #a9742f;
 }
 
 .report-timeline-task-name small {
@@ -546,4 +578,10 @@
 .app-shell[data-theme="dark"] .report-timeline-track-line,
 .app-shell[data-theme="zenburn"] .report-timeline-track-line {
   background: var(--theme-border);
+}
+
+.app-shell[data-theme="dark"] .report-timeline-origin-badge,
+.app-shell[data-theme="zenburn"] .report-timeline-origin-badge {
+  background: color-mix(in srgb, var(--origin-color) 30%, transparent);
+  color: color-mix(in srgb, var(--origin-color) 55%, #fff);
 }
