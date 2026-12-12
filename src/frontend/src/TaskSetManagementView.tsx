@@ -5,6 +5,8 @@ import { moveItemRelative, type DropPosition } from "./reorder";
 import { TaskNote } from "./TaskNote";
 import { FixedStartTimeField } from "./FixedStartTimeField";
 import { getFixedTimeValidationError } from "./fixedSchedule";
+import { EstimateUpdateDialog, type EstimateUpdateEntry } from "./EstimateUpdateDialog";
+import { useEstimateHistory } from "./estimateHistoryContext";
 import "./taskSets.css";
 
 export type TaskSetTask = {
@@ -47,11 +49,23 @@ const nextId = (ids: number[]) => {
 };
 
 export function TaskSetManagementView({ taskSets, setTaskSets, projects, priorities, defaultPriorityId, defaultTaskEstimateMinutes, onTagsChanged }: TaskSetManagementViewProps) {
+  const { candidates: estimateHistoryCandidates, onApplyUpdates: onApplyEstimateUpdates } = useEstimateHistory();
   const [editingSet, setEditingSet] = useState<TaskSet | null>(null);
   const [isCreatingSet, setIsCreatingSet] = useState(false);
   const [editingTask, setEditingTask] = useState<{ taskSetId: number; task: TaskSetTask } | null>(null);
+  const [estimateDialogEntries, setEstimateDialogEntries] = useState<EstimateUpdateEntry[] | null>(null);
+  const [estimateDialogTitle, setEstimateDialogTitle] = useState("実績から見積時間を更新");
   const [draggedTask, setDraggedTask] = useState<{ taskSetId: number; taskId: number } | null>(null);
   const [taskDropIndicator, setTaskDropIndicator] = useState<{ taskSetId: number; taskId: number; position: DropPosition } | null>(null);
+  const estimateCandidateById = new Map(estimateHistoryCandidates.filter((candidate) => candidate.type === "taskSetItem").map((candidate) => [candidate.id, candidate]));
+  const getEstimateEntry = (taskSet: TaskSet, task: TaskSetTask): EstimateUpdateEntry => ({
+    ...(estimateCandidateById.get(task.id) ?? { type: "taskSetItem" as const, id: task.id, estimateMinutes: task.estimate, sampleCount: 0, candidateMinutes: null }),
+    label: `${taskSet.name} / ${task.name}`,
+  });
+  const openEstimateUpdate = (entries: EstimateUpdateEntry[], title: string) => {
+    setEstimateDialogEntries(entries);
+    setEstimateDialogTitle(title);
+  };
 
   const openNewSet = () => {
     setEditingSet({ id: nextId(taskSets.map((taskSet) => taskSet.id)), name: "", tasks: [] });
@@ -147,6 +161,7 @@ export function TaskSetManagementView({ taskSets, setTaskSets, projects, priorit
         <div className="task-set-card-heading">
           <div><h2>{taskSet.name}</h2><p>{taskSet.tasks.length} 件のタスク</p></div>
           <div className="task-set-card-actions">
+            <button type="button" disabled={!taskSet.tasks.some((task) => { const candidate = getEstimateEntry(taskSet, task); return candidate.candidateMinutes !== null && candidate.candidateMinutes !== task.estimate; })} onClick={() => openEstimateUpdate(taskSet.tasks.map((task) => getEstimateEntry(taskSet, task)), `${taskSet.name}の見積時間を一括更新`)}>実績から一括更新</button>
             <button type="button" onClick={() => { setEditingSet(taskSet); setIsCreatingSet(false); }}>名称変更</button>
             <button type="button" onClick={() => openNewTask(taskSet)} disabled={!projects.some((project) => !project.isEnded)}>タスクを追加</button>
             <button type="button" className="task-set-delete" onClick={() => deleteSet(taskSet)}>削除</button>
@@ -155,6 +170,8 @@ export function TaskSetManagementView({ taskSets, setTaskSets, projects, priorit
         {taskSet.tasks.length > 0 ? <div className="routine-table-wrap"><table className="routine-table task-set-table"><thead><tr><th className="drag-column" aria-label="並べ替え" /><th className="task-name-column">タスク</th><th className="task-note-column">メモ</th><th>開始時刻</th><th>プロジェクト</th><th>優先度</th><th>見積もり</th><th>操作</th></tr></thead><tbody>
           {taskSet.tasks.map((task) => {
             const priority = priorities.find((item) => item.id === task.priorityId);
+            const estimateEntry = getEstimateEntry(taskSet, task);
+            const canUpdateEstimate = estimateEntry.candidateMinutes !== null && estimateEntry.candidateMinutes !== task.estimate;
             const dropPosition = taskDropIndicator?.taskSetId === taskSet.id && taskDropIndicator.taskId === task.id ? taskDropIndicator.position : null;
             return <tr key={task.id} className={`${draggedTask?.taskSetId === taskSet.id && draggedTask.taskId === task.id ? "dragging-row" : ""} ${dropPosition ? `drag-drop-${dropPosition}` : ""}`} onDragOver={(event) => handleTaskDragOver(event, taskSet.id, task.id)} onDrop={(event) => handleTaskDrop(event, taskSet.id, task.id)}>
               <td className="drag-cell"><button type="button" className="drag-reorder-handle" draggable aria-label={`${task.name}の順序を変更`} title="ドラッグして順序変更" onDragStart={(event) => handleTaskDragStart(event, taskSet.id, task.id)} onDragEnd={clearTaskDrag}>⠿</button></td>
@@ -163,8 +180,9 @@ export function TaskSetManagementView({ taskSets, setTaskSets, projects, priorit
                <td>{task.fixedStartTime ?? <span className="muted-text">未設定</span>}</td>
               <td>{getProjectLabel(projects, task.projectId)}</td>
               <td>{priority ? `${priority.name}${priority.isDeleted ? "（削除済み）" : ""}` : "不明"}</td>
-              <td>{task.estimate}分</td>
+               <td className="routine-estimate-cell"><strong>{task.estimate}分</strong><small>{estimateEntry.sampleCount}件の実績</small></td>
               <td><div className="task-set-item-actions">
+                <button type="button" disabled={!canUpdateEstimate} aria-label={`${task.name}の見積時間を実績から更新`} title={canUpdateEstimate ? "直近20件の作業実績を反映します" : estimateEntry.candidateMinutes === null ? `${estimateEntry.sampleCount}/10件の実績が必要です` : "更新後の見積時間が現在値と同じです"} onClick={() => openEstimateUpdate([estimateEntry], `${task.name}の見積時間を更新`)}>実績から更新</button>
                 <button type="button" onClick={() => setEditingTask({ taskSetId: taskSet.id, task })}>編集</button>
                 <button type="button" className="task-set-delete" onClick={() => deleteTask(taskSet.id, task.id)}>削除</button>
               </div></td>
@@ -176,6 +194,7 @@ export function TaskSetManagementView({ taskSets, setTaskSets, projects, priorit
     </div>
     {editingSet && <TaskSetNameDialog taskSet={editingSet} isCreating={isCreatingSet} taskSets={taskSets} onChange={setEditingSet} onSave={saveSet} onClose={() => { setEditingSet(null); setIsCreatingSet(false); }} />}
     {editingTask && <TaskSetTaskDialog task={editingTask.task} projects={projects} priorities={priorities} onSave={saveTask} onClose={() => setEditingTask(null)} />}
+    {estimateDialogEntries && <EstimateUpdateDialog title={estimateDialogTitle} entries={estimateDialogEntries} onApply={(updates) => { onApplyEstimateUpdates(updates); setEstimateDialogEntries(null); }} onClose={() => setEstimateDialogEntries(null)} />}
   </section>;
 }
 

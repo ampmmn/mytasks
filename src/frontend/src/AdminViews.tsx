@@ -4,6 +4,8 @@ import { moveItemRelative, type DropPosition } from "./reorder";
 import { TaskNote } from "./TaskNote";
 import { FixedStartTimeField } from "./FixedStartTimeField";
 import { getFixedTimeValidationError } from "./fixedSchedule";
+import { EstimateUpdateDialog, type EstimateUpdateEntry } from "./EstimateUpdateDialog";
+import { useEstimateHistory } from "./estimateHistoryContext";
 
 export type Project = {
   id: number;
@@ -342,11 +344,14 @@ type RoutineManagementViewProps = {
 };
 
 export function RoutineManagementView({ routines, setRoutines, workplaces, deletedWorkplaces, deletedTags, projects, priorities, defaultPriorityId, onTagsChanged, defaultTaskEstimateMinutes }: RoutineManagementViewProps) {
+  const { candidates: estimateHistoryCandidates, onApplyUpdates: onApplyEstimateUpdates } = useEstimateHistory();
   const [query, setQuery] = useState("");
   const [dateFilter, setDateFilter] = useState("all");
   const [workplaceFilter, setWorkplaceFilter] = useState("all");
   const [editingRoutine, setEditingRoutine] = useState<RoutineTemplate | null>(null);
   const [isCreating, setIsCreating] = useState(false);
+  const [estimateDialogEntries, setEstimateDialogEntries] = useState<EstimateUpdateEntry[] | null>(null);
+  const [estimateDialogTitle, setEstimateDialogTitle] = useState("実績から見積時間を更新");
   const [draggedRoutineId, setDraggedRoutineId] = useState<number | null>(null);
   const [routineDropIndicator, setRoutineDropIndicator] = useState<{ routineId: number; position: DropPosition } | null>(null);
 
@@ -369,6 +374,15 @@ export function RoutineManagementView({ routines, setRoutines, workplaces, delet
   const priorityRankClass = (priorityId: number) => {
     const rank = activePriorities.findIndex((priority) => priority.id === priorityId);
     return rank < 0 ? "priority-rank-deleted" : `priority-rank-${Math.min(rank, 2)}`;
+  };
+  const estimateCandidateById = new Map(estimateHistoryCandidates.filter((candidate) => candidate.type === "routine").map((candidate) => [candidate.id, candidate]));
+  const getEstimateEntry = (routine: RoutineTemplate): EstimateUpdateEntry => ({
+    ...(estimateCandidateById.get(routine.id) ?? { type: "routine" as const, id: routine.id, estimateMinutes: routine.estimate, sampleCount: 0, candidateMinutes: null }),
+    label: routine.name,
+  });
+  const openEstimateUpdate = (entries: EstimateUpdateEntry[], title: string) => {
+    setEstimateDialogEntries(entries);
+    setEstimateDialogTitle(title);
   };
 
   const openNewRoutine = () => {
@@ -433,7 +447,10 @@ export function RoutineManagementView({ routines, setRoutines, workplaces, delet
   return <section className="admin-page routine-page">
     <div className="page-heading admin-page-heading">
       <div className="heading-copy"><h1>ルーチンタスク</h1><p>繰り返し実施するタスクと適用条件を管理します。</p></div>
-      <button type="button" className="primary-button" onClick={openNewRoutine} disabled={!projects.some((project) => !project.isEnded)}><span className="button-plus">＋</span>ルーチンタスクを追加</button>
+      <div className="page-heading-actions">
+        <button type="button" className="secondary-button" disabled={!filteredRoutines.some((routine) => { const candidate = getEstimateEntry(routine); return candidate.candidateMinutes !== null && candidate.candidateMinutes !== routine.estimate; })} onClick={() => openEstimateUpdate(filteredRoutines.map(getEstimateEntry), "ルーチンの見積時間を一括更新")}>実績から一括更新</button>
+        <button type="button" className="primary-button" onClick={openNewRoutine} disabled={!projects.some((project) => !project.isEnded)}><span className="button-plus">＋</span>ルーチンタスクを追加</button>
+      </div>
     </div>
 
     <section className="admin-card routine-panel">
@@ -442,13 +459,16 @@ export function RoutineManagementView({ routines, setRoutines, workplaces, delet
         <select value={dateFilter} onChange={(event) => setDateFilter(event.target.value)} aria-label="日付条件で絞り込み"><option value="all">すべての日付条件</option>{dateFilterOptions.map(({ value, label }) => <option key={value} value={value}>{label}</option>)}</select>
         <select value={workplaceFilter} onChange={(event) => setWorkplaceFilter(event.target.value)} aria-label="作業場所で絞り込み"><option value="all">すべての作業場所</option><option value="any">場所を問わない</option>{workplaces.map((place) => <option key={place} value={place}>{place}</option>)}</select>
       </div>
-      <div className="routine-table-wrap"><table className="routine-table"><thead><tr><th className="drag-column" aria-label="並べ替え" /><th className="task-name-column">タスクテンプレート</th><th className="task-note-column">メモ</th><th>開始時刻</th><th>日付条件</th><th>作業場所</th><th>非稼働日の扱い</th><th>優先度</th><th>操作</th></tr></thead><tbody>
+      <div className="routine-table-wrap"><table className="routine-table"><thead><tr><th className="drag-column" aria-label="並べ替え" /><th className="task-name-column">タスクテンプレート</th><th className="task-note-column">メモ</th><th>見積時間</th><th>開始時刻</th><th>日付条件</th><th>作業場所</th><th>非稼働日の扱い</th><th>優先度</th><th>操作</th></tr></thead><tbody>
         {filteredRoutines.map((routine) => {
           const dropPosition = routineDropIndicator?.routineId === routine.id ? routineDropIndicator.position : null;
+          const estimateEntry = getEstimateEntry(routine);
+          const canUpdateEstimate = estimateEntry.candidateMinutes !== null && estimateEntry.candidateMinutes !== routine.estimate;
           return <tr key={routine.id} className={`${draggedRoutineId === routine.id ? "dragging-row" : ""} ${dropPosition ? `drag-drop-${dropPosition}` : ""}`} onDragOver={(event) => handleRoutineDragOver(event, routine.id)} onDrop={(event) => handleRoutineDrop(event, routine.id)}>
             <td className="drag-cell"><button type="button" className="drag-reorder-handle" draggable={canReorderRoutines} disabled={!canReorderRoutines} aria-label={`${routine.name}の順序を変更`} title={canReorderRoutines ? "ドラッグして順序変更" : "絞り込み中は並べ替えできません"} onDragStart={(event) => handleRoutineDragStart(event, routine.id)} onDragEnd={clearRoutineDrag}>⠿</button></td>
-            <td className="task-name-column"><div className="routine-task-name" title={routine.name}>{routine.name}</div><div className="routine-task-meta">{getProjectLabel(projects, routine.projectId)} ・ {routine.estimate}分{routine.tags.length > 0 ? ` ・ ${routine.tags.map((tag) => `${tag}${deletedTags.includes(tag) ? "（削除済み）" : ""}`).join("、")}` : ""}</div></td>
+            <td className="task-name-column"><div className="routine-task-name" title={routine.name}>{routine.name}</div><div className="routine-task-meta">{getProjectLabel(projects, routine.projectId)}{routine.tags.length > 0 ? ` ・ ${routine.tags.map((tag) => `${tag}${deletedTags.includes(tag) ? "（削除済み）" : ""}`).join("、")}` : ""}</div></td>
             <td className="task-note-column"><TaskNote note={routine.note} /></td>
+            <td className="routine-estimate-cell"><strong>{routine.estimate}分</strong><small>{estimateEntry.sampleCount}件の実績</small><button type="button" disabled={!canUpdateEstimate} aria-label={`${routine.name}の見積時間を実績から更新`} title={canUpdateEstimate ? "直近20件の作業実績を反映します" : estimateEntry.candidateMinutes === null ? `${estimateEntry.sampleCount}/10件の実績が必要です` : "更新後の見積時間が現在値と同じです"} onClick={() => openEstimateUpdate([estimateEntry], `${routine.name}の見積時間を更新`)}>実績から更新</button></td>
             <td>{routine.fixedStartTime ?? <span className="muted-text">未設定</span>}</td>
             <td><span className="routine-condition-pill">{dateRuleDescription(routine.dateRule)}</span></td>
             <td>{routine.workplaceId ? `${routine.workplaceId}${deletedWorkplaces.includes(routine.workplaceId) ? "（削除済み）" : ""}` : <span className="muted-text">場所を問わない</span>}</td>
@@ -466,6 +486,7 @@ export function RoutineManagementView({ routines, setRoutines, workplaces, delet
       <div className="routine-panel-footer"><span>{filteredRoutines.length} 件を表示{!canReorderRoutines && " ・ 絞り込み中は並べ替えできません"}</span><span>テンプレートの状態と時刻は、ロード時に未着手・未設定で作成されます。</span></div>
     </section>
     {editingRoutine && <RoutineDialog routine={editingRoutine} isCreating={isCreating} projects={projects} priorities={priorities} workplaces={workplaces} deletedWorkplaces={deletedWorkplaces} onSave={saveRoutine} onDelete={isCreating ? undefined : deleteRoutine} onClose={() => { setEditingRoutine(null); setIsCreating(false); }} />}
+    {estimateDialogEntries && <EstimateUpdateDialog title={estimateDialogTitle} entries={estimateDialogEntries} onApply={(updates) => { onApplyEstimateUpdates(updates); setEstimateDialogEntries(null); }} onClose={() => setEstimateDialogEntries(null)} />}
   </section>;
 }
 

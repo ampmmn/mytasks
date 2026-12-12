@@ -16,6 +16,8 @@ import { applyFixedTaskSchedule, findFixedTimeConflict, getFixedTimeValidationEr
 import { shouldHideCompletedTasks } from "./taskFilters";
 import { getNextTaskIdAfterDelete } from "./taskSelection";
 import { getMenuViewForShortcut } from "./viewShortcuts";
+import { getEstimateHistoryCandidates, type EstimateHistoryCandidate } from "./estimateHistory";
+import { EstimateHistoryProvider } from "./estimateHistoryContext";
 
 type Status = "未着手" | "作業中" | "中断" | "完了";
 type Task = {
@@ -28,6 +30,7 @@ type Task = {
   note: string;
   routineId?: number;
   routineScheduledDate?: string;
+  taskSetItemId?: number;
   fixedStartTime?: string | null;
   isDeleted?: boolean;
 };
@@ -547,6 +550,34 @@ function App() {
       }));
   }, [defaultWorkplace, nonWorkingDates, routines, selectedDate, taskEntities, workplaceByDate]);
 
+  const estimateHistoryCandidates = useMemo(() => {
+    const sources = [
+      ...routines.map((routine) => ({ type: "routine" as const, id: routine.id, estimateMinutes: routine.estimate })),
+      ...taskSets.flatMap((taskSet) => taskSet.tasks.map((task) => ({ type: "taskSetItem" as const, id: task.id, estimateMinutes: task.estimate }))),
+    ];
+    return getEstimateHistoryCandidates(sources, Object.values(taskEntities), taskExecutions, breakPeriods);
+  }, [breakPeriods, routines, taskEntities, taskExecutions, taskSets]);
+
+  const applyEstimateHistoryUpdates = (updates: EstimateHistoryCandidate[]) => {
+    const routineUpdates = new Map(updates.filter((candidate) => candidate.type === "routine" && candidate.candidateMinutes !== null).map((candidate) => [candidate.id, candidate.candidateMinutes!]));
+    const taskSetItemUpdates = new Map(updates.filter((candidate) => candidate.type === "taskSetItem" && candidate.candidateMinutes !== null).map((candidate) => [candidate.id, candidate.candidateMinutes!]));
+    if (routineUpdates.size > 0) {
+      setRoutines((current) => current.map((routine) => {
+        const estimate = routineUpdates.get(routine.id);
+        return estimate === undefined ? routine : { ...routine, estimate };
+      }));
+    }
+    if (taskSetItemUpdates.size > 0) {
+      setTaskSets((current) => current.map((taskSet) => ({
+        ...taskSet,
+        tasks: taskSet.tasks.map((task) => {
+          const estimate = taskSetItemUpdates.get(task.id);
+          return estimate === undefined ? task : { ...task, estimate };
+        }),
+      })));
+    }
+  };
+
   const activeExecution = useMemo(() => taskExecutions
     .filter((execution) => execution.status === "作業中" && execution.endedAt === null)
     .sort((left, right) => (left.startedAt ?? "").localeCompare(right.startedAt ?? ""))
@@ -928,6 +959,7 @@ function App() {
       estimate: item.estimate,
       note: item.note,
       fixedStartTime: item.fixedStartTime ?? null,
+      taskSetItemId: item.id,
     }));
     const normalizedTasks = normalizeTasksToLoad(tasksToAdd);
     if (normalizedTasks.error) {
@@ -1404,7 +1436,8 @@ function App() {
   if (startupError) return <div className="app-loading" role="alert">{startupError}</div>;
 
   return (
-    <div className="app-shell" data-theme={theme}>
+    <EstimateHistoryProvider value={{ candidates: estimateHistoryCandidates, onApplyUpdates: applyEstimateHistoryUpdates }}>
+      <div className="app-shell" data-theme={theme}>
       <aside className="sidebar">
         <div className="brand"><div className="brand-mark"><span /></div><span className="brand-name">mytasks</span>{!isPersistentApplication && <span className="mock-pill">MOCK</span>}</div>
         <div className="workspace-label">ワークスペース</div>
@@ -1500,7 +1533,8 @@ function App() {
       {isTagManagerOpen && <TagVisibilityDialog tags={activeTags} visibleTags={sidebarTags} onToggle={toggleSidebarTag} onClose={() => setIsTagManagerOpen(false)} />}
       {isProjectManagerOpen && <ProjectManagerDialog projects={projects} onAdd={addProject} onUpdate={updateProject} onEnd={endProject} onRestore={restoreProject} onClose={() => setIsProjectManagerOpen(false)} />}
       {isRoutineLoadOpen && <RoutineLoadDialog targetDate={selectedDate} occurrences={routineLoadOccurrences} taskSets={taskSets} projects={projects} priorities={priorityEntries} onConfirm={confirmRoutineLoad} onConfirmTaskSet={confirmTaskSetLoad} onClose={() => setIsRoutineLoadOpen(false)} />}
-    </div>
+      </div>
+    </EstimateHistoryProvider>
   );
 }
 

@@ -150,7 +150,7 @@ void AppStore::InitializeSchema() {
     }
     const int schemaVersion = sqlite3_column_int(versionStatement, 0);
     sqlite3_finalize(versionStatement);
-    if (schemaVersion > 7) {
+    if (schemaVersion > 8) {
         throw std::runtime_error("このデータベースのスキーマバージョンには対応していません。");
     }
 
@@ -309,7 +309,10 @@ void AppStore::InitializeSchema() {
             Execute("ALTER TABLE routine_templates ADD COLUMN fixed_start_time TEXT;");
             Execute("ALTER TABLE task_set_items ADD COLUMN fixed_start_time TEXT;");
         }
-        Execute("PRAGMA user_version = 7;");
+        if (schemaVersion < 8) {
+            Execute("ALTER TABLE tasks ADD COLUMN task_set_item_id INTEGER REFERENCES task_set_items(id) DEFERRABLE INITIALLY DEFERRED;");
+        }
+        Execute("PRAGMA user_version = 8;");
         Execute("COMMIT;");
     } catch (...) {
         try { Execute("ROLLBACK;"); } catch (...) {}
@@ -513,7 +516,7 @@ void AppStore::SynchronizeNormalizedTables(const nlohmann::json& state) {
     }
 
     Execute("UPDATE tasks SET is_deleted = 1;");
-    Statement taskStatement(database_, "INSERT INTO tasks(id, name, project_id, priority_id, estimate_minutes, note, is_deleted, routine_id, routine_scheduled_date, fixed_start_time) VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10) ON CONFLICT(id) DO UPDATE SET name = excluded.name, project_id = excluded.project_id, priority_id = excluded.priority_id, estimate_minutes = excluded.estimate_minutes, note = excluded.note, is_deleted = excluded.is_deleted, routine_id = excluded.routine_id, routine_scheduled_date = excluded.routine_scheduled_date, fixed_start_time = excluded.fixed_start_time;");
+    Statement taskStatement(database_, "INSERT INTO tasks(id, name, project_id, priority_id, estimate_minutes, note, is_deleted, routine_id, routine_scheduled_date, fixed_start_time, task_set_item_id) VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11) ON CONFLICT(id) DO UPDATE SET name = excluded.name, project_id = excluded.project_id, priority_id = excluded.priority_id, estimate_minutes = excluded.estimate_minutes, note = excluded.note, is_deleted = excluded.is_deleted, routine_id = excluded.routine_id, routine_scheduled_date = excluded.routine_scheduled_date, fixed_start_time = excluded.fixed_start_time, task_set_item_id = excluded.task_set_item_id;");
     Execute("DELETE FROM task_tags;");
     Statement taskTagStatement(database_, "INSERT OR IGNORE INTO task_tags(task_id, tag_id) VALUES(?1, ?2);");
     for (const auto& [key, task] : taskEntities.items()) {
@@ -532,6 +535,9 @@ void AppStore::SynchronizeNormalizedTables(const nlohmann::json& state) {
         if (routineDate == task.end() || routineDate->is_null()) taskStatement.BindNull(9);
         else taskStatement.BindText(9, routineDate->get<std::string>());
         taskStatement.BindOptionalText(10, task.value("fixedStartTime", Json()));
+        const auto taskSetItemId = task.find("taskSetItemId");
+        if (taskSetItemId == task.end() || taskSetItemId->is_null()) taskStatement.BindNull(11);
+        else taskStatement.BindInteger(11, taskSetItemId->get<std::int64_t>());
         taskStatement.Run();
         const auto taskTags = task.find("tags");
         if (taskTags != task.end() && taskTags->is_array()) {

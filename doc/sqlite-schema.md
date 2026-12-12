@@ -81,6 +81,7 @@ SQLiteの型は列に宣言された型を記載する。SQLiteは動的型付�
 | `is_deleted` | INTEGER | NOT NULL、既定値 `0` | 論理削除状態 |
 | `routine_id` | INTEGER | NULL可、FK → `routine_templates.id` | 作成元ルーチン。通常タスクではNULL |
 | `routine_scheduled_date` | TEXT | NULL可 | ルーチン上の発生日（`YYYY-MM-DD`） |
+| `task_set_item_id` | INTEGER | NULL可、FK → `task_set_items.id`。スキーマv8で追加 | 作成元タスクセット項目。通常タスク・ルーチン由来タスクではNULL |
 | `fixed_start_time` | TEXT | NULL可。スキーマv7で追加 | 固定開始時刻 |
 
 #### `task_tags` — タスクとタグの関連
@@ -337,6 +338,7 @@ erDiagram
         INTEGER is_deleted
         INTEGER routine_id FK
         TEXT routine_scheduled_date
+        INTEGER task_set_item_id FK
         TEXT fixed_start_time
     }
     task_tags {
@@ -430,6 +432,7 @@ erDiagram
     projects ||--o{ tasks : project
     priorities ||--o{ tasks : priority
     routine_templates o|--o{ tasks : source_routine
+    task_set_items o|--o{ tasks : source_task_set_item
     tasks ||--o{ task_tags : task
     tags ||--o{ task_tags : tag
     tasks ||--o| task_assignments : assignment
@@ -456,4 +459,4 @@ erDiagram
 - `task_assignments` はタスク本体と別に日付割当を管理する。タスクを別の日に移動しても、タスク本体のIDを維持する。
 - `task_executions` の `project_id` は実行記録に保持する任意項目で、`tasks.project_id` とは独立して参照する。
 - 外部キー列に個別のインデックスがあるとは限らない。追加インデックスは上記「インデックス」に列挙した3件。
-- 新規DBではテーブル作成後に移行処理も実行され、最終的に `PRAGMA user_version = 7` となる。
+- 新規DBではテーブル作成後に移行処理も実行され、最終的に `PRAGMA user_version = 8` となる。

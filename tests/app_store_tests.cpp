@@ -181,6 +181,7 @@ Json CreateState() {
         {"note", "first note"},
         {"tags", Json::array({"tag"})},
         {"fixedStartTime", "10:00"},
+        {"taskSetItemId", 301},
         {"isDeleted", false},
     };
     state["taskIdsByDate"] = Json{{"2026-12-06", Json::array({101})}};
@@ -258,6 +259,7 @@ void RunPersistenceTest() {
         }
         Expect(QueryInteger(executionDatabase, "SELECT project_id FROM task_executions WHERE id = 1;") == 1, "実行時のプロジェクト ID が正規化テーブルへ保存されていません。");
         Expect(QueryText(executionDatabase, "SELECT fixed_start_time FROM tasks WHERE id = 101;") == "10:00", "タスクの固定開始時刻が正規化テーブルへ保存されていません。");
+        Expect(QueryInteger(executionDatabase, "SELECT task_set_item_id FROM tasks WHERE id = 101;") == 301, "タスクの作成元セット項目IDが正規化テーブルへ保存されていません。");
         Expect(QueryText(executionDatabase, "SELECT fixed_start_time FROM routine_templates WHERE id = 401;") == "11:00", "ルーチンの固定開始時刻が正規化テーブルへ保存されていません。");
         Expect(QueryText(executionDatabase, "SELECT fixed_start_time FROM task_set_items WHERE id = 301;") == "13:00", "セット内タスクの固定開始時刻が正規化テーブルへ保存されていません。");
         sqlite3_close(executionDatabase);
@@ -283,6 +285,17 @@ void RunPersistenceTest() {
         Expect(saveFailed, "外部キー制約違反の状態が保存されました。");
         const auto loadedAfterFailure = store.LoadState();
         Expect(loadedAfterFailure.has_value() && *loadedAfterFailure == expected, "保存エラー後に直前の状態が維持されていません。");
+
+        Json invalidTaskSetSource = expected;
+        invalidTaskSetSource["taskEntities"]["101"]["taskSetItemId"] = 999999;
+        bool invalidTaskSetSourceRejected = false;
+        try {
+            store.SaveState(invalidTaskSetSource);
+        } catch (const std::runtime_error&) {
+            invalidTaskSetSourceRejected = true;
+        }
+        Expect(invalidTaskSetSourceRejected, "存在しないタスクセット項目を作成元として保存できました。");
+        Expect(store.LoadState() == expected, "作成元セット項目の保存失敗後に状態が維持されていません。");
 
         Json invalidMarkerColor = expected;
         invalidMarkerColor["workplaceSettings"][0]["markerColor"] = "chartreuse";
@@ -405,7 +418,7 @@ void RunSchemaVersionTest() {
     const auto initialDatabasePath = std::filesystem::temp_directory_path() / (L"mytasks-schema-v0-test-" + std::to_wstring(uniqueSuffix) + L".sqlite3");
     const auto existingDatabasePath = std::filesystem::temp_directory_path() / (L"mytasks-schema-v4-test-" + std::to_wstring(uniqueSuffix) + L".sqlite3");
     const auto legacyExecutionDatabasePath = std::filesystem::temp_directory_path() / (L"mytasks-schema-v5-execution-test-" + std::to_wstring(uniqueSuffix) + L".sqlite3");
-    const auto newerDatabasePath = std::filesystem::temp_directory_path() / (L"mytasks-schema-v8-test-" + std::to_wstring(uniqueSuffix) + L".sqlite3");
+    const auto newerDatabasePath = std::filesystem::temp_directory_path() / (L"mytasks-schema-v9-test-" + std::to_wstring(uniqueSuffix) + L".sqlite3");
     std::error_code ignored;
     std::filesystem::remove(initialDatabasePath, ignored);
     std::filesystem::remove(existingDatabasePath, ignored);
@@ -422,7 +435,7 @@ void RunSchemaVersionTest() {
         Expect(!store.LoadState().has_value(), "初期スキーマ移行後に存在しない状態が返されました。");
     }
     if (sqlite3_open16(initialDatabasePath.c_str(), &database) != SQLITE_OK) throw std::runtime_error("初期スキーマ移行後のDBを開けません。");
-    Expect(QueryInteger(database, "PRAGMA user_version;") == 7, "初期スキーマがバージョン7へ移行されていません。");
+    Expect(QueryInteger(database, "PRAGMA user_version;") == 8, "初期スキーマがバージョン8へ移行されていません。");
     Expect(QueryInteger(database, "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'app_state';") == 1, "初期スキーマに状態テーブルがありません。");
     Expect(QueryInteger(database, "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'window_placement';") == 1, "初期スキーマにウィンドウ配置テーブルがありません。");
     Expect(QueryInteger(database, "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'task_set_items';") == 1, "初期スキーマにセット内タスクテーブルがありません。");
@@ -432,6 +445,7 @@ void RunSchemaVersionTest() {
     Expect(QueryInteger(database, "SELECT COUNT(*) FROM pragma_table_info('tasks') WHERE name = 'fixed_start_time';") == 1, "初期スキーマにタスク固定時刻の列がありません。");
     Expect(QueryInteger(database, "SELECT COUNT(*) FROM pragma_table_info('routine_templates') WHERE name = 'fixed_start_time';") == 1, "初期スキーマにルーチン固定時刻の列がありません。");
     Expect(QueryInteger(database, "SELECT COUNT(*) FROM pragma_table_info('task_set_items') WHERE name = 'fixed_start_time';") == 1, "初期スキーマにセット内タスク固定時刻の列がありません。");
+    Expect(QueryInteger(database, "SELECT COUNT(*) FROM pragma_table_info('tasks') WHERE name = 'task_set_item_id';") == 1, "初期スキーマにタスクの作成元セット項目IDがありません。");
     sqlite3_close(database);
     database = nullptr;
 
@@ -445,7 +459,7 @@ void RunSchemaVersionTest() {
         Expect(!store.LoadWindowPlacement().has_value(), "スキーマ移行前のDBにウィンドウ配置が存在しています。");
     }
     if (sqlite3_open16(existingDatabasePath.c_str(), &database) != SQLITE_OK) throw std::runtime_error("既存スキーマ移行後のDBを開けません。");
-    Expect(QueryInteger(database, "PRAGMA user_version;") == 7, "既存スキーマがバージョン7へ移行されていません。");
+    Expect(QueryInteger(database, "PRAGMA user_version;") == 8, "既存スキーマがバージョン8へ移行されていません。");
     Expect(QueryText(database, "SELECT snapshot_json FROM app_state WHERE id = 1;") == "{\"retained\":true}", "移行後に既存の状態JSONが変更されました。");
     Expect(QueryText(database, "SELECT name FROM workplaces WHERE id = 7;") == "Office", "スキーマ移行後に既存の作業場所が失われました。");
     Expect(QueryInteger(database, "SELECT marker_color IS NULL FROM workplaces WHERE id = 7;") == 1, "移行前の作業場所色が無印として初期化されていません。");
@@ -464,11 +478,12 @@ void RunSchemaVersionTest() {
     Expect(QueryInteger(database, "SELECT COUNT(*) FROM task_executions WHERE id = 900;") == 1, "スキーマ移行で既存の実行履歴が削除されました。");
     Expect(QueryInteger(database, "SELECT project_id IS NULL FROM task_executions WHERE id = 900;") == 1, "移行前の実行履歴に存在しないプロジェクト ID が設定されました。");
     Expect(QueryInteger(database, "SELECT color IS NULL FROM projects WHERE id = 9;") == 1, "移行前のプロジェクト色が初期値なしとして保持されていません。");
+    Expect(QueryInteger(database, "SELECT COUNT(*) FROM pragma_table_info('tasks') WHERE name = 'task_set_item_id';") == 1, "既存タスクテーブルが作成元セット項目IDに移行されていません。");
     sqlite3_close(database);
     database = nullptr;
 
     if (sqlite3_open16(newerDatabasePath.c_str(), &database) != SQLITE_OK) throw std::runtime_error("将来スキーマテスト用DBを作成できません。");
-    ExecuteSql(database, "CREATE TABLE preserved_data(value TEXT NOT NULL); INSERT INTO preserved_data VALUES('preserved'); PRAGMA user_version = 8;");
+    ExecuteSql(database, "CREATE TABLE preserved_data(value TEXT NOT NULL); INSERT INTO preserved_data VALUES('preserved'); PRAGMA user_version = 9;");
     sqlite3_close(database);
     database = nullptr;
     bool newerVersionRejected = false;
@@ -479,7 +494,7 @@ void RunSchemaVersionTest() {
     }
     Expect(newerVersionRejected, "未対応の将来スキーマを拒否していません。");
     if (sqlite3_open16(newerDatabasePath.c_str(), &database) != SQLITE_OK) throw std::runtime_error("将来スキーマのDBを再確認できません。");
-    Expect(QueryInteger(database, "PRAGMA user_version;") == 8, "未対応の将来スキーマのバージョンが書き換わりました。");
+    Expect(QueryInteger(database, "PRAGMA user_version;") == 9, "未対応の将来スキーマのバージョンが書き換わりました。");
     Expect(QueryText(database, "SELECT value FROM preserved_data;") == "preserved", "未対応の将来スキーマのデータが変更されました。");
     sqlite3_close(database);
 
