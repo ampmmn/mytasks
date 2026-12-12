@@ -514,6 +514,41 @@ void RunApplicationSessionPersistenceTest() {
     std::filesystem::remove(databasePath, ignored);
 }
 
+void RunLargeNotePersistenceTest() {
+    const auto uniqueSuffix = std::chrono::steady_clock::now().time_since_epoch().count();
+    const auto databasePath = std::filesystem::temp_directory_path() / (L"mytasks-large-note-test-" + std::to_wstring(uniqueSuffix) + L".sqlite3");
+    std::error_code ignored;
+    std::filesystem::remove(databasePath, ignored);
+
+    Json expected = CreateState();
+    // メモ欄の上限である65,535バイトがJSONと正規化テーブルの両方で欠損しないことを確認する。
+    expected["taskEntities"]["101"]["note"] = std::string(65535, 'a');
+
+    {
+        AppStore store(databasePath);
+        store.SaveState(expected);
+
+        sqlite3* database = nullptr;
+        if (sqlite3_open16(databasePath.c_str(), &database) != SQLITE_OK) {
+            const std::string message = database ? sqlite3_errmsg(database) : "メモのDBを開けませんでした。";
+            if (database) sqlite3_close(database);
+            throw std::runtime_error(message);
+        }
+        Expect(QueryInteger(database, "SELECT length(note) FROM tasks WHERE id = 101;") == 65535, "上限サイズのメモが正規化テーブルへ保存されていません。");
+        sqlite3_close(database);
+    }
+
+    {
+        AppStore store(databasePath);
+        const auto loaded = store.LoadState();
+        Expect(loaded.has_value(), "上限サイズのメモを含む状態を読み戻せません。");
+        Expect((*loaded)["taskEntities"]["101"]["note"].get<std::string>().size() == 65535, "上限サイズのメモが読み戻しで欠損しました。");
+        Expect(*loaded == expected, "上限サイズのメモを含む状態が再オープン後に一致しません。");
+    }
+
+    std::filesystem::remove(databasePath, ignored);
+}
+
 void RunSchemaVersionTest() {
     const auto uniqueSuffix = std::chrono::steady_clock::now().time_since_epoch().count();
     const auto initialDatabasePath = std::filesystem::temp_directory_path() / (L"mytasks-schema-v0-test-" + std::to_wstring(uniqueSuffix) + L".sqlite3");
@@ -801,6 +836,10 @@ TEST(AppStorePersistence, StateRoundTripAndNormalizedTables) {
 
 TEST(AppStorePersistence, ApplicationSessionRoundTrip) {
     RunApplicationSessionPersistenceTest();
+}
+
+TEST(AppStorePersistence, LargeNoteRoundTrip) {
+    RunLargeNotePersistenceTest();
 }
 
 TEST(AppStorePersistence, SchemaVersionCompatibility) {

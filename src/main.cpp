@@ -351,6 +351,12 @@ private:
             }
         }
 
+        Microsoft::WRL::ComPtr<ICoreWebView2Controller4> controller4;
+        if (SUCCEEDED(controller_.As(&controller4)) && controller4) {
+            // メモ欄へのテキストファイル取り込みのため、外部ファイルのドロップを許可する。
+            controller4->put_AllowExternalDrop(TRUE);
+        }
+
         webView_->AddScriptToExecuteOnDocumentCreated(
             L"document.addEventListener('dragover',event=>event.preventDefault(),true);document.addEventListener('drop',event=>event.preventDefault(),true);",
             nullptr);

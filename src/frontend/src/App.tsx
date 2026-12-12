@@ -11,6 +11,7 @@ import { insertItemsBefore, moveItemRelative, moveItemRelativeAmongVisible, type
 import { TaskSetManagementView, type TaskSet } from "./TaskSetManagementView";
 import { BacklogView } from "./BacklogView";
 import { ensureBacklogBuckets, getActiveBacklogBuckets, getBacklogBucketName, getBacklogMovesForDate, getDefaultBacklogBucket, moveTaskToBacklogBucket, normalizeTaskBacklogMoves, removeBacklogMoveNoticesForTask, removeTaskFromBacklogBuckets, type BacklogBucket, type TaskBacklogMove } from "./backlog";
+import { NoteField } from "./NoteField";
 import { TaskNote } from "./TaskNote";
 import { DailyTimeline } from "./DailyTimeline";
 import { ReportView } from "./ReportView";
@@ -2099,7 +2100,7 @@ function TaskDialog({ task, status, executions, isCreating, isReadOnlyView, isBa
       {!isBacklogMode && <label className="task-option-toggle"><input type="checkbox" checked={Boolean(draft.noScreenLockInterrupt)} disabled={isReadOnlyView} onChange={(event) => setDraft({ ...draft, noScreenLockInterrupt: event.target.checked })} /><span>スクリーンロック中も中断しない</span></label>}
       {fixedTimeError && <p className="task-form-error" role="alert">{fixedTimeError}</p>}
       <label className="form-field"><span>タグ <small>カンマ区切り</small></span><input ref={tagInputRef} readOnly={isReadOnlyView} value={tagInput} onChange={(event) => setTagInput(event.target.value)} placeholder="設計, 集中" /></label>
-      <label className="form-field"><span>備考（メモ）</span><textarea ref={noteInputRef} rows={2} readOnly={isReadOnlyView} value={draft.note} onChange={(event) => setDraft({ ...draft, note: event.target.value })} placeholder="タスクの補足情報" /></label>
+      <NoteField label="備考（メモ）" textareaRef={noteInputRef} value={draft.note} onChange={(note) => setDraft((current) => ({ ...current, note }))} readOnly={isReadOnlyView} placeholder="タスクの補足情報" />
       {!isCreating && !isBacklogMode && <section className="task-execution-history" aria-label="実行履歴">
         <h3>実行履歴</h3>
         {executionHistory.length > 0 ? <ol className="task-execution-list">{executionHistory.map((execution) => <li className="task-execution-row" key={execution.id}>

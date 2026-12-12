@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState, type Dispatch, type DragEvent as ReactDra
 import { defaultProjectColor, type PriorityEntry, type ProjectColor, type WorkplaceMarkerColor } from "./appSettings";
 import { moveItemRelative, type DropPosition } from "./reorder";
 import { TaskNote } from "./TaskNote";
+import { NoteField } from "./NoteField";
 import { FixedStartTimeField } from "./FixedStartTimeField";
 import { getFixedTimeValidationError } from "./fixedSchedule";
 import { EstimateUpdateDialog, type EstimateUpdateEntry } from "./EstimateUpdateDialog";
@@ -567,7 +568,7 @@ function RoutineDialog({ routine, isCreating, projects, priorities, workplaces, 
     <FixedStartTimeField value={draft.fixedStartTime} onChange={(fixedStartTime) => setDraft({ ...draft, fixedStartTime })} />
     <label className="task-option-toggle"><input type="checkbox" checked={Boolean(draft.noScreenLockInterrupt)} onChange={(event) => setDraft({ ...draft, noScreenLockInterrupt: event.target.checked })} /><span>スクリーンロック中も中断しない</span></label>
     <TriggerActionField value={draft.triggerAction} onChange={(triggerAction) => { setDraft({ ...draft, triggerAction: triggerAction ?? undefined }); setError(""); }} />
-    <label className="form-field"><span>備考（メモ）</span><textarea rows={2} value={draft.note} onChange={(event) => setDraft({ ...draft, note: event.target.value })} placeholder="タスクに引き継ぐメモ" /></label>
+    <NoteField label="備考（メモ）" value={draft.note} onChange={(note) => setDraft((current) => ({ ...current, note }))} placeholder="タスクに引き継ぐメモ" />
     <div className="form-section-title"><h3>適用条件</h3><span>日付条件は1つ設定できます</span></div>
     <label className="form-field"><span>日付条件</span><select value={draft.dateRule.type} onChange={(event) => setDateRuleType(event.target.value as RoutineDateRule["type"])}>{Object.entries(dateRuleLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>
     {dateRule.type === "weekday" && <label className="form-field"><span>曜日</span><select value={dateRule.weekday} onChange={(event) => updateDateRule({ ...dateRule, weekday: Number(event.target.value) })}>{weekdayNames.map((day, index) => <option value={index} key={day}>{day}曜日</option>)}</select></label>}

@@ -3,6 +3,7 @@ import type { PriorityEntry } from "./appSettings";
 import type { Project } from "./AdminViews";
 import { moveItemRelative, type DropPosition } from "./reorder";
 import { TaskNote } from "./TaskNote";
+import { NoteField } from "./NoteField";
 import { FixedStartTimeField } from "./FixedStartTimeField";
 import { getFixedTimeValidationError } from "./fixedSchedule";
 import { EstimateUpdateDialog, type EstimateUpdateEntry } from "./EstimateUpdateDialog";
@@ -278,7 +279,7 @@ function TaskSetTaskDialog({ task, projects, priorities, onSave, onClose }: {
       <div className="form-row"><label className="form-field"><span>見積もり（分）</span><input type="number" min="1" value={draft.estimate} onChange={(event) => updateDraft({ estimate: Math.max(1, Number(event.target.value)) })} onInvalid={(event) => { setActiveTab("basic"); const input = event.currentTarget; requestAnimationFrame(() => input.focus()); }} /></label><label className="form-field"><span>タグ <small>カンマ区切り</small></span><input value={tagInput} onChange={(event) => { setTagInput(event.target.value); setError(null); }} placeholder="確認, 申請" /></label></div>
       <FixedStartTimeField value={draft.fixedStartTime} onChange={(fixedStartTime) => updateDraft({ fixedStartTime })} />
       <label className="task-option-toggle"><input type="checkbox" checked={Boolean(draft.noScreenLockInterrupt)} onChange={(event) => updateDraft({ noScreenLockInterrupt: event.target.checked })} /><span>スクリーンロック中も中断しない</span></label>
-      <label className="form-field"><span>備考（メモ）</span><textarea rows={2} value={draft.note} onChange={(event) => updateDraft({ note: event.target.value })} placeholder="タスクに引き継ぐメモ" /></label>
+      <NoteField label="備考（メモ）" value={draft.note} onChange={(note) => updateDraft({ note })} placeholder="タスクに引き継ぐメモ" />
       {error?.tab === "basic" && <p className="task-form-error" role="alert">{error.message}</p>}
     </div>
     <div className="task-dialog-tab-panel" role="tabpanel" id="task-set-item-dialog-panel-trigger" aria-labelledby="task-set-item-dialog-tab-trigger" tabIndex={0} hidden={activeTab !== "trigger"}>

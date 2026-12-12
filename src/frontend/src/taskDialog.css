@@ -223,3 +223,17 @@
   color: #858697;
   font-size: 10px;
 }
+
+.note-field textarea {
+  transition: border-color 0.15s, box-shadow 0.15s, background 0.15s;
+}
+
+.note-field--drop-active textarea {
+  border-color: #7863e8;
+  background: #f8f6ff;
+  box-shadow: 0 0 0 3px #7865d51f;
+}
+
+.note-field-error {
+  display: block;
+}
