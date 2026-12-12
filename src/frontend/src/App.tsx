@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent a
 import { CalendarAdminView, RoutineManagementView, defaultWorkplace as initialDefaultWorkplace, initialProjects, initialRoutineTemplates, initialWorkplaces, type Project, type RoutineTemplate } from "./AdminViews";
 import { appSettings, defaultDatabasePath, defaultProjectColor, initialBreakPeriods, initialDefaultPriorityId, initialPriorityEntries, isAppTheme, isProjectColor, isWorkplaceMarkerColor, nextProjectColor, type AppTheme, type BreakPeriod, type PriorityEntry, type ProjectColor, type SettingsEntry, type WorkplaceMarkerColor, type WorkplaceSettingsEntry } from "./appSettings";
 import { AppSettingsView } from "./AppSettingsView";
-import { BackendUnavailableError, loadApplicationState, saveApplicationState, type PersistedAppState } from "./api";
+import { BackendUnavailableError, loadApplicationState, saveApplicationState, triggerTask, type PersistedAppState } from "./api";
 import "./appSettings.css";
 import { getWorkingTimeDifference } from "./breakSchedule";
 import "./dragReorder.css";
@@ -18,6 +18,10 @@ import { getNextTaskIdAfterDelete } from "./taskSelection";
 import { getMenuViewForShortcut, isHideCompletedToggleShortcut, shouldResetDateToToday } from "./viewShortcuts";
 import { getEstimateHistoryCandidates, type EstimateHistoryCandidate } from "./estimateHistory";
 import { EstimateHistoryProvider } from "./estimateHistoryContext";
+import { TriggerActionField } from "./TriggerActionField";
+import { TaskDialogTabBar } from "./TaskDialogTabBar";
+import { type TaskDialogTab } from "./taskDialogTabs";
+import { cloneTriggerAction, describeTriggerAction, getTriggerActionTypeLabel, normalizeTriggerAction, validateTriggerAction, type TriggerAction } from "./triggerAction";
 
 type Status = "未着手" | "作業中" | "中断" | "完了";
 type Task = {
@@ -32,6 +36,7 @@ type Task = {
   routineScheduledDate?: string;
   taskSetItemId?: number;
   fixedStartTime?: string | null;
+  triggerAction?: TriggerAction;
   isDeleted?: boolean;
 };
 
@@ -229,6 +234,7 @@ function App() {
   const [insertPosition, setInsertPosition] = useState<{ taskId: number | null; position: "before" | "after" } | null>(null);
   const [draggedTaskId, setDraggedTaskId] = useState<number | null>(null);
   const [taskDropIndicator, setTaskDropIndicator] = useState<{ taskId: number; position: DropPosition } | null>(null);
+  const [triggerFlash, setTriggerFlash] = useState<{ taskId: number; nonce: number } | null>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
   const firstFixedScheduleRunRef = useRef(true);
   const plannedEndTimeInputRef = useRef<HTMLInputElement>(null);
@@ -355,6 +361,14 @@ function App() {
     const timer = window.setInterval(() => setCurrentTime(new Date()), 60_000);
     return () => window.clearInterval(timer);
   }, []);
+
+  useEffect(() => {
+    if (!triggerFlash) return;
+    const timer = window.setTimeout(() => {
+      setTriggerFlash((current) => current && current.taskId === triggerFlash.taskId && current.nonce === triggerFlash.nonce ? null : current);
+    }, 800);
+    return () => window.clearTimeout(timer);
+  }, [triggerFlash]);
 
   useEffect(() => {
     if (!persistenceReady) return;
@@ -698,6 +712,20 @@ function App() {
 
   const startTask = (task: TaskEntry) => {
     if (!canChangeTaskStatus || task.isDeferred || task.status === "完了" || task.status === "作業中" || (activeTask?.fixedStartTime && activeTask.id !== task.id)) return;
+    if (task.triggerAction && persistenceAvailableRef.current) {
+      const validationError = validateTriggerAction(task.triggerAction);
+      if (validationError) {
+        window.alert(validationError);
+      } else {
+        setTriggerFlash((current) => ({ taskId: task.id, nonce: (current?.nonce ?? 0) + 1 }));
+        void saveApplicationState(persistedState)
+          .then(() => triggerTask(task.id))
+          .catch((error: unknown) => {
+            const message = error instanceof Error ? error.message : String(error);
+            window.alert(`トリガーアクションの実行に失敗しました。${message}`);
+          });
+      }
+    }
     const now = new Date().toISOString();
     const nowMilliseconds = Date.parse(now);
     setTaskExecutions((current) => {
@@ -910,6 +938,7 @@ function App() {
       estimate: routine.estimate,
       note: routine.note,
       fixedStartTime: routine.fixedStartTime ?? null,
+      triggerAction: cloneTriggerAction(routine.triggerAction),
       routineId: routine.id,
       routineScheduledDate: scheduledDate,
     }));
@@ -959,6 +988,7 @@ function App() {
       estimate: item.estimate,
       note: item.note,
       fixedStartTime: item.fixedStartTime ?? null,
+      triggerAction: cloneTriggerAction(item.triggerAction),
       taskSetItemId: item.id,
     }));
     const normalizedTasks = normalizeTasksToLoad(tasksToAdd);
@@ -1522,18 +1552,21 @@ function App() {
               <div className="task-toolbar compact-task-toolbar"><label className="search-box"><span>⌕</span><input ref={searchInputRef} value={query} onChange={(event) => setQuery(event.target.value)} placeholder="タスクを検索..." /><kbd>/</kbd></label><div className="task-toolbar-right"><label className="completed-toggle" title="完了・延期分を非表示（zh）"><input type="checkbox" checked={isHideCompletedActive} disabled={isReadOnly} onChange={(event) => setHideCompleted(event.target.checked)} /><span className="toggle-track"><span /></span><span>完了・延期分を非表示</span></label><button className="filter-button" title="プロジェクト・タグで絞り込み" onClick={() => setSelectedProjectId(selectedProjectId === null ? activeProjects[0]?.id ?? null : null)}>☷<span>フィルター</span>{selectedProjectId !== null || selectedTag !== null ? <i /> : null}</button><button className="reorder-hint" title={canReorderTaskList ? "Shift+J/Kまたは左端の⠿をドラッグして順序変更" : isReadOnly ? "過去日は並べ替えできません" : "検索・絞り込み中は並べ替えできません"}>↕ <span>Shift+J/K</span></button></div></div>
             </div>
             <div className="task-table-wrap"><table className="task-table"><thead><tr><th className="drag-column" aria-label="並べ替え" /><th className="task-name-column">タスク</th><th className="task-note-column">メモ</th><th>プロジェクト</th><th>優先度</th><th>見積もり</th><th title="現在時刻から見積もり作業時間を順に加算">見込開始</th><th title="現在時刻から見積もり作業時間を順に加算">見込終了</th><th>開始</th><th>終了</th><th>状態</th><th aria-label="操作" /></tr></thead><tbody>
-               {visibleTasks.map((task, index) => {
-                 const dropPosition = taskDropIndicator?.taskId === task.id ? taskDropIndicator.position : null;
+                {visibleTasks.map((task, index) => {
+                  const dropPosition = taskDropIndicator?.taskId === task.id ? taskDropIndicator.position : null;
+                  const triggerLabel = getTriggerActionTypeLabel(task.triggerAction);
+                  const triggerFlashNonce = triggerFlash?.taskId === task.id ? triggerFlash.nonce : null;
+                  const isTriggerFlashing = triggerFlashNonce !== null;
                   const rowClassName = `${task.status === "完了" ? "is-complete" : ""} ${task.status === "作業中" ? "is-working" : ""} ${task.isDeferred ? "is-deferred" : ""} ${task.fixedStartTime ? "is-fixed-start" : ""} ${forecastTimes.get(task.id)?.exceedsPlannedEnd ? "is-after-planned-end" : ""} ${selectedTask?.id === task.id ? "is-selected" : ""} ${draggedTaskId === task.id ? "dragging-row" : ""} ${dropPosition ? `drag-drop-${dropPosition}` : ""}`;
                  return <tr key={`${task.id}:${task.isDeferred ? "deferred" : "scheduled"}`} ref={selectedTask?.id === task.id ? selectedRowRef : null} aria-selected={selectedTask?.id === task.id} className={rowClassName} onClick={() => setSelectedTaskId(task.id)} onDragOver={(event) => handleTaskDragOver(event, task)} onDrop={(event) => handleTaskDrop(event, task)}>
                  <td className="drag-cell">{task.isDeferred ? <span className="deferred-row-mark">↪</span> : <button type="button" className="drag-reorder-handle" aria-label={`${task.name}の順序を変更`} title={canReorderTaskList ? "ドラッグして順序変更（Shift+J/Kも利用できます）" : isReadOnly ? "過去日は並べ替えできません" : "検索・絞り込み中は並べ替えできません"} draggable={canReorderTaskList} disabled={!canReorderTaskList} onDragStart={(event) => handleTaskDragStart(event, task.id)} onDragEnd={clearTaskDrag}>⠿</button>}<span className="row-number">{String(index + 1).padStart(2, "0")}</span></td>
-                  <td className="task-name-column task-name-cell"><div className={`task-check ${task.status === "完了" ? "checked" : ""}`}>{task.status === "完了" ? "✓" : task.status === "作業中" ? <span /> : ""}</div><div className="task-title-wrap"><button className="task-title" title={task.name} onClick={() => openTaskEditor(task)}>{task.name}</button><div className="tag-list">{task.tags.map((tag) => <span className={`tag ${isDeletedTag(tag) ? "is-deleted" : ""}`} key={tag}>{getTagLabel(tag)}</span>)}{task.fixedStartTime && <span className="fixed-start-badge">固定 {task.fixedStartTime}</span>}{task.isDeferred && <span className="task-deferred-badge">{task.deferredToDate ? `${formatShortDate(task.deferredToDate)}へ延期` : "延期済み"}</span>}</div></div></td>
+                   <td className="task-name-column task-name-cell"><div className={`task-check ${task.status === "完了" ? "checked" : ""}`}>{task.status === "完了" ? "✓" : task.status === "作業中" ? <span /> : ""}</div><div className="task-title-wrap"><button className="task-title" title={task.name} onClick={() => openTaskEditor(task)}>{task.name}</button><div className="task-meta-line">{triggerLabel && <span key={isTriggerFlashing ? `trigger-${task.id}-${triggerFlashNonce}` : `trigger-${task.id}`} className={`trigger-action-badge${isTriggerFlashing ? " is-triggered" : ""}`} title={`着手・再開時に実行: ${describeTriggerAction(task.triggerAction)}`}>{`着手時: ${triggerLabel}`}</span>}<div className="tag-list">{task.tags.map((tag) => <span className={`tag ${isDeletedTag(tag) ? "is-deleted" : ""}`} key={tag}>{getTagLabel(tag)}</span>)}{task.fixedStartTime && <span className="fixed-start-badge">固定 {task.fixedStartTime}</span>}{task.isDeferred && <span className="task-deferred-badge">{task.deferredToDate ? `${formatShortDate(task.deferredToDate)}へ延期` : "延期済み"}</span>}</div></div></div></td>
                 <td className="task-note-column"><TaskNote note={task.note} /></td>
                 <td><span className="project-cell" title={getProjectLabel(task.projectId)}><span className={`project-dot ${getProject(task.projectId)?.color ?? defaultProjectColor(task.projectId)}`} />{getProjectLabel(task.projectId)}</span></td>
                 <td><span className={`priority ${getPriorityRankClass(task.priorityId)}`}>{getPriorityRankIndicator(task.priorityId)}<span>{getPriorityLabel(task.priorityId)}</span></span></td>
                 <td className="estimate-cell">◷ <span>{task.estimate}分</span></td><td className="time-cell forecast-time-cell">{forecastTimes.get(task.id)?.start ?? "—"}</td><td className="time-cell forecast-time-cell">{forecastTimes.get(task.id)?.end ?? "—"}</td><td className="time-cell">{task.start || "—"}</td><td className="time-cell">{task.end || "—"}</td>
                 <td><span className={`status-pill status-${task.status}`}>{task.status === "作業中" && <i />}{task.status}</span></td>
-                <td className="row-actions"><button className="row-action-button" disabled={!canChangeTaskStatus || task.isDeferred || task.status === "完了" || Boolean(activeTask?.fixedStartTime && activeTask.id !== task.id)} onClick={() => updateStatus(task)} title={activeTask?.fixedStartTime && activeTask.id !== task.id ? "固定タスクの実施中は他のタスクを開始できません" : isFutureDate ? "将来日のため状態を変更できません" : isNonWorkingDate ? "非稼働日のため状態を変更できません" : task.status === "作業中" ? "中断" : task.status === "完了" ? "完了済み" : "着手"}>{task.status === "作業中" ? "Ⅱ" : task.status === "完了" ? "✓" : "▶"}</button><button className="row-complete-button" disabled={!canChangeTaskStatus || task.isDeferred || task.status === "完了" || Boolean(activeTask?.fixedStartTime && activeTask.id !== task.id)} onClick={() => finishTask(task)} title={activeTask?.fixedStartTime && activeTask.id !== task.id ? "固定タスクの実施中は他のタスクを完了できません" : isFutureDate ? "将来日のため状態を変更できません" : isNonWorkingDate ? "非稼働日のため状態を変更できません" : "終了"}>✓</button><button className="row-more" disabled={isReadOnly} onClick={() => openTaskEditor(task)} aria-label="タスクを編集">···</button></td>
+                <td className="row-actions"><button className="row-action-button" disabled={!canChangeTaskStatus || task.isDeferred || task.status === "完了" || Boolean(activeTask?.fixedStartTime && activeTask.id !== task.id)} onClick={() => updateStatus(task)} title={activeTask?.fixedStartTime && activeTask.id !== task.id ? "固定タスクの実施中は他のタスクを開始できません" : isFutureDate ? "将来日のため状態を変更できません" : isNonWorkingDate ? "非稼働日のため状態を変更できません" : task.status === "作業中" ? "中断" : task.status === "完了" ? "完了済み" : triggerLabel ? `着手（${triggerLabel}を実行）` : "着手"}>{task.status === "作業中" ? "Ⅱ" : task.status === "完了" ? "✓" : "▶"}</button><button className="row-complete-button" disabled={!canChangeTaskStatus || task.isDeferred || task.status === "完了" || Boolean(activeTask?.fixedStartTime && activeTask.id !== task.id)} onClick={() => finishTask(task)} title={activeTask?.fixedStartTime && activeTask.id !== task.id ? "固定タスクの実施中は他のタスクを完了できません" : isFutureDate ? "将来日のため状態を変更できません" : isNonWorkingDate ? "非稼働日のため状態を変更できません" : "終了"}>✓</button><button className="row-more" disabled={isReadOnly} onClick={() => openTaskEditor(task)} aria-label="タスクを編集">···</button></td>
                </tr>;
                })}
             </tbody></table>
@@ -1685,6 +1718,8 @@ function TaskDialog({ task, status, executions, isCreating, isReadOnlyView, init
   const [draft, setDraft] = useState(task);
   const [tagInput, setTagInput] = useState(task.tags.join(", "));
   const [fixedTimeError, setFixedTimeError] = useState("");
+  const [triggerActionError, setTriggerActionError] = useState("");
+  const [activeTab, setActiveTab] = useState<TaskDialogTab>("basic");
   const nameInputRef = useRef<HTMLInputElement>(null);
   const tagInputRef = useRef<HTMLInputElement>(null);
   const closeButtonRef = useRef<HTMLButtonElement>(null);
@@ -1705,13 +1740,21 @@ function TaskDialog({ task, status, executions, isCreating, isReadOnlyView, init
     const validationError = getFixedTimeValidationError(draft);
     if (validationError) {
       setFixedTimeError(validationError);
+      setActiveTab("basic");
       return;
     }
     setFixedTimeError("");
-    onSave({ ...draft, tags: tagInput.split(",").map((tag) => tag.trim()).filter(Boolean) });
+    const triggerValidationError = validateTriggerAction(draft.triggerAction);
+    if (triggerValidationError) {
+      setTriggerActionError(triggerValidationError);
+      setActiveTab("trigger");
+      return;
+    }
+    setTriggerActionError("");
+    onSave({ ...draft, tags: tagInput.split(",").map((tag) => tag.trim()).filter(Boolean), triggerAction: normalizeTriggerAction(draft.triggerAction) ?? undefined });
   };
 
-  return <div className="modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}><form className="task-dialog" onSubmit={submit} onKeyDown={(event) => {
+  return <div className="modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}><form className="task-dialog task-dialog-tabbed" role="dialog" aria-modal="true" aria-labelledby="task-dialog-title" onSubmit={submit} onKeyDown={(event) => {
     if (isReadOnlyView) {
       if (event.key === "Enter") event.preventDefault();
       return;
@@ -1723,26 +1766,33 @@ function TaskDialog({ task, status, executions, isCreating, isReadOnlyView, init
       }
       return;
     }
-    if (event.key !== "Enter" || event.shiftKey || event.ctrlKey || event.altKey || event.metaKey || event.nativeEvent.isComposing || (event.target as HTMLElement).closest("button")) return;
+    if (event.key !== "Enter" || event.shiftKey || event.ctrlKey || event.altKey || event.metaKey || event.nativeEvent.isComposing || (event.target as HTMLElement).closest("button") || (event.target as HTMLElement).getAttribute("role") === "tabpanel") return;
     event.preventDefault();
     event.currentTarget.requestSubmit();
   }}>
-    <div className="dialog-heading"><div><span className="dialog-kicker">TASK DETAILS</span><h2>{isCreating ? "タスクを追加" : isReadOnlyView ? "タスク情報" : "タスクを編集"}</h2></div><button ref={closeButtonRef} type="button" className="dialog-close" onClick={onClose} aria-label="閉じる">×</button></div>
-    <label className="form-field"><span>タスク名 {!isReadOnlyView && <i>*</i>}</span><input ref={nameInputRef} required={!isReadOnlyView} readOnly={isReadOnlyView} value={draft.name} onChange={(event) => setDraft({ ...draft, name: event.target.value })} placeholder="例：資料を作成する" /></label>
-    <div className="form-row"><label className="form-field"><span>プロジェクト</span><select disabled={isReadOnlyView} value={draft.projectId} onChange={(event) => setDraft({ ...draft, projectId: Number(event.target.value) })}>{availableProjects.map((project) => <option key={project.id} value={project.id}>{project.name}{project.isEnded ? "（終了）" : ""}</option>)}</select></label><label className="form-field"><span>優先度</span><select disabled={isReadOnlyView} value={draft.priorityId} onChange={(event) => setDraft({ ...draft, priorityId: Number(event.target.value) })}>{availablePriorities.map((priority) => <option key={priority.id} value={priority.id}>{priority.name}{priority.isDeleted ? "（削除済み）" : ""}</option>)}</select></label></div>
-    <div className="form-row"><label className="form-field"><span>見積もり（分）</span><input type="number" min="1" disabled={isReadOnlyView} value={draft.estimate} onChange={(event) => setDraft({ ...draft, estimate: Number(event.target.value) })} /></label><label className="form-field"><span>状態</span><input value={status} readOnly /></label></div>
-    <FixedStartTimeField value={draft.fixedStartTime} disabled={isReadOnlyView} onChange={(fixedStartTime) => { setDraft({ ...draft, fixedStartTime }); setFixedTimeError(""); }} />
-    {fixedTimeError && <p className="task-form-error" role="alert">{fixedTimeError}</p>}
-    <label className="form-field"><span>タグ <small>カンマ区切り</small></span><input ref={tagInputRef} readOnly={isReadOnlyView} value={tagInput} onChange={(event) => setTagInput(event.target.value)} placeholder="設計, 集中" /></label>
-    <label className="form-field"><span>備考（メモ）</span><textarea rows={2} readOnly={isReadOnlyView} value={draft.note} onChange={(event) => setDraft({ ...draft, note: event.target.value })} placeholder="タスクの補足情報" /></label>
-    {!isCreating && <section className="task-execution-history" aria-label="実行履歴">
-      <h3>実行履歴</h3>
-      {executionHistory.length > 0 ? <ol className="task-execution-list">{executionHistory.map((execution) => <li className="task-execution-row" key={execution.id}>
-        <strong>{executionDateLabel(execution.workDate)} ・ {execution.status}</strong>
-        <span>開始 {formatExecutionClock(execution.startedAt) || "—"}</span>
-        <span>終了 {formatExecutionClock(execution.endedAt) || "—"}</span>
-      </li>)}</ol> : <p className="task-execution-empty">実行履歴はありません。</p>}
-    </section>}
+    <div className="dialog-heading"><div><span className="dialog-kicker">TASK DETAILS</span><h2 id="task-dialog-title">{isCreating ? "タスクを追加" : isReadOnlyView ? "タスク情報" : "タスクを編集"}</h2></div><button ref={closeButtonRef} type="button" className="dialog-close" onClick={onClose} aria-label="閉じる">×</button></div>
+    <TaskDialogTabBar idPrefix="task-dialog" activeTab={activeTab} onChange={setActiveTab} label="タスク設定" triggerConfigured={Boolean(draft.triggerAction)} />
+    <div className="task-dialog-tab-panel" role="tabpanel" id="task-dialog-panel-basic" aria-labelledby="task-dialog-tab-basic" tabIndex={0} hidden={activeTab !== "basic"}>
+      <label className="form-field"><span>タスク名 {!isReadOnlyView && <i>*</i>}</span><input ref={nameInputRef} required={!isReadOnlyView} readOnly={isReadOnlyView} value={draft.name} onChange={(event) => setDraft({ ...draft, name: event.target.value })} onInvalid={() => { setActiveTab("basic"); requestAnimationFrame(() => nameInputRef.current?.focus()); }} placeholder="例：資料を作成する" /></label>
+      <div className="form-row"><label className="form-field"><span>プロジェクト</span><select disabled={isReadOnlyView} value={draft.projectId} onChange={(event) => setDraft({ ...draft, projectId: Number(event.target.value) })}>{availableProjects.map((project) => <option key={project.id} value={project.id}>{project.name}{project.isEnded ? "（終了）" : ""}</option>)}</select></label><label className="form-field"><span>優先度</span><select disabled={isReadOnlyView} value={draft.priorityId} onChange={(event) => setDraft({ ...draft, priorityId: Number(event.target.value) })}>{availablePriorities.map((priority) => <option key={priority.id} value={priority.id}>{priority.name}{priority.isDeleted ? "（削除済み）" : ""}</option>)}</select></label></div>
+      <div className="form-row"><label className="form-field"><span>見積もり（分）</span><input type="number" min="1" disabled={isReadOnlyView} value={draft.estimate} onChange={(event) => setDraft({ ...draft, estimate: Number(event.target.value) })} onInvalid={(event) => { setActiveTab("basic"); const input = event.currentTarget; requestAnimationFrame(() => input.focus()); }} /></label><label className="form-field"><span>状態</span><input value={status} readOnly /></label></div>
+      <FixedStartTimeField value={draft.fixedStartTime} disabled={isReadOnlyView} onChange={(fixedStartTime) => { setDraft({ ...draft, fixedStartTime }); setFixedTimeError(""); }} />
+      {fixedTimeError && <p className="task-form-error" role="alert">{fixedTimeError}</p>}
+      <label className="form-field"><span>タグ <small>カンマ区切り</small></span><input ref={tagInputRef} readOnly={isReadOnlyView} value={tagInput} onChange={(event) => setTagInput(event.target.value)} placeholder="設計, 集中" /></label>
+      <label className="form-field"><span>備考（メモ）</span><textarea rows={2} readOnly={isReadOnlyView} value={draft.note} onChange={(event) => setDraft({ ...draft, note: event.target.value })} placeholder="タスクの補足情報" /></label>
+      {!isCreating && <section className="task-execution-history" aria-label="実行履歴">
+        <h3>実行履歴</h3>
+        {executionHistory.length > 0 ? <ol className="task-execution-list">{executionHistory.map((execution) => <li className="task-execution-row" key={execution.id}>
+          <strong>{executionDateLabel(execution.workDate)} ・ {execution.status}</strong>
+          <span>開始 {formatExecutionClock(execution.startedAt) || "—"}</span>
+          <span>終了 {formatExecutionClock(execution.endedAt) || "—"}</span>
+        </li>)}</ol> : <p className="task-execution-empty">実行履歴はありません。</p>}
+      </section>}
+    </div>
+    <div className="task-dialog-tab-panel" role="tabpanel" id="task-dialog-panel-trigger" aria-labelledby="task-dialog-tab-trigger" tabIndex={0} hidden={activeTab !== "trigger"}>
+      <TriggerActionField value={draft.triggerAction} disabled={isReadOnlyView} onChange={(triggerAction) => { setDraft({ ...draft, triggerAction: triggerAction ?? undefined }); setTriggerActionError(""); }} />
+      {triggerActionError && <p className="task-form-error" role="alert">{triggerActionError}</p>}
+    </div>
     <div className="dialog-footer">{!isReadOnlyView && onDelete && <button type="button" className="delete-button" onClick={() => { onDelete(task); onClose(); }}>削除</button>}<span className="required-note">{isReadOnlyView ? "過去日のタスク情報を表示しています" : <>{onDelete ? null : <><i>*</i> 必須項目 ・ </>}メモ：Enterで改行／Ctrl+Enterで確定（その他はEnterで確定）</>}</span><div>{isReadOnlyView ? <button type="button" className="cancel-button" onClick={onClose}>閉じる</button> : <><button type="button" className="cancel-button" onClick={onClose}>キャンセル</button><button type="submit" className="primary-button">{isCreating ? "追加する" : "変更を保存"}</button></>}</div></div>
   </form></div>;
 }

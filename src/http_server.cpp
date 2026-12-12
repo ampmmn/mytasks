@@ -4,6 +4,7 @@
 #include <array>
 #include <cctype>
 #include <cstdint>
+#include <optional>
 #include <random>
 #include <sstream>
 #include <stdexcept>
@@ -11,6 +12,7 @@
 #include <unordered_map>
 
 #include "generated/frontend_resources.h"
+#include "trigger_action.h"
 
 namespace {
 
@@ -56,7 +58,9 @@ void SendResponse(SOCKET socket, int status, std::string_view statusText, std::s
         << "Cache-Control: no-store\r\n"
         << "X-Content-Type-Options: nosniff\r\n"
         << "X-MyTasks-Server: 1\r\n"
-        << "Referrer-Policy: no-referrer\r\n\r\n";
+        << "Referrer-Policy: no-referrer\r\n"
+        << "Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'\r\n"
+        << "X-Frame-Options: DENY\r\n\r\n";
     const std::string responseHeader = header.str();
     SendAll(socket, responseHeader.data(), responseHeader.size());
     if (!body.empty()) SendAll(socket, body.data(), body.size());
@@ -121,6 +125,28 @@ std::string UrlPath(std::string target) {
 
 std::string JsonError(const std::string& message) {
     return nlohmann::json{{"error", message}}.dump();
+}
+
+bool HasValidSession(const HttpRequest& request, const std::string& sessionToken) {
+    const auto token = request.headers.find("x-mytasks-session");
+    return token != request.headers.end() && token->second == sessionToken;
+}
+
+std::optional<std::int64_t> TaskIdFromTriggerPath(const std::string& path) {
+    constexpr std::string_view prefix = "/api/tasks/";
+    constexpr std::string_view suffix = "/trigger";
+    if (!path.starts_with(prefix) || !path.ends_with(suffix)) return std::nullopt;
+
+    const auto idText = path.substr(prefix.size(), path.size() - prefix.size() - suffix.size());
+    if (idText.empty()) return std::nullopt;
+    for (const unsigned char character : idText) {
+        if (!std::isdigit(character)) return std::nullopt;
+    }
+    try {
+        return std::stoll(idText);
+    } catch (const std::exception&) {
+        return std::nullopt;
+    }
 }
 
 std::string CreateSessionToken() {
@@ -247,8 +273,7 @@ void HttpServer::HandleClient(SOCKET client) {
 
         const auto path = UrlPath(request.target);
         if (path == "/api/state" && request.method == "GET") {
-            const auto token = request.headers.find("x-mytasks-session");
-            if (token == request.headers.end() || token->second != sessionToken_) {
+            if (!HasValidSession(request, sessionToken_)) {
                 SendResponse(client, 403, "Forbidden", "application/json; charset=utf-8", JsonError("セッションが無効です。"));
                 return;
             }
@@ -263,8 +288,7 @@ void HttpServer::HandleClient(SOCKET client) {
         }
 
         if (path == "/api/state" && request.method == "PUT") {
-            const auto token = request.headers.find("x-mytasks-session");
-            if (token == request.headers.end() || token->second != sessionToken_) {
+            if (!HasValidSession(request, sessionToken_)) {
                 SendResponse(client, 403, "Forbidden", "application/json; charset=utf-8", JsonError("セッションが無効です。"));
                 return;
             }
@@ -279,12 +303,46 @@ void HttpServer::HandleClient(SOCKET client) {
         }
 
         if (path == "/api/vacuum" && request.method == "POST") {
-            const auto token = request.headers.find("x-mytasks-session");
-            if (token == request.headers.end() || token->second != sessionToken_) {
+            if (!HasValidSession(request, sessionToken_)) {
                 SendResponse(client, 403, "Forbidden", "application/json; charset=utf-8", JsonError("セッションが無効です。"));
                 return;
             }
             store_.Vacuum();
+            SendResponse(client, 204, "No Content", "application/json; charset=utf-8", {});
+            return;
+        }
+
+        if (request.method == "POST" && path.starts_with("/api/tasks/") && path.ends_with("/trigger")) {
+            if (request.body.size() > 64 * 1024) {
+                SendResponse(client, 413, "Payload Too Large", "application/json; charset=utf-8", JsonError("リクエストが大きすぎます。"));
+                return;
+            }
+            if (!HasValidSession(request, sessionToken_)) {
+                SendResponse(client, 403, "Forbidden", "application/json; charset=utf-8", JsonError("セッションが無効です。"));
+                return;
+            }
+            const auto taskId = TaskIdFromTriggerPath(path);
+            if (!taskId) {
+                SendResponse(client, 400, "Bad Request", "application/json; charset=utf-8", JsonError("タスクIDが不正です。"));
+                return;
+            }
+            const auto taskAction = store_.LoadTaskTriggerAction(*taskId);
+            if (!taskAction.taskFound) {
+                SendResponse(client, 404, "Not Found", "application/json; charset=utf-8", JsonError("タスクが見つかりません。"));
+                return;
+            }
+            if (!taskAction.action) {
+                SendResponse(client, 204, "No Content", "application/json; charset=utf-8", {});
+                return;
+            }
+            if (const auto error = trigger_action::Validate(*taskAction.action)) {
+                SendResponse(client, 400, "Bad Request", "application/json; charset=utf-8", JsonError(*error));
+                return;
+            }
+            if (const auto error = trigger_action::Execute(*taskAction.action)) {
+                SendResponse(client, 500, "Internal Server Error", "application/json; charset=utf-8", JsonError(*error));
+                return;
+            }
             SendResponse(client, 204, "No Content", "application/json; charset=utf-8", {});
             return;
         }

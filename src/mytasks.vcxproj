@@ -87,6 +87,7 @@
     <ClCompile Include="main.cpp" />
     <ClCompile Include="app_store.cpp" />
     <ClCompile Include="http_server.cpp" />
+    <ClCompile Include="trigger_action.cpp" />
     <ClCompile Include="third_party\sqlite\sqlite3.c">
       <CompileAs>CompileAsC</CompileAs>
       <PreprocessorDefinitions>SQLITE_THREADSAFE=1;SQLITE_DEFAULT_MEMSTATUS=0;SQLITE_DQS=0;%(PreprocessorDefinitions)</PreprocessorDefinitions>
@@ -95,6 +96,7 @@
   <ItemGroup>
     <ClInclude Include="app_store.h" />
     <ClInclude Include="http_server.h" />
+    <ClInclude Include="trigger_action.h" />
     <ClInclude Include="generated\frontend_resources.h" />
     <ClInclude Include="third_party\sqlite\sqlite3.h" />
     <ClInclude Include="third_party\nlohmann\json.hpp" />

@@ -1,7 +1,10 @@
 #include "app_store.h"
 #include "http_server.h"
+#include "trigger_action.h"
 
 #include <gtest/gtest.h>
+
+#include <windows.h>
 
 #include <array>
 #include <chrono>
@@ -17,6 +20,7 @@ using Json = nlohmann::json;
 
 struct HttpResponse {
     int status = 0;
+    std::string headers;
     std::string body;
 };
 
@@ -86,6 +90,21 @@ std::string NarrowAscii(const std::wstring& value) {
         if (character < 0 || character > 0x7f) throw std::runtime_error("URLにASCII以外の文字が含まれています。");
         result.push_back(static_cast<char>(character));
     }
+    return result;
+}
+
+std::string CurrentExecutablePathUtf8() {
+    std::wstring buffer(32768, L'\0');
+    const DWORD length = GetModuleFileNameW(nullptr, buffer.data(), static_cast<DWORD>(buffer.size()));
+    if (length == 0 || static_cast<std::size_t>(length) >= buffer.size()) {
+        throw std::runtime_error("現在の実行ファイルパスを取得できませんでした。");
+    }
+    buffer.resize(length);
+    const int size = WideCharToMultiByte(CP_UTF8, 0, buffer.c_str(), -1, nullptr, 0, nullptr, nullptr);
+    if (size <= 1) throw std::runtime_error("実行ファイルパスをUTF-8へ変換できませんでした。");
+    std::string result(static_cast<std::size_t>(size), '\0');
+    WideCharToMultiByte(CP_UTF8, 0, buffer.c_str(), -1, result.data(), size, nullptr, nullptr);
+    result.resize(static_cast<std::size_t>(size - 1));
     return result;
 }
 
@@ -162,6 +181,7 @@ HttpResponse SendRequest(unsigned short port, const std::string& origin, const s
     const auto statusCodeEnd = rawResponse.find(' ', statusEnd + 1);
     HttpResponse response;
     response.status = std::stoi(rawResponse.substr(statusEnd + 1, statusCodeEnd - statusEnd - 1));
+    response.headers = rawResponse.substr(0, headerEnd);
     response.body = rawResponse.substr(headerEnd + 4);
     return response;
 }
@@ -182,9 +202,42 @@ Json CreateState() {
         {"tags", Json::array({"tag"})},
         {"fixedStartTime", "10:00"},
         {"taskSetItemId", 301},
+        {"triggerAction", Json{{"type", "url"}, {"url", "https://example.com/task"}}},
         {"isDeleted", false},
     };
-    state["taskIdsByDate"] = Json{{"2026-12-06", Json::array({101})}};
+    state["taskEntities"]["102"] = Json{
+        {"id", 102},
+        {"name", "second task"},
+        {"projectId", 1},
+        {"priorityId", 1},
+        {"estimate", 30},
+        {"note", ""},
+        {"tags", Json::array()},
+        {"isDeleted", false},
+    };
+    state["taskEntities"]["103"] = Json{
+        {"id", 103},
+        {"name", "invalid command task"},
+        {"projectId", 1},
+        {"priorityId", 1},
+        {"estimate", 30},
+        {"note", ""},
+        {"tags", Json::array()},
+        {"triggerAction", Json{{"type", "command"}, {"command", "relative.exe"}, {"arguments", Json::array()}}},
+        {"isDeleted", false},
+    };
+    state["taskEntities"]["104"] = Json{
+        {"id", 104},
+        {"name", "invalid url task"},
+        {"projectId", 1},
+        {"priorityId", 1},
+        {"estimate", 30},
+        {"note", ""},
+        {"tags", Json::array()},
+        {"triggerAction", Json{{"type", "url"}, {"url", "file:///C:/secret"}}},
+        {"isDeleted", false},
+    };
+    state["taskIdsByDate"] = Json{{"2026-12-06", Json::array({101, 102})}};
     state["taskExecutions"] = Json::array({Json{
         {"id", 1},
         {"taskId", 101},
@@ -221,6 +274,7 @@ Json CreateState() {
         {"workplaceId", nullptr},
         {"nonWorkingPolicy", "skip"},
         {"fixedStartTime", "11:00"},
+        {"triggerAction", Json{{"type", "command"}, {"command", "C:\\Tools\\routine.exe"}, {"arguments", Json::array({"a b", "quote\"d"})}}},
     }});
     state["taskSets"] = Json::array({Json{
         {"id", 201},
@@ -234,6 +288,7 @@ Json CreateState() {
             {"note", "template note"},
             {"tags", Json::array({"tag"})},
             {"fixedStartTime", "13:00"},
+            {"triggerAction", Json{{"type", "url"}, {"url", "https://example.com/set"}}},
         }})},
     }});
     state["sidebarTags"] = Json::array({"tag"});
@@ -262,6 +317,17 @@ void RunPersistenceTest() {
         Expect(QueryInteger(executionDatabase, "SELECT task_set_item_id FROM tasks WHERE id = 101;") == 301, "タスクの作成元セット項目IDが正規化テーブルへ保存されていません。");
         Expect(QueryText(executionDatabase, "SELECT fixed_start_time FROM routine_templates WHERE id = 401;") == "11:00", "ルーチンの固定開始時刻が正規化テーブルへ保存されていません。");
         Expect(QueryText(executionDatabase, "SELECT fixed_start_time FROM task_set_items WHERE id = 301;") == "13:00", "セット内タスクの固定開始時刻が正規化テーブルへ保存されていません。");
+        Expect(Json::parse(QueryText(executionDatabase, "SELECT trigger_action_json FROM tasks WHERE id = 101;")) == expected["taskEntities"]["101"]["triggerAction"], "タスクのトリガーアクションが正規化テーブルへ保存されていません。");
+        Expect(Json::parse(QueryText(executionDatabase, "SELECT trigger_action_json FROM routine_templates WHERE id = 401;")) == expected["routines"][0]["triggerAction"], "ルーチンのトリガーアクションが正規化テーブルへ保存されていません。");
+        Expect(Json::parse(QueryText(executionDatabase, "SELECT trigger_action_json FROM task_set_items WHERE id = 301;")) == expected["taskSets"][0]["tasks"][0]["triggerAction"], "セット内タスクのトリガーアクションが正規化テーブルへ保存されていません。");
+        const auto loadedTrigger = store.LoadTaskTriggerAction(101);
+        Expect(loadedTrigger.taskFound, "保存済みタスクのトリガーアクションを取得できません。");
+        Expect(loadedTrigger.action.has_value() && *loadedTrigger.action == expected["taskEntities"]["101"]["triggerAction"], "タスクのトリガーアクションが保存内容と一致しません。");
+        const auto noTrigger = store.LoadTaskTriggerAction(102);
+        Expect(noTrigger.taskFound, "トリガー未設定タスクが見つかりません。");
+        Expect(!noTrigger.action.has_value(), "トリガー未設定タスクで不要なアクションが返されました。");
+        const auto missingTrigger = store.LoadTaskTriggerAction(999);
+        Expect(!missingTrigger.taskFound, "存在しないタスクのトリガーアクションが取得できました。");
         sqlite3_close(executionDatabase);
         Expect(!store.LoadWindowPlacement().has_value(), "初回起動で保存済みウィンドウ配置が見つかりました。");
         store.SaveWindowPlacement(expectedPlacement);
@@ -418,7 +484,7 @@ void RunSchemaVersionTest() {
     const auto initialDatabasePath = std::filesystem::temp_directory_path() / (L"mytasks-schema-v0-test-" + std::to_wstring(uniqueSuffix) + L".sqlite3");
     const auto existingDatabasePath = std::filesystem::temp_directory_path() / (L"mytasks-schema-v4-test-" + std::to_wstring(uniqueSuffix) + L".sqlite3");
     const auto legacyExecutionDatabasePath = std::filesystem::temp_directory_path() / (L"mytasks-schema-v5-execution-test-" + std::to_wstring(uniqueSuffix) + L".sqlite3");
-    const auto newerDatabasePath = std::filesystem::temp_directory_path() / (L"mytasks-schema-v9-test-" + std::to_wstring(uniqueSuffix) + L".sqlite3");
+    const auto newerDatabasePath = std::filesystem::temp_directory_path() / (L"mytasks-schema-v10-test-" + std::to_wstring(uniqueSuffix) + L".sqlite3");
     std::error_code ignored;
     std::filesystem::remove(initialDatabasePath, ignored);
     std::filesystem::remove(existingDatabasePath, ignored);
@@ -435,7 +501,7 @@ void RunSchemaVersionTest() {
         Expect(!store.LoadState().has_value(), "初期スキーマ移行後に存在しない状態が返されました。");
     }
     if (sqlite3_open16(initialDatabasePath.c_str(), &database) != SQLITE_OK) throw std::runtime_error("初期スキーマ移行後のDBを開けません。");
-    Expect(QueryInteger(database, "PRAGMA user_version;") == 8, "初期スキーマがバージョン8へ移行されていません。");
+    Expect(QueryInteger(database, "PRAGMA user_version;") == 9, "初期スキーマがバージョン9へ移行されていません。");
     Expect(QueryInteger(database, "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'app_state';") == 1, "初期スキーマに状態テーブルがありません。");
     Expect(QueryInteger(database, "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'window_placement';") == 1, "初期スキーマにウィンドウ配置テーブルがありません。");
     Expect(QueryInteger(database, "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'task_set_items';") == 1, "初期スキーマにセット内タスクテーブルがありません。");
@@ -446,6 +512,9 @@ void RunSchemaVersionTest() {
     Expect(QueryInteger(database, "SELECT COUNT(*) FROM pragma_table_info('routine_templates') WHERE name = 'fixed_start_time';") == 1, "初期スキーマにルーチン固定時刻の列がありません。");
     Expect(QueryInteger(database, "SELECT COUNT(*) FROM pragma_table_info('task_set_items') WHERE name = 'fixed_start_time';") == 1, "初期スキーマにセット内タスク固定時刻の列がありません。");
     Expect(QueryInteger(database, "SELECT COUNT(*) FROM pragma_table_info('tasks') WHERE name = 'task_set_item_id';") == 1, "初期スキーマにタスクの作成元セット項目IDがありません。");
+    Expect(QueryInteger(database, "SELECT COUNT(*) FROM pragma_table_info('tasks') WHERE name = 'trigger_action_json';") == 1, "初期スキーマにタスクのトリガーアクション列がありません。");
+    Expect(QueryInteger(database, "SELECT COUNT(*) FROM pragma_table_info('routine_templates') WHERE name = 'trigger_action_json';") == 1, "初期スキーマにルーチンのトリガーアクション列がありません。");
+    Expect(QueryInteger(database, "SELECT COUNT(*) FROM pragma_table_info('task_set_items') WHERE name = 'trigger_action_json';") == 1, "初期スキーマにセット内タスクのトリガーアクション列がありません。");
     sqlite3_close(database);
     database = nullptr;
 
@@ -459,7 +528,7 @@ void RunSchemaVersionTest() {
         Expect(!store.LoadWindowPlacement().has_value(), "スキーマ移行前のDBにウィンドウ配置が存在しています。");
     }
     if (sqlite3_open16(existingDatabasePath.c_str(), &database) != SQLITE_OK) throw std::runtime_error("既存スキーマ移行後のDBを開けません。");
-    Expect(QueryInteger(database, "PRAGMA user_version;") == 8, "既存スキーマがバージョン8へ移行されていません。");
+    Expect(QueryInteger(database, "PRAGMA user_version;") == 9, "既存スキーマがバージョン9へ移行されていません。");
     Expect(QueryText(database, "SELECT snapshot_json FROM app_state WHERE id = 1;") == "{\"retained\":true}", "移行後に既存の状態JSONが変更されました。");
     Expect(QueryText(database, "SELECT name FROM workplaces WHERE id = 7;") == "Office", "スキーマ移行後に既存の作業場所が失われました。");
     Expect(QueryInteger(database, "SELECT marker_color IS NULL FROM workplaces WHERE id = 7;") == 1, "移行前の作業場所色が無印として初期化されていません。");
@@ -479,11 +548,12 @@ void RunSchemaVersionTest() {
     Expect(QueryInteger(database, "SELECT project_id IS NULL FROM task_executions WHERE id = 900;") == 1, "移行前の実行履歴に存在しないプロジェクト ID が設定されました。");
     Expect(QueryInteger(database, "SELECT color IS NULL FROM projects WHERE id = 9;") == 1, "移行前のプロジェクト色が初期値なしとして保持されていません。");
     Expect(QueryInteger(database, "SELECT COUNT(*) FROM pragma_table_info('tasks') WHERE name = 'task_set_item_id';") == 1, "既存タスクテーブルが作成元セット項目IDに移行されていません。");
+    Expect(QueryInteger(database, "SELECT COUNT(*) FROM pragma_table_info('tasks') WHERE name = 'trigger_action_json';") == 1, "既存タスクテーブルがトリガーアクション列に移行されていません。");
     sqlite3_close(database);
     database = nullptr;
 
     if (sqlite3_open16(newerDatabasePath.c_str(), &database) != SQLITE_OK) throw std::runtime_error("将来スキーマテスト用DBを作成できません。");
-    ExecuteSql(database, "CREATE TABLE preserved_data(value TEXT NOT NULL); INSERT INTO preserved_data VALUES('preserved'); PRAGMA user_version = 9;");
+    ExecuteSql(database, "CREATE TABLE preserved_data(value TEXT NOT NULL); INSERT INTO preserved_data VALUES('preserved'); PRAGMA user_version = 10;");
     sqlite3_close(database);
     database = nullptr;
     bool newerVersionRejected = false;
@@ -494,7 +564,7 @@ void RunSchemaVersionTest() {
     }
     Expect(newerVersionRejected, "未対応の将来スキーマを拒否していません。");
     if (sqlite3_open16(newerDatabasePath.c_str(), &database) != SQLITE_OK) throw std::runtime_error("将来スキーマのDBを再確認できません。");
-    Expect(QueryInteger(database, "PRAGMA user_version;") == 9, "未対応の将来スキーマのバージョンが書き換わりました。");
+    Expect(QueryInteger(database, "PRAGMA user_version;") == 10, "未対応の将来スキーマのバージョンが書き換わりました。");
     Expect(QueryText(database, "SELECT value FROM preserved_data;") == "preserved", "未対応の将来スキーマのデータが変更されました。");
     sqlite3_close(database);
 
@@ -581,6 +651,26 @@ void RunHttpApiTest() {
         const Json loadedPayload = Json::parse(loadedResponse.body);
         Expect(loadedPayload.at("state") == expected, "状態API経由の保存後に状態が一致しません。");
         Expect(loadedPayload.at("applicationSessions").size() == 1, "状態保存後にアプリ起動記録が失われました。");
+        Expect(loadedResponse.headers.find("Content-Security-Policy:") != std::string::npos, "CSPヘッダーが返されていません。");
+        Expect(loadedResponse.headers.find("X-Frame-Options: DENY") != std::string::npos, "X-Frame-Optionsヘッダーが返されていません。");
+
+        const auto triggerWithoutSession = SendRequest(port, origin, "POST", "/api/tasks/101/trigger", "");
+        Expect(triggerWithoutSession.status == 403, "セッションなしのトリガーAPIが拒否されません。");
+
+        const auto triggerUnknownTask = SendRequest(port, origin, "POST", "/api/tasks/999/trigger", firstSession);
+        Expect(triggerUnknownTask.status == 404, "存在しないタスクのトリガーAPIが404を返しません。");
+
+        const auto triggerInvalidId = SendRequest(port, origin, "POST", "/api/tasks/abc/trigger", firstSession);
+        Expect(triggerInvalidId.status == 400, "不正なタスクIDのトリガーAPIが400を返しません。");
+
+        const auto triggerNoAction = SendRequest(port, origin, "POST", "/api/tasks/102/trigger", firstSession);
+        Expect(triggerNoAction.status == 204, "トリガー未設定タスクのAPIが204を返しません。");
+
+        const auto triggerInvalidCommand = SendRequest(port, origin, "POST", "/api/tasks/103/trigger", firstSession);
+        Expect(triggerInvalidCommand.status == 400, "相対パスのコマンドが拒否されません。");
+
+        const auto triggerInvalidUrl = SendRequest(port, origin, "POST", "/api/tasks/104/trigger", firstSession);
+        Expect(triggerInvalidUrl.status == 400, "http/https以外のURLが拒否されません。");
 
         const auto unauthorizedResponse = SendRequest(port, origin, "GET", "/api/state", "");
         Expect(unauthorizedResponse.status == 403, "セッションなしの状態取得APIが拒否されません。");
@@ -648,4 +738,38 @@ TEST(HttpServer, CorruptPersistedStateReturnsServerError) {
 TEST(HttpServer, StateApiAndSessionValidation) {
     WinsockSession winsock;
     RunHttpApiTest();
+}
+
+TEST(TriggerAction, QuoteWindowsCommandLineArgument) {
+    using trigger_action::QuoteWindowsCommandLineArgument;
+    EXPECT_EQ(QuoteWindowsCommandLineArgument(""), "\"\"");
+    EXPECT_EQ(QuoteWindowsCommandLineArgument("plain"), "\"plain\"");
+    EXPECT_EQ(QuoteWindowsCommandLineArgument("a b"), "\"a b\"");
+    EXPECT_EQ(QuoteWindowsCommandLineArgument("quote\"d"), "\"quote\\\"d\"");
+    EXPECT_EQ(QuoteWindowsCommandLineArgument("trailing\\"), "\"trailing\\\\\"");
+    EXPECT_EQ(QuoteWindowsCommandLineArgument("日本語 引数"), "\"日本語 引数\"");
+}
+
+TEST(TriggerAction, BuildCommandLine) {
+    using trigger_action::BuildCommandLine;
+    EXPECT_EQ(BuildCommandLine("C:\\Tools\\app.exe", {}), "\"C:\\Tools\\app.exe\"");
+    EXPECT_EQ(
+        BuildCommandLine("C:\\Tools\\app.exe", {"--name", "a b", "q\"d"}),
+        "\"C:\\Tools\\app.exe\" \"--name\" \"a b\" \"q\\\"d\"");
+}
+
+TEST(TriggerAction, ValidateUrlAndCommand) {
+    using trigger_action::Validate;
+    EXPECT_FALSE(Validate(Json{{"type", "url"}, {"url", "https://example.com"}}).has_value());
+    EXPECT_FALSE(Validate(Json{{"type", "url"}, {"url", "http://127.0.0.1:8080/path"}}).has_value());
+    EXPECT_TRUE(Validate(Json{{"type", "url"}, {"url", "file:///C:/secret"}}).has_value());
+    EXPECT_TRUE(Validate(Json{{"type", "url"}, {"url", "javascript:alert(1)"}}).has_value());
+    EXPECT_TRUE(Validate(Json{{"type", "url"}, {"url", ""}}).has_value());
+    EXPECT_TRUE(Validate(Json{{"type", "command"}, {"command", "relative.exe"}}).has_value());
+    EXPECT_TRUE(Validate(Json{{"type", "command"}, {"command", "C:\\__mytasks_missing_trigger_action__.exe"}}).has_value());
+    EXPECT_TRUE(Validate(Json{{"type", "command"}, {"command", CurrentExecutablePathUtf8()}, {"arguments", Json::array({1})}}).has_value());
+    EXPECT_TRUE(Validate(Json{{"type", "command"}, {"command", CurrentExecutablePathUtf8()}, {"arguments", Json::array({"a\nb"})}}).has_value());
+    EXPECT_FALSE(Validate(Json{{"type", "command"}, {"command", CurrentExecutablePathUtf8()}, {"arguments", Json::array({"a b", "q\"d"})}}).has_value());
+    EXPECT_TRUE(Validate(Json{{"type", "unknown"}}).has_value());
+    EXPECT_TRUE(Validate(Json::array()).has_value());
 }

@@ -69,6 +69,11 @@
 - SPEC照合でプロジェクト説明が管理画面になく、SQLite同期でも空文字に固定されていた点を確認した。プロジェクトの追加・編集・表示、状態スナップショット互換、`projects.description`への保存を実装した。
 - SPECのキーボード仕様では製品版がCtrl+L、ブラウザー用モックがAlt+Lだが、従来は両方Alt+Lだった。アプリ実行時の検出状態に応じてショートカット、ボタンのヒント、ヘルプ表示を切り替えるようにした。
 - タスク操作キーが管理画面や入力欄でも一部反応していたため、タスク画面に限定した。`?`と`/`も入力中は文字入力を妨げないようにし、画面遷移時には二重キー入力の保留状態を解除する。
+- Issue #33として、タスク・ルーチン・タスクセット項目にトリガーアクション（URLを開く／コマンドラインを実行）を追加した。手動の着手・再開時に`POST /api/tasks/{id}/trigger`でバックエンドが実行し、固定開始時刻の自動着手では実行しない。コマンドは絶対パスのみ許可し、シェル非経由の`CreateProcessW`で起動する。
+- セキュリティ対策として、HTTP応答にCSP（`default-src 'self'`等）と`X-Frame-Options: DENY`を追加した。トリガーAPIは既存のHost/Origin/セッショントークン検証を共通化して適用し、設定はDBの`trigger_action_json`から読み出す。
+- SQLiteスキーマをv9へ更新し、`tasks`・`routine_templates`・`task_set_items`に`trigger_action_json`を追加した。トリガー用のC++モジュールとフロントエンドの入力・検証・テストを追加した。
+- タスク一覧のタスク名2行目にトリガー種別バッジ（`着手時: URL` / `着手時: コマンド`）を表示し、着手・再開時にバッジを約0.7秒発光させて実行開始を視覚通知する。着手ボタンのツールチップにも実行種別を表示する。
+- タスク編集とセット内タスク編集のダイアログを「基本設定」「トリガーアクション」のタブに分割した。固定高さとタブ内スクロールにより、トリガー種別の切替で下部項目が移動せず、コマンド設定時も1920x1080の画面に収まる。
 
 ## 主要ファイル
 
@@ -77,7 +82,10 @@
 - `src/main.cpp`: Win32ウィンドウ、WebView2、単一起動制御。
 - `src/http_server.h`, `src/http_server.cpp`: ループバックHTTPサーバー、埋め込み資源配信、状態API。
 - `src/app_store.h`, `src/app_store.cpp`: SQLiteスキーマ、状態の保存、正規化テーブルとの同期。
+- `src/trigger_action.h`, `src/trigger_action.cpp`: トリガーアクションの検証・クォート・実行（URL起動／コマンド起動）。
 - `src/frontend/src/App.tsx`: メイン画面、各機能の状態と永続化接続。
+- `src/frontend/src/TriggerActionField.tsx`, `src/frontend/src/triggerAction.ts`: トリガーアクションの入力UIと検証・正規化。
+- `src/frontend/src/TaskDialogTabBar.tsx`, `src/frontend/src/taskDialogTabs.ts`: タスク編集・セット内タスク編集の「基本設定」「トリガーアクション」タブUIとキーボード操作。
 - `src/frontend/src/api.ts`: フロントエンドからローカルサーバーへのAPI。
 - `src/frontend/src/AppSettingsView.tsx`: アプリ設定、休憩時間・データベース保守UI。
 - `src/frontend/build-resources.mjs`: Vite成果物からexe用リソース定義を生成する。
@@ -123,6 +131,7 @@ msbuild src/mytasks.vcxproj /p:Configuration=Release /p:Platform=x64
 - 変更後にDebug／Releaseアプリをビルドし、警告0・エラー0で成功した。Debug／ReleaseのAppStore／HTTP APIテストもビルド・実行成功した。
 - プロジェクト説明を追加後、Debug／Releaseアプリをビルドし、各警告0・エラー0で成功した。TypeScriptビルドも両構成で成功した。AppStoreテストで`projects.description`の保存を確認した。
 - キーボードショートカットの画面・入力欄スコープ修正後、npmフロントエンドビルドとDebug／Releaseアプリビルドが成功した。各構成で警告0・エラー0。
+- トリガーアクション追加後、タスク一覧の種別バッジと着手時の発光表示を追加した。さらにタスク編集とセット内タスク編集を基本設定／トリガーアクションのタブに分割し、固定高さとタブ内スクロールに対応した。フロントエンドのユニットテスト（50件）とバックエンドのgtest（9件）、Debug／Releaseビルドが成功した。
 
 ## 未完了・次段階候補
 

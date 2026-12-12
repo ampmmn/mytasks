@@ -26,8 +26,14 @@ public:
     AppStore(const AppStore&) = delete;
     AppStore& operator=(const AppStore&) = delete;
 
+    struct TaskTriggerAction final {
+        bool taskFound = false;
+        std::optional<nlohmann::json> action;
+    };
+
     std::optional<nlohmann::json> LoadState();
     void SaveState(const nlohmann::json& state);
+    TaskTriggerAction LoadTaskTriggerAction(std::int64_t taskId);
     std::int64_t StartApplicationSession();
     void EndApplicationSession(std::int64_t sessionId);
     nlohmann::json LoadApplicationSessions();

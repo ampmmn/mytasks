@@ -34,3 +34,154 @@
   color: #b24b57;
   font-size: 11px;
 }
+
+.trigger-action-field {
+  display: grid;
+  gap: 8px;
+  margin: 8px 0 12px;
+  padding: 10px 12px;
+  border: 1px solid #e2e3ec;
+  border-radius: 8px;
+}
+
+.trigger-action-field legend {
+  padding: 0 4px;
+  color: #55566a;
+  font-size: 12px;
+}
+
+.trigger-action-arguments {
+  display: grid;
+  gap: 6px;
+}
+
+.trigger-action-arguments-label {
+  color: #55566a;
+  font-size: 12px;
+}
+
+.trigger-action-arguments-empty {
+  margin: 0;
+  color: #858697;
+  font-size: 11px;
+}
+
+.trigger-action-argument-row {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+
+.trigger-action-argument-row input {
+  flex: 1;
+}
+
+.trigger-action-argument-row button {
+  flex: none;
+  min-width: 28px;
+}
+
+.trigger-action-add-argument {
+  justify-self: start;
+}
+
+.trigger-action-warning {
+  margin: 0;
+  color: #b24b57;
+  font-size: 11px;
+}
+
+.trigger-action-hint {
+  margin: 0;
+  color: #858697;
+  font-size: 10px;
+}
+
+.trigger-action-summary {
+  display: inline-block;
+  max-width: 180px;
+  overflow: hidden;
+  vertical-align: bottom;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.task-dialog-tabbed {
+  display: flex;
+  flex-direction: column;
+  height: min(800px, calc(100vh - 40px));
+  overflow: hidden;
+}
+
+.task-dialog-tabbed.task-set-task-dialog {
+  height: min(640px, calc(100vh - 40px));
+}
+
+.task-dialog-tabbed > .dialog-heading,
+.task-dialog-tabbed > .dialog-footer {
+  flex: none;
+}
+
+.task-dialog-tabs {
+  display: flex;
+  flex: none;
+  gap: 6px;
+  margin-bottom: 15px;
+  padding: 4px;
+  border-radius: 8px;
+  background: #f4f4f8;
+}
+
+.task-dialog-tabs button {
+  flex: 1;
+  height: 32px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: #77798a;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.task-dialog-tabs button:hover {
+  color: #5d4bc7;
+}
+
+.task-dialog-tabs button.active {
+  background: #fff;
+  color: #5d4bc7;
+  font-weight: 650;
+  box-shadow: 0 1px 4px #25263814;
+}
+
+.task-dialog-tabs button:focus-visible {
+  outline: 2px solid #7863e8;
+  outline-offset: 1px;
+}
+
+.task-dialog-tab-indicator {
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin-left: 6px;
+  border-radius: 50%;
+  background: #7b68d8;
+  vertical-align: middle;
+}
+
+.task-dialog-tab-panel {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  padding-right: 2px;
+  scrollbar-gutter: stable;
+}
+
+.task-dialog-tab-panel[hidden] {
+  display: none;
+}
+
+.task-dialog-tab-panel:focus-visible {
+  outline: 2px solid #7863e8;
+  outline-offset: 2px;
+}

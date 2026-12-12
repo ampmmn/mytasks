@@ -33,6 +33,9 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\ui-check.ps1 t
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\ui-check.ps1 key -Key "s"
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\ui-check.ps1 focus -Name "確認タスク1をロード"
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\ui-check.ps1 key -Key " "
+# タスク編集／セット内タスク編集のトリガーアクションタブへ切り替える
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\ui-check.ps1 click -AutomationId "task-dialog-tab-trigger"
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\ui-check.ps1 click -AutomationId "task-set-item-dialog-tab-trigger"
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\ui-check.ps1 wait -Name "設定" -TimeoutSeconds 10
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\ui-check.ps1 stop
 

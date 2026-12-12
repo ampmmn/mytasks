@@ -250,6 +250,62 @@
   color: var(--theme-text);
 }
 
+.app-shell[data-theme="dark"] .task-dialog-tabs,
+.app-shell[data-theme="zenburn"] .task-dialog-tabs {
+  background-color: var(--theme-surface-hover);
+}
+
+.app-shell[data-theme="dark"] .task-dialog-tabs button,
+.app-shell[data-theme="zenburn"] .task-dialog-tabs button {
+  color: var(--theme-muted);
+}
+
+.app-shell[data-theme="dark"] .task-dialog-tabs button:hover,
+.app-shell[data-theme="zenburn"] .task-dialog-tabs button:hover {
+  color: var(--theme-accent);
+}
+
+.app-shell[data-theme="dark"] .task-dialog-tabs button.active,
+.app-shell[data-theme="zenburn"] .task-dialog-tabs button.active {
+  background-color: var(--theme-surface-raised);
+  color: var(--theme-accent);
+}
+
+.app-shell[data-theme="dark"] .task-dialog-tab-indicator,
+.app-shell[data-theme="zenburn"] .task-dialog-tab-indicator {
+  background-color: var(--theme-accent);
+}
+
+.app-shell[data-theme="dark"] .trigger-action-field,
+.app-shell[data-theme="zenburn"] .trigger-action-field {
+  border-color: var(--theme-border);
+}
+
+.app-shell[data-theme="dark"] .trigger-action-field legend,
+.app-shell[data-theme="zenburn"] .trigger-action-field legend {
+  color: var(--theme-text);
+}
+
+.app-shell[data-theme="dark"] .trigger-action-arguments-label,
+.app-shell[data-theme="zenburn"] .trigger-action-arguments-label {
+  color: var(--theme-text);
+}
+
+.app-shell[data-theme="dark"] :is(.trigger-action-arguments-empty, .trigger-action-hint),
+.app-shell[data-theme="zenburn"] :is(.trigger-action-arguments-empty, .trigger-action-hint) {
+  color: var(--theme-muted);
+}
+
+.app-shell[data-theme="dark"] .trigger-action-warning,
+.app-shell[data-theme="zenburn"] .trigger-action-warning {
+  color: var(--theme-danger);
+}
+
+.app-shell[data-theme="dark"] .task-form-error,
+.app-shell[data-theme="zenburn"] .task-form-error {
+  color: var(--theme-danger);
+}
+
 .app-shell[data-theme="dark"] .dialog-close,
 .app-shell[data-theme="zenburn"] .dialog-close {
   border: 1px solid var(--theme-border);
@@ -272,6 +328,13 @@
 
 .app-shell[data-theme="dark"] :is(.nav-item.active, .project-nav-item.selected, .tag-nav-item.selected, .task-table tbody tr.is-selected td, .weekday-chip.selected span, .routine-shift-note, .routine-loaded-badge, .priority-order, .workday-time-difference, .tag),
 .app-shell[data-theme="zenburn"] :is(.nav-item.active, .project-nav-item.selected, .tag-nav-item.selected, .task-table tbody tr.is-selected td, .weekday-chip.selected span, .routine-shift-note, .routine-loaded-badge, .priority-order, .workday-time-difference, .tag) {
+  background-color: var(--theme-accent-background);
+  color: var(--theme-accent);
+}
+
+.app-shell[data-theme="dark"] .trigger-action-badge,
+.app-shell[data-theme="zenburn"] .trigger-action-badge {
+  border-color: var(--theme-border);
   background-color: var(--theme-accent-background);
   color: var(--theme-accent);
 }

@@ -103,6 +103,14 @@ void BindOptionalForeignKey(Statement& statement, int index, const Json& value, 
     statement.BindInteger(index, found->second);
 }
 
+void BindOptionalJson(Statement& statement, int index, const Json& value) {
+    if (value.is_null()) {
+        statement.BindNull(index);
+        return;
+    }
+    statement.BindText(index, value.dump());
+}
+
 } 
 
 AppStore::AppStore(const std::filesystem::path& databasePath) {
@@ -150,7 +158,7 @@ void AppStore::InitializeSchema() {
     }
     const int schemaVersion = sqlite3_column_int(versionStatement, 0);
     sqlite3_finalize(versionStatement);
-    if (schemaVersion > 8) {
+    if (schemaVersion > 9) {
         throw std::runtime_error("このデータベースのスキーマバージョンには対応していません。");
     }
 
@@ -312,7 +320,12 @@ void AppStore::InitializeSchema() {
         if (schemaVersion < 8) {
             Execute("ALTER TABLE tasks ADD COLUMN task_set_item_id INTEGER REFERENCES task_set_items(id) DEFERRABLE INITIALLY DEFERRED;");
         }
-        Execute("PRAGMA user_version = 8;");
+        if (schemaVersion < 9) {
+            Execute("ALTER TABLE tasks ADD COLUMN trigger_action_json TEXT;");
+            Execute("ALTER TABLE routine_templates ADD COLUMN trigger_action_json TEXT;");
+            Execute("ALTER TABLE task_set_items ADD COLUMN trigger_action_json TEXT;");
+        }
+        Execute("PRAGMA user_version = 9;");
         Execute("COMMIT;");
     } catch (...) {
         try { Execute("ROLLBACK;"); } catch (...) {}
@@ -340,6 +353,38 @@ std::optional<nlohmann::json> AppStore::LoadState() {
     const std::string jsonText(text ? text : "", static_cast<std::size_t>(byteCount));
     sqlite3_finalize(rawStatement);
     return nlohmann::json::parse(jsonText);
+}
+
+AppStore::TaskTriggerAction AppStore::LoadTaskTriggerAction(std::int64_t taskId) {
+    sqlite3_stmt* statement = nullptr;
+    if (sqlite3_prepare_v2(database_, "SELECT trigger_action_json FROM tasks WHERE id = ?1 AND is_deleted = 0;", -1, &statement, nullptr) != SQLITE_OK) {
+        throw std::runtime_error(sqlite3_errmsg(database_));
+    }
+    sqlite3_bind_int64(statement, 1, taskId);
+
+    const int stepResult = sqlite3_step(statement);
+    if (stepResult == SQLITE_DONE) {
+        sqlite3_finalize(statement);
+        return {};
+    }
+    if (stepResult != SQLITE_ROW) {
+        const std::string message = sqlite3_errmsg(database_);
+        sqlite3_finalize(statement);
+        throw std::runtime_error(message);
+    }
+
+    std::optional<std::string> jsonText;
+    if (sqlite3_column_type(statement, 0) != SQLITE_NULL) {
+        const auto* text = reinterpret_cast<const char*>(sqlite3_column_text(statement, 0));
+        const int byteCount = sqlite3_column_bytes(statement, 0);
+        jsonText = std::string(text ? text : "", static_cast<std::size_t>(byteCount));
+    }
+    sqlite3_finalize(statement);
+
+    TaskTriggerAction taskAction;
+    taskAction.taskFound = true;
+    if (jsonText) taskAction.action = nlohmann::json::parse(*jsonText);
+    return taskAction;
 }
 
 void AppStore::SaveState(const nlohmann::json& state) {
@@ -499,7 +544,7 @@ void AppStore::SynchronizeNormalizedTables(const nlohmann::json& state) {
     }
 
     Execute("UPDATE routine_templates SET is_deleted = 1;");
-    Statement routineStatement(database_, "INSERT INTO routine_templates(id, name, project_id, priority_id, estimate_minutes, note, date_rule_json, workplace_id, nonworking_policy, fixed_start_time, is_deleted) VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, 0) ON CONFLICT(id) DO UPDATE SET name = excluded.name, project_id = excluded.project_id, priority_id = excluded.priority_id, estimate_minutes = excluded.estimate_minutes, note = excluded.note, date_rule_json = excluded.date_rule_json, workplace_id = excluded.workplace_id, nonworking_policy = excluded.nonworking_policy, fixed_start_time = excluded.fixed_start_time, is_deleted = 0;");
+    Statement routineStatement(database_, "INSERT INTO routine_templates(id, name, project_id, priority_id, estimate_minutes, note, date_rule_json, workplace_id, nonworking_policy, fixed_start_time, trigger_action_json, is_deleted) VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, 0) ON CONFLICT(id) DO UPDATE SET name = excluded.name, project_id = excluded.project_id, priority_id = excluded.priority_id, estimate_minutes = excluded.estimate_minutes, note = excluded.note, date_rule_json = excluded.date_rule_json, workplace_id = excluded.workplace_id, nonworking_policy = excluded.nonworking_policy, fixed_start_time = excluded.fixed_start_time, trigger_action_json = excluded.trigger_action_json, is_deleted = 0;");
     for (const auto& routine : routines) {
         routineStatement.BindInteger(1, IntegerValue(routine, "id"));
         routineStatement.BindText(2, TextValue(routine, "name"));
@@ -512,11 +557,12 @@ void AppStore::SynchronizeNormalizedTables(const nlohmann::json& state) {
         BindOptionalForeignKey(routineStatement, 8, routine.value("workplaceId", Json()), workplaceIds);
         routineStatement.BindText(9, TextValue(routine, "nonWorkingPolicy", "skip"));
         routineStatement.BindOptionalText(10, routine.value("fixedStartTime", Json()));
+        BindOptionalJson(routineStatement, 11, routine.value("triggerAction", Json()));
         routineStatement.Run();
     }
 
     Execute("UPDATE tasks SET is_deleted = 1;");
-    Statement taskStatement(database_, "INSERT INTO tasks(id, name, project_id, priority_id, estimate_minutes, note, is_deleted, routine_id, routine_scheduled_date, fixed_start_time, task_set_item_id) VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11) ON CONFLICT(id) DO UPDATE SET name = excluded.name, project_id = excluded.project_id, priority_id = excluded.priority_id, estimate_minutes = excluded.estimate_minutes, note = excluded.note, is_deleted = excluded.is_deleted, routine_id = excluded.routine_id, routine_scheduled_date = excluded.routine_scheduled_date, fixed_start_time = excluded.fixed_start_time, task_set_item_id = excluded.task_set_item_id;");
+    Statement taskStatement(database_, "INSERT INTO tasks(id, name, project_id, priority_id, estimate_minutes, note, is_deleted, routine_id, routine_scheduled_date, fixed_start_time, task_set_item_id, trigger_action_json) VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12) ON CONFLICT(id) DO UPDATE SET name = excluded.name, project_id = excluded.project_id, priority_id = excluded.priority_id, estimate_minutes = excluded.estimate_minutes, note = excluded.note, is_deleted = excluded.is_deleted, routine_id = excluded.routine_id, routine_scheduled_date = excluded.routine_scheduled_date, fixed_start_time = excluded.fixed_start_time, task_set_item_id = excluded.task_set_item_id, trigger_action_json = excluded.trigger_action_json;");
     Execute("DELETE FROM task_tags;");
     Statement taskTagStatement(database_, "INSERT OR IGNORE INTO task_tags(task_id, tag_id) VALUES(?1, ?2);");
     for (const auto& [key, task] : taskEntities.items()) {
@@ -538,6 +584,7 @@ void AppStore::SynchronizeNormalizedTables(const nlohmann::json& state) {
         const auto taskSetItemId = task.find("taskSetItemId");
         if (taskSetItemId == task.end() || taskSetItemId->is_null()) taskStatement.BindNull(11);
         else taskStatement.BindInteger(11, taskSetItemId->get<std::int64_t>());
+        BindOptionalJson(taskStatement, 12, task.value("triggerAction", Json()));
         taskStatement.Run();
         const auto taskTags = task.find("tags");
         if (taskTags != task.end() && taskTags->is_array()) {
@@ -614,7 +661,7 @@ void AppStore::SynchronizeNormalizedTables(const nlohmann::json& state) {
     Execute("UPDATE task_sets SET is_deleted = 1;");
     Execute("UPDATE task_set_items SET is_deleted = 1;");
     Statement taskSetStatement(database_, "INSERT INTO task_sets(id, name, is_deleted) VALUES(?1, ?2, 0) ON CONFLICT(id) DO UPDATE SET name = excluded.name, is_deleted = 0;");
-    Statement taskSetItemStatement(database_, "INSERT INTO task_set_items(id, task_set_id, name, project_id, priority_id, estimate_minutes, note, sort_order, fixed_start_time, is_deleted) VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, 0) ON CONFLICT(id) DO UPDATE SET task_set_id = excluded.task_set_id, name = excluded.name, project_id = excluded.project_id, priority_id = excluded.priority_id, estimate_minutes = excluded.estimate_minutes, note = excluded.note, sort_order = excluded.sort_order, fixed_start_time = excluded.fixed_start_time, is_deleted = 0;");
+    Statement taskSetItemStatement(database_, "INSERT INTO task_set_items(id, task_set_id, name, project_id, priority_id, estimate_minutes, note, sort_order, fixed_start_time, trigger_action_json, is_deleted) VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, 0) ON CONFLICT(id) DO UPDATE SET task_set_id = excluded.task_set_id, name = excluded.name, project_id = excluded.project_id, priority_id = excluded.priority_id, estimate_minutes = excluded.estimate_minutes, note = excluded.note, sort_order = excluded.sort_order, fixed_start_time = excluded.fixed_start_time, trigger_action_json = excluded.trigger_action_json, is_deleted = 0;");
     Statement clearTaskSetItemTagsStatement(database_, "DELETE FROM task_set_item_tags WHERE task_set_item_id = ?1;");
     Statement taskSetItemTagStatement(database_, "INSERT OR IGNORE INTO task_set_item_tags(task_set_item_id, tag_id) VALUES(?1, ?2);");
     for (const auto& taskSet : taskSets) {
@@ -634,6 +681,7 @@ void AppStore::SynchronizeNormalizedTables(const nlohmann::json& state) {
             taskSetItemStatement.BindText(7, TextValue(item, "note"));
             taskSetItemStatement.BindInteger(8, sortOrder++);
             taskSetItemStatement.BindOptionalText(9, item.value("fixedStartTime", Json()));
+            BindOptionalJson(taskSetItemStatement, 10, item.value("triggerAction", Json()));
             taskSetItemStatement.Run();
 
             clearTaskSetItemTagsStatement.BindInteger(1, itemId);

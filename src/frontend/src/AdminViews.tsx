@@ -6,6 +6,8 @@ import { FixedStartTimeField } from "./FixedStartTimeField";
 import { getFixedTimeValidationError } from "./fixedSchedule";
 import { EstimateUpdateDialog, type EstimateUpdateEntry } from "./EstimateUpdateDialog";
 import { useEstimateHistory } from "./estimateHistoryContext";
+import { TriggerActionField } from "./TriggerActionField";
+import { describeTriggerAction, normalizeTriggerAction, validateTriggerAction, type TriggerAction } from "./triggerAction";
 
 export type Project = {
   id: number;
@@ -46,6 +48,7 @@ export type RoutineTemplate = {
   workplaceId: string | null;
   nonWorkingPolicy: "skip" | "previous" | "next";
   fixedStartTime?: string | null;
+  triggerAction?: TriggerAction;
 };
 
 export const initialWorkplaces = ["職場", "自宅"];
@@ -459,7 +462,7 @@ export function RoutineManagementView({ routines, setRoutines, workplaces, delet
         <select value={dateFilter} onChange={(event) => setDateFilter(event.target.value)} aria-label="日付条件で絞り込み"><option value="all">すべての日付条件</option>{dateFilterOptions.map(({ value, label }) => <option key={value} value={value}>{label}</option>)}</select>
         <select value={workplaceFilter} onChange={(event) => setWorkplaceFilter(event.target.value)} aria-label="作業場所で絞り込み"><option value="all">すべての作業場所</option><option value="any">場所を問わない</option>{workplaces.map((place) => <option key={place} value={place}>{place}</option>)}</select>
       </div>
-      <div className="routine-table-wrap"><table className="routine-table"><thead><tr><th className="drag-column" aria-label="並べ替え" /><th className="task-name-column">タスクテンプレート</th><th className="task-note-column">メモ</th><th>見積時間</th><th>開始時刻</th><th>日付条件</th><th>作業場所</th><th>非稼働日の扱い</th><th>優先度</th><th>操作</th></tr></thead><tbody>
+      <div className="routine-table-wrap"><table className="routine-table"><thead><tr><th className="drag-column" aria-label="並べ替え" /><th className="task-name-column">タスクテンプレート</th><th className="task-note-column">メモ</th><th>見積時間</th><th>開始時刻</th><th>トリガー</th><th>日付条件</th><th>作業場所</th><th>非稼働日の扱い</th><th>優先度</th><th>操作</th></tr></thead><tbody>
         {filteredRoutines.map((routine) => {
           const dropPosition = routineDropIndicator?.routineId === routine.id ? routineDropIndicator.position : null;
           const estimateEntry = getEstimateEntry(routine);
@@ -470,6 +473,7 @@ export function RoutineManagementView({ routines, setRoutines, workplaces, delet
             <td className="task-note-column"><TaskNote note={routine.note} /></td>
             <td className="routine-estimate-cell"><strong>{routine.estimate}分</strong><small>{estimateEntry.sampleCount}件の実績</small><button type="button" disabled={!canUpdateEstimate} aria-label={`${routine.name}の見積時間を実績から更新`} title={canUpdateEstimate ? "直近20件の作業実績を反映します" : estimateEntry.candidateMinutes === null ? `${estimateEntry.sampleCount}/10件の実績が必要です` : "更新後の見積時間が現在値と同じです"} onClick={() => openEstimateUpdate([estimateEntry], `${routine.name}の見積時間を更新`)}>実績から更新</button></td>
             <td>{routine.fixedStartTime ?? <span className="muted-text">未設定</span>}</td>
+            <td><span className="trigger-action-summary" title={describeTriggerAction(routine.triggerAction)}>{describeTriggerAction(routine.triggerAction)}</span></td>
             <td><span className="routine-condition-pill">{dateRuleDescription(routine.dateRule)}</span></td>
             <td>{routine.workplaceId ? `${routine.workplaceId}${deletedWorkplaces.includes(routine.workplaceId) ? "（削除済み）" : ""}` : <span className="muted-text">場所を問わない</span>}</td>
             <td>{nonWorkingPolicyLabels[routine.nonWorkingPolicy]}</td>
@@ -532,8 +536,13 @@ function RoutineDialog({ routine, isCreating, projects, priorities, workplaces, 
       setError(fixedTimeError);
       return;
     }
+    const triggerValidationError = validateTriggerAction(draft.triggerAction);
+    if (triggerValidationError) {
+      setError(triggerValidationError);
+      return;
+    }
     setError("");
-    onSave({ ...draft, tags: tagInput.split(",").map((tag) => tag.trim()).filter(Boolean) });
+    onSave({ ...draft, tags: tagInput.split(",").map((tag) => tag.trim()).filter(Boolean), triggerAction: normalizeTriggerAction(draft.triggerAction) ?? undefined });
   };
 
   const dateRule = draft.dateRule;
@@ -555,6 +564,7 @@ function RoutineDialog({ routine, isCreating, projects, priorities, workplaces, 
     <div className="form-row"><label className="form-field"><span>プロジェクト</span><select value={draft.projectId} onChange={(event) => setDraft({ ...draft, projectId: Number(event.target.value) })}>{availableProjects.map((project) => <option key={project.id} value={project.id}>{project.name}{project.isEnded ? "（終了）" : ""}</option>)}</select></label><label className="form-field"><span>優先度</span><select value={draft.priorityId} onChange={(event) => setDraft({ ...draft, priorityId: Number(event.target.value) })}>{availablePriorities.map((priority) => <option key={priority.id} value={priority.id}>{priority.name}{priority.isDeleted ? "（削除済み）" : ""}</option>)}</select></label></div>
     <div className="form-row"><label className="form-field"><span>見積もり（分）</span><input type="number" min="1" value={draft.estimate} onChange={(event) => setDraft({ ...draft, estimate: Math.max(1, Number(event.target.value)) })} /></label><label className="form-field"><span>タグ <small>カンマ区切り</small></span><input value={tagInput} onChange={(event) => setTagInput(event.target.value)} placeholder="確認, 月次" /></label></div>
     <FixedStartTimeField value={draft.fixedStartTime} onChange={(fixedStartTime) => setDraft({ ...draft, fixedStartTime })} />
+    <TriggerActionField value={draft.triggerAction} onChange={(triggerAction) => { setDraft({ ...draft, triggerAction: triggerAction ?? undefined }); setError(""); }} />
     <label className="form-field"><span>備考（メモ）</span><textarea rows={2} value={draft.note} onChange={(event) => setDraft({ ...draft, note: event.target.value })} placeholder="タスクに引き継ぐメモ" /></label>
     <div className="form-section-title"><h3>適用条件</h3><span>日付条件は1つ設定できます</span></div>
     <label className="form-field"><span>日付条件</span><select value={draft.dateRule.type} onChange={(event) => setDateRuleType(event.target.value as RoutineDateRule["type"])}>{Object.entries(dateRuleLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>

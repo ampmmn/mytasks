@@ -7,7 +7,7 @@
 | 項目 | 内容 |
 | --- | --- |
 | データベースファイル | `%USERPROFILE%\.config\mytasks\data.sqlite3` |
-| 現行スキーマバージョン | 7（`PRAGMA user_version`） |
+| 現行スキーマバージョン | 9（`PRAGMA user_version`） |
 | テーブル数 | 20 |
 | 外部キー制約 | 接続時に `PRAGMA foreign_keys = ON` を設定 |
 
@@ -83,6 +83,7 @@ SQLiteの型は列に宣言された型を記載する。SQLiteは動的型付�
 | `routine_scheduled_date` | TEXT | NULL可 | ルーチン上の発生日（`YYYY-MM-DD`） |
 | `task_set_item_id` | INTEGER | NULL可、FK → `task_set_items.id`。スキーマv8で追加 | 作成元タスクセット項目。通常タスク・ルーチン由来タスクではNULL |
 | `fixed_start_time` | TEXT | NULL可。スキーマv7で追加 | 固定開始時刻 |
+| `trigger_action_json` | TEXT | NULL可。スキーマv9で追加 | 着手時に実行するトリガーアクションを表すJSON文字列 |
 
 #### `task_tags` — タスクとタグの関連
 
@@ -148,6 +149,7 @@ SQLiteの型は列に宣言された型を記載する。SQLiteは動的型付�
 | `nonworking_policy` | TEXT | NOT NULL | 該当日が非稼働日の場合の扱い |
 | `is_deleted` | INTEGER | NOT NULL、既定値 `0` | 論理削除状態 |
 | `fixed_start_time` | TEXT | NULL可。スキーマv7で追加 | 固定開始時刻 |
+| `trigger_action_json` | TEXT | NULL可。スキーマv9で追加 | ロード時に作成タスクへ引き継ぐトリガーアクションのJSON文字列 |
 
 #### `routine_tags` — ルーチンとタグの関連
 
@@ -186,6 +188,7 @@ SQLiteの型は列に宣言された型を記載する。SQLiteは動的型付�
 | `sort_order` | INTEGER | NOT NULL | セット内の表示順 |
 | `is_deleted` | INTEGER | NOT NULL、既定値 `0` | 論理削除状態 |
 | `fixed_start_time` | TEXT | NULL可。スキーマv7で追加 | 固定開始時刻 |
+| `trigger_action_json` | TEXT | NULL可。スキーマv9で追加 | ロード時に作成タスクへ引き継ぐトリガーアクションのJSON文字列 |
 
 #### `task_set_item_tags` — セット項目とタグの関連
 
@@ -327,6 +330,7 @@ erDiagram
         TEXT nonworking_policy
         INTEGER is_deleted
         TEXT fixed_start_time
+        TEXT trigger_action_json
     }
     tasks {
         INTEGER id PK
@@ -340,6 +344,7 @@ erDiagram
         TEXT routine_scheduled_date
         INTEGER task_set_item_id FK
         TEXT fixed_start_time
+        TEXT trigger_action_json
     }
     task_tags {
         INTEGER task_id PK, FK
@@ -392,6 +397,7 @@ erDiagram
         INTEGER sort_order
         INTEGER is_deleted
         TEXT fixed_start_time
+        TEXT trigger_action_json
     }
     task_set_item_tags {
         INTEGER task_set_item_id PK, FK
@@ -458,5 +464,6 @@ erDiagram
 - タスク・ルーチン・タスクセットなどの削除状態は主に `is_deleted` による論理削除で表す。`projects` は `is_ended` で終了状態を表す。
 - `task_assignments` はタスク本体と別に日付割当を管理する。タスクを別の日に移動しても、タスク本体のIDを維持する。
 - `task_executions` の `project_id` は実行記録に保持する任意項目で、`tasks.project_id` とは独立して参照する。
+- `trigger_action_json` はトリガーアクションを表すJSON文字列を保存する。URLの場合は `{"type":"url","url":"..."}`、コマンドの場合は `{"type":"command","command":"C:\\...","arguments":["..."]}` の形式とし、未設定時はNULLとする。
 - 外部キー列に個別のインデックスがあるとは限らない。追加インデックスは上記「インデックス」に列挙した3件。
-- 新規DBではテーブル作成後に移行処理も実行され、最終的に `PRAGMA user_version = 8` となる。
+- 新規DBではテーブル作成後に移行処理も実行され、最終的に `PRAGMA user_version = 9` となる。

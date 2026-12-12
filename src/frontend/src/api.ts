@@ -66,3 +66,7 @@ export function saveApplicationState(state: PersistedAppState) {
 export async function vacuumDatabase() {
   await request("/api/vacuum", "POST", {});
 }
+
+export async function triggerTask(taskId: number) {
+  await request(`/api/tasks/${taskId}/trigger`, "POST");
+}
