@@ -536,3 +536,31 @@ erDiagram
 - 外部キー列に個別のインデックスがあるとは限らない。追加インデックスは上記「インデックス」に列挙した5件。
 - `no_screen_lock_interrupt` は、スクリーンロック中に中断させない場合に `1`、中断させる場合に `0` を保存する。タスク・ルーチン・タスクセット項目で同じ意味を持つ。
 - 新規DBではテーブル作成後に移行処理も実行され、最終的に `PRAGMA user_version = 11` となる。
+
+## スキーマバージョン履歴
+
+`PRAGMA user_version` の値ごとの変更内容を記載する。マイグレーション処理は `src/app_store.cpp` の `InitializeSchema` に実装している。
+
+| バージョン | 変更内容 |
+| --- | --- |
+| 0 | 新規作成（未初期化）。テーブル作成後にバージョン11まで移行する。 |
+| 1 | 初期スキーマ。 |
+| 2 | `window_placement` テーブルを追加（ウィンドウの位置・サイズ・最大化状態）。 |
+| 3 | `task_sets`・`task_set_items`・`task_set_item_tags` を追加（タスクセット機能）。 |
+| 4 | `application_sessions` テーブルと `idx_application_sessions_started_at` インデックスを追加（起動セッション記録）。 |
+| 5 | `workplaces.marker_color` を追加（カレンダーの作業場所マーカー色）。 |
+| 6 | `projects.color` と `task_executions.project_id` を追加。 |
+| 7 | `tasks`・`routine_templates`・`task_set_items` に `fixed_start_time` を追加（開始時間固定型タスク）。 |
+| 8 | `tasks.task_set_item_id` を追加（タスクセット項目由来タスクの参照）。 |
+| 9 | `tasks`・`routine_templates`・`task_set_items` に `trigger_action_json` を追加（トリガーアクション）。 |
+| 10 | `backlog_buckets`・`backlog_bucket_items`・`task_backlog_moves` と `idx_backlog_bucket_items_bucket`・`idx_task_backlog_moves_task_date` を追加（バックログ機能）。 |
+| 11 | `tasks`・`routine_templates`・`task_set_items` に `no_screen_lock_interrupt` を追加（スクリーンロック中に中断しない設定）。 |
+
+### マイグレーションの仕様
+
+- 起動時に `PRAGMA user_version` を読み、11より大きい場合は「このデータベースのスキーマバージョンには対応していません」として起動を拒否する。DBのバージョンやデータは変更しない。
+- 不足しているテーブル・インデックスは `CREATE TABLE IF NOT EXISTS` / `CREATE INDEX IF NOT EXISTS` で最新定義のとおり作成する。
+- 既存テーブルへの列追加は、`if (schemaVersion < N)` を**累積的に**適用する。たとえばバージョン7のDBでは、v8・v9・v11の列追加ブロックが順に実行される。
+- 下限バージョンのチェックは設けていない。v2〜v4・v10 は新規テーブルの追加のみで、不足分は `CREATE TABLE IF NOT EXISTS` で補完されるため、v0〜v11のいずれからでもバージョン11へ移行できる。
+- 移行は一方通行で、一度バージョン11へ更新すると旧バージョンのアプリでは開けない。旧バージョンへ戻す可能性がある場合は、事前にデータベースファイルを退避する。
+- 自動テストでは、v0・v4・v5・v7・v12（未対応の将来版）からの移行を検証している（`tests/app_store_tests.cpp`）。
