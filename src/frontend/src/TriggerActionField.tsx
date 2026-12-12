@@ -1,12 +1,15 @@
+import type { Ref } from "react";
+
 import { createTriggerActionForType, getTriggerActionType, type TriggerAction, type TriggerActionType } from "./triggerAction";
 
 type TriggerActionFieldProps = {
   value: TriggerAction | null | undefined;
   onChange: (action: TriggerAction | null) => void;
   disabled?: boolean;
+  selectRef?: Ref<HTMLSelectElement>;
 };
 
-export function TriggerActionField({ value, onChange, disabled = false }: TriggerActionFieldProps) {
+export function TriggerActionField({ value, onChange, disabled = false, selectRef }: TriggerActionFieldProps) {
   const type = getTriggerActionType(value);
 
   const updateUrl = (url: string) => {
@@ -41,6 +44,7 @@ export function TriggerActionField({ value, onChange, disabled = false }: Trigge
     <label className="form-field">
       <span>実行内容</span>
       <select
+        ref={selectRef}
         value={type}
         onChange={(event) => onChange(createTriggerActionForType(event.target.value as TriggerActionType))}
         aria-label="トリガーアクションの種別"
