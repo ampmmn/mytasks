@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { getMenuViewForShortcut, isHideCompletedToggleShortcut, shouldDelegateBacklogShortcut, shouldResetDateToToday } from "../.test-build/viewShortcuts.js";
+import { getInsertPositionForShortcut, getMenuViewForShortcut, isHideCompletedToggleShortcut, shouldDelegateBacklogShortcut, shouldResetDateToToday } from "../.test-build/viewShortcuts.js";
 
 test("gに続くキーが対応するメニュー画面を返す", () => {
   assert.deepEqual([
@@ -50,4 +50,15 @@ test("他画面からgtで戻る場合や当日移動以外の遷移では日付
   assert.equal(shouldResetDateToToday("今日のタスク", false), false);
   assert.equal(shouldResetDateToToday("レポート", true), false);
   assert.equal(shouldResetDateToToday(null, true), false);
+});
+
+test("oは現在行の下(after)、Shift+Oは現在行の上(before)に挿入する", () => {
+  assert.equal(getInsertPositionForShortcut("o", false), "after");
+  assert.equal(getInsertPositionForShortcut("o", true), "before");
+});
+
+test("o以外のキーはタスク挿入ショートカットと判定しない", () => {
+  assert.equal(getInsertPositionForShortcut("x", false), null);
+  assert.equal(getInsertPositionForShortcut("x", true), null);
+  assert.equal(getInsertPositionForShortcut("r", true), null);
 });
