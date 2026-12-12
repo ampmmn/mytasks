@@ -20,7 +20,7 @@ import { getEstimateHistoryCandidates, type EstimateHistoryCandidate } from "./e
 import { EstimateHistoryProvider } from "./estimateHistoryContext";
 import { TriggerActionField } from "./TriggerActionField";
 import { TaskDialogTabBar } from "./TaskDialogTabBar";
-import { type TaskDialogTab } from "./taskDialogTabs";
+import { getTaskDialogFocusForKey, type TaskDialogFocus, type TaskDialogTab } from "./taskDialogTabs";
 import { cloneTriggerAction, describeTriggerAction, getTriggerActionTypeLabel, normalizeTriggerAction, validateTriggerAction, type TriggerAction } from "./triggerAction";
 
 type Status = "未着手" | "作業中" | "中断" | "完了";
@@ -230,7 +230,7 @@ function App() {
   const [isRoutineLoadOpen, setIsRoutineLoadOpen] = useState(false);
   const [isTagManagerOpen, setIsTagManagerOpen] = useState(false);
   const [isProjectManagerOpen, setIsProjectManagerOpen] = useState(false);
-  const [dialogFocus, setDialogFocus] = useState<"name" | "tags">("name");
+  const [dialogFocus, setDialogFocus] = useState<TaskDialogFocus>("name");
   const [insertPosition, setInsertPosition] = useState<{ taskId: number | null; position: "before" | "after" } | null>(null);
   const [draggedTaskId, setDraggedTaskId] = useState<number | null>(null);
   const [taskDropIndicator, setTaskDropIndicator] = useState<{ taskId: number; position: DropPosition } | null>(null);
@@ -241,7 +241,7 @@ function App() {
   const taskPanelRef = useRef<HTMLElement>(null);
   const selectedRowRef = useRef<HTMLTableRowElement>(null);
   const scrollModeRef = useRef<"page-top" | null>(null);
-  const pendingShortcutRef = useRef<{ key: "g" | "d" | "z"; timeout: number; suppressDouble?: boolean } | null>(null);
+  const pendingShortcutRef = useRef<{ key: "g" | "d" | "z" | "t"; timeout: number; suppressDouble?: boolean } | null>(null);
   const persistenceAvailableRef = useRef(false);
   const [persistenceReady, setPersistenceReady] = useState(false);
   const [isPersistentApplication, setIsPersistentApplication] = useState(false);
@@ -1035,7 +1035,7 @@ function App() {
     setDialogFocus("name");
   };
 
-  const openTaskEditor = (task: TaskEntry, focus: "name" | "tags" = "name") => {
+  const openTaskEditor = (task: TaskEntry, focus: TaskDialogFocus = "name") => {
     setEditingTask(taskEntities[task.id] ?? task);
     setIsCreating(false);
     setInsertPosition(null);
@@ -1143,6 +1143,20 @@ function App() {
       if (pendingShortcutRef.current) {
         const pendingShortcut = pendingShortcutRef.current;
         clearPendingShortcut();
+        // tプレフィックスの2キー目を解決する。ttを含むためダブルキー判定より前に処理する。
+        if (pendingShortcut.key === "t" && !event.shiftKey) {
+          if (key === "l") {
+            if (activeView === "今日のタスク" && canLoadTaskTemplates) openRoutineLoad();
+            event.preventDefault();
+            return;
+          }
+          const focus = getTaskDialogFocusForKey(key);
+          if (focus && selectedTask && !isReadOnly) {
+            openTaskEditor(selectedTask, focus);
+            event.preventDefault();
+          }
+          return;
+        }
         if (key === pendingShortcut.key && !event.shiftKey) {
           event.preventDefault();
           if (pendingShortcut.key === "g" && activeView === "今日のタスク" && visibleTasks.length > 0) {
@@ -1195,6 +1209,15 @@ function App() {
 
       if (activeView !== "今日のタスク") {
         clearPendingShortcut();
+        return;
+      }
+
+      if (key === "t" && !event.shiftKey && !isReadOnly) {
+        pendingShortcutRef.current = {
+          key: "t",
+          timeout: window.setTimeout(() => { pendingShortcutRef.current = null; }, 800),
+        };
+        event.preventDefault();
         return;
       }
 
@@ -1304,12 +1327,6 @@ function App() {
         return;
       }
 
-      if (key === "t" && selectedTask && !isReadOnly) {
-        openTaskEditor(selectedTask, "tags");
-        event.preventDefault();
-        return;
-      }
-
       if (key === "e" && selectedTask) {
         openTaskEditor(selectedTask);
         event.preventDefault();
@@ -1330,7 +1347,7 @@ function App() {
 
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [activeView, canReorderTaskList, changeDate, currentTime, deferTaskToTomorrow, deleteTask, editingTask, isCreating, isHelpOpen, isPersistentApplication, isProjectManagerOpen, isReadOnly, isRoutineLoadOpen, isTagManagerOpen, movePastTaskToToday, openNewTask, openRoutineLoad, openTaskAtPosition, openTaskEditor, pauseTask, selectedDate, selectedTask, selectedTaskId, startTask, visibleTasks]);
+  }, [activeView, canLoadTaskTemplates, canReorderTaskList, changeDate, currentTime, deferTaskToTomorrow, deleteTask, editingTask, isCreating, isHelpOpen, isPersistentApplication, isProjectManagerOpen, isReadOnly, isRoutineLoadOpen, isTagManagerOpen, movePastTaskToToday, openNewTask, openRoutineLoad, openTaskAtPosition, openTaskEditor, pauseTask, selectedDate, selectedTask, selectedTaskId, startTask, visibleTasks]);
 
   const allTags = Array.from(new Set([
     ...Object.values(taskEntities).filter((task) => !task.isDeleted).flatMap((task) => task.tags),
@@ -1706,7 +1723,7 @@ type TaskDialogProps = {
   executions: TaskExecution[];
   isCreating: boolean;
   isReadOnlyView: boolean;
-  initialFocus: "name" | "tags";
+  initialFocus: TaskDialogFocus;
   projects: Project[];
   priorities: PriorityEntry[];
   onSave: (task: Task) => void;
@@ -1719,9 +1736,13 @@ function TaskDialog({ task, status, executions, isCreating, isReadOnlyView, init
   const [tagInput, setTagInput] = useState(task.tags.join(", "));
   const [fixedTimeError, setFixedTimeError] = useState("");
   const [triggerActionError, setTriggerActionError] = useState("");
-  const [activeTab, setActiveTab] = useState<TaskDialogTab>("basic");
+  const [activeTab, setActiveTab] = useState<TaskDialogTab>(initialFocus === "trigger" ? "trigger" : "basic");
   const nameInputRef = useRef<HTMLInputElement>(null);
   const tagInputRef = useRef<HTMLInputElement>(null);
+  const estimateInputRef = useRef<HTMLInputElement>(null);
+  const prioritySelectRef = useRef<HTMLSelectElement>(null);
+  const noteInputRef = useRef<HTMLTextAreaElement>(null);
+  const triggerSelectRef = useRef<HTMLSelectElement>(null);
   const closeButtonRef = useRef<HTMLButtonElement>(null);
   const availableProjects = projects.filter((project) => !project.isEnded || project.id === task.projectId);
   const availablePriorities = [...priorities].filter((priority) => !priority.isDeleted || priority.id === task.priorityId).sort((left, right) => left.sortOrder - right.sortOrder);
@@ -1731,6 +1752,10 @@ function TaskDialog({ task, status, executions, isCreating, isReadOnlyView, init
   useEffect(() => {
     if (isReadOnlyView) closeButtonRef.current?.focus();
     else if (initialFocus === "tags") tagInputRef.current?.focus();
+    else if (initialFocus === "estimate") estimateInputRef.current?.focus();
+    else if (initialFocus === "priority") prioritySelectRef.current?.focus();
+    else if (initialFocus === "note") noteInputRef.current?.focus();
+    else if (initialFocus === "trigger") triggerSelectRef.current?.focus();
     else nameInputRef.current?.focus();
   }, [initialFocus, isReadOnlyView]);
 
@@ -1774,12 +1799,12 @@ function TaskDialog({ task, status, executions, isCreating, isReadOnlyView, init
     <TaskDialogTabBar idPrefix="task-dialog" activeTab={activeTab} onChange={setActiveTab} label="タスク設定" triggerConfigured={Boolean(draft.triggerAction)} />
     <div className="task-dialog-tab-panel" role="tabpanel" id="task-dialog-panel-basic" aria-labelledby="task-dialog-tab-basic" tabIndex={0} hidden={activeTab !== "basic"}>
       <label className="form-field"><span>タスク名 {!isReadOnlyView && <i>*</i>}</span><input ref={nameInputRef} required={!isReadOnlyView} readOnly={isReadOnlyView} value={draft.name} onChange={(event) => setDraft({ ...draft, name: event.target.value })} onInvalid={() => { setActiveTab("basic"); requestAnimationFrame(() => nameInputRef.current?.focus()); }} placeholder="例：資料を作成する" /></label>
-      <div className="form-row"><label className="form-field"><span>プロジェクト</span><select disabled={isReadOnlyView} value={draft.projectId} onChange={(event) => setDraft({ ...draft, projectId: Number(event.target.value) })}>{availableProjects.map((project) => <option key={project.id} value={project.id}>{project.name}{project.isEnded ? "（終了）" : ""}</option>)}</select></label><label className="form-field"><span>優先度</span><select disabled={isReadOnlyView} value={draft.priorityId} onChange={(event) => setDraft({ ...draft, priorityId: Number(event.target.value) })}>{availablePriorities.map((priority) => <option key={priority.id} value={priority.id}>{priority.name}{priority.isDeleted ? "（削除済み）" : ""}</option>)}</select></label></div>
-      <div className="form-row"><label className="form-field"><span>見積もり（分）</span><input type="number" min="1" disabled={isReadOnlyView} value={draft.estimate} onChange={(event) => setDraft({ ...draft, estimate: Number(event.target.value) })} onInvalid={(event) => { setActiveTab("basic"); const input = event.currentTarget; requestAnimationFrame(() => input.focus()); }} /></label><label className="form-field"><span>状態</span><input value={status} readOnly /></label></div>
+      <div className="form-row"><label className="form-field"><span>プロジェクト</span><select disabled={isReadOnlyView} value={draft.projectId} onChange={(event) => setDraft({ ...draft, projectId: Number(event.target.value) })}>{availableProjects.map((project) => <option key={project.id} value={project.id}>{project.name}{project.isEnded ? "（終了）" : ""}</option>)}</select></label><label className="form-field"><span>優先度</span><select ref={prioritySelectRef} disabled={isReadOnlyView} value={draft.priorityId} onChange={(event) => setDraft({ ...draft, priorityId: Number(event.target.value) })}>{availablePriorities.map((priority) => <option key={priority.id} value={priority.id}>{priority.name}{priority.isDeleted ? "（削除済み）" : ""}</option>)}</select></label></div>
+      <div className="form-row"><label className="form-field"><span>見積もり（分）</span><input ref={estimateInputRef} type="number" min="1" disabled={isReadOnlyView} value={draft.estimate} onChange={(event) => setDraft({ ...draft, estimate: Number(event.target.value) })} onInvalid={(event) => { setActiveTab("basic"); const input = event.currentTarget; requestAnimationFrame(() => input.focus()); }} /></label><label className="form-field"><span>状態</span><input value={status} readOnly /></label></div>
       <FixedStartTimeField value={draft.fixedStartTime} disabled={isReadOnlyView} onChange={(fixedStartTime) => { setDraft({ ...draft, fixedStartTime }); setFixedTimeError(""); }} />
       {fixedTimeError && <p className="task-form-error" role="alert">{fixedTimeError}</p>}
       <label className="form-field"><span>タグ <small>カンマ区切り</small></span><input ref={tagInputRef} readOnly={isReadOnlyView} value={tagInput} onChange={(event) => setTagInput(event.target.value)} placeholder="設計, 集中" /></label>
-      <label className="form-field"><span>備考（メモ）</span><textarea rows={2} readOnly={isReadOnlyView} value={draft.note} onChange={(event) => setDraft({ ...draft, note: event.target.value })} placeholder="タスクの補足情報" /></label>
+      <label className="form-field"><span>備考（メモ）</span><textarea ref={noteInputRef} rows={2} readOnly={isReadOnlyView} value={draft.note} onChange={(event) => setDraft({ ...draft, note: event.target.value })} placeholder="タスクの補足情報" /></label>
       {!isCreating && <section className="task-execution-history" aria-label="実行履歴">
         <h3>実行履歴</h3>
         {executionHistory.length > 0 ? <ol className="task-execution-list">{executionHistory.map((execution) => <li className="task-execution-row" key={execution.id}>
@@ -1790,7 +1815,7 @@ function TaskDialog({ task, status, executions, isCreating, isReadOnlyView, init
       </section>}
     </div>
     <div className="task-dialog-tab-panel" role="tabpanel" id="task-dialog-panel-trigger" aria-labelledby="task-dialog-tab-trigger" tabIndex={0} hidden={activeTab !== "trigger"}>
-      <TriggerActionField value={draft.triggerAction} disabled={isReadOnlyView} onChange={(triggerAction) => { setDraft({ ...draft, triggerAction: triggerAction ?? undefined }); setTriggerActionError(""); }} />
+      <TriggerActionField selectRef={triggerSelectRef} value={draft.triggerAction} disabled={isReadOnlyView} onChange={(triggerAction) => { setDraft({ ...draft, triggerAction: triggerAction ?? undefined }); setTriggerActionError(""); }} />
       {triggerActionError && <p className="task-form-error" role="alert">{triggerActionError}</p>}
     </div>
     <div className="dialog-footer">{!isReadOnlyView && onDelete && <button type="button" className="delete-button" onClick={() => { onDelete(task); onClose(); }}>削除</button>}<span className="required-note">{isReadOnlyView ? "過去日のタスク情報を表示しています" : <>{onDelete ? null : <><i>*</i> 必須項目 ・ </>}メモ：Enterで改行／Ctrl+Enterで確定（その他はEnterで確定）</>}</span><div>{isReadOnlyView ? <button type="button" className="cancel-button" onClick={onClose}>閉じる</button> : <><button type="button" className="cancel-button" onClick={onClose}>キャンセル</button><button type="submit" className="primary-button">{isCreating ? "追加する" : "変更を保存"}</button></>}</div></div>
@@ -1983,8 +2008,13 @@ function ShortcutHelpDialog({ routineLoadShortcut, onClose }: { routineLoadShort
     ["o", "選択行の前に挿入（未選択時は追加）"],
     ["Shift+O", "選択行の後に挿入（未選択時は追加）"],
     ["r", "タスク名を編集"],
+    ["tl", "選択日のルーチンタスク／タスクセットをロード"],
+    ["te", "見積もり時間を編集"],
+    ["tp", "優先度を編集"],
+    ["ta", "トリガーアクションを編集"],
+    ["tm", "備考（メモ）を編集"],
+    ["tt", "タグを編集"],
     ["?", "このヘルプを表示"],
-    ["t", "タグを編集"],
     ["d", "選択中の作業中タスクを即時完了"],
     ["dd", "現在行のタスクを削除（作業中を除く）"],
     ["e", "タスクの詳細を編集"],
