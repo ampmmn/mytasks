@@ -109,6 +109,7 @@
   </ItemGroup>
   <ItemGroup>
     <ResourceCompile Include="generated\frontend_resources.rc" />
+    <ResourceCompile Include="mytasks.rc" />
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
   <Target Name="BuildFrontend" BeforeTargets="PrepareForBuild">

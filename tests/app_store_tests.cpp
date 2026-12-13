@@ -1002,7 +1002,7 @@ void RunNoteSearchTest() {
     {
         sqlite3* database = nullptr;
         if (sqlite3_open16(databasePath.c_str(), &database) != SQLITE_OK) throw std::runtime_error("メモ検索の移行テスト用DBを開けません。");
-        ExecuteSql(database, "DROP TRIGGER IF EXISTS task_notes_fts_ai; DROP TRIGGER IF EXISTS task_notes_fts_ad; DROP TRIGGER IF EXISTS task_notes_fts_au; DROP TABLE task_notes_fts; PRAGMA user_version = 13;");
+        ExecuteSql(database, "DROP TRIGGER IF EXISTS task_notes_fts_ai; DROP TRIGGER IF EXISTS task_notes_fts_ad; DROP TRIGGER IF EXISTS task_notes_fts_au; DROP TABLE task_notes_fts; ALTER TABLE projects DROP COLUMN sort_order; PRAGMA user_version = 13;");
         sqlite3_close(database);
     }
 
