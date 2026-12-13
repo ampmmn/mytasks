@@ -89,9 +89,10 @@
     <ClCompile Include="http_server.cpp" />
     <ClCompile Include="trigger_action.cpp" />
     <ClCompile Include="external_editor.cpp" />
+    <ClCompile Include="note_search.cpp" />
     <ClCompile Include="third_party\sqlite\sqlite3.c">
       <CompileAs>CompileAsC</CompileAs>
-      <PreprocessorDefinitions>SQLITE_THREADSAFE=1;SQLITE_DEFAULT_MEMSTATUS=0;SQLITE_DQS=0;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <PreprocessorDefinitions>SQLITE_THREADSAFE=1;SQLITE_DEFAULT_MEMSTATUS=0;SQLITE_DQS=0;SQLITE_ENABLE_FTS5=1;%(PreprocessorDefinitions)</PreprocessorDefinitions>
     </ClCompile>
   </ItemGroup>
   <ItemGroup>
@@ -99,6 +100,7 @@
     <ClInclude Include="http_server.h" />
     <ClInclude Include="trigger_action.h" />
     <ClInclude Include="external_editor.h" />
+    <ClInclude Include="note_search.h" />
     <ClInclude Include="generated\frontend_resources.h" />
     <ClInclude Include="third_party\sqlite\sqlite3.h" />
     <ClInclude Include="third_party\nlohmann\json.hpp" />

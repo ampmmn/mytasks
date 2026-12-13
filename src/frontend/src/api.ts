@@ -86,3 +86,13 @@ export async function vacuumDatabase() {
 export async function triggerTask(taskId: number) {
   await request(`/api/tasks/${taskId}/trigger`, "POST");
 }
+
+export type TaskNoteSearchResponse = {
+  taskIds: number[];
+};
+
+export async function searchTaskNotes(keyword: string) {
+  await pendingSave.catch(() => undefined);
+  const response = await request("/api/tasks/note-search", "POST", { keyword });
+  return await response.json() as TaskNoteSearchResponse;
+}

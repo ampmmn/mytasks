@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <optional>
 #include <string>
+#include <vector>
 
 #include "third_party/nlohmann/json.hpp"
 #include "third_party/sqlite/sqlite3.h"
@@ -33,6 +34,7 @@ public:
 
     std::optional<nlohmann::json> LoadState();
     nlohmann::json LoadSettings();
+    std::vector<std::int64_t> SearchTaskNoteIds(const std::string& keyword);
     void SaveState(const nlohmann::json& state);
     TaskTriggerAction LoadTaskTriggerAction(std::int64_t taskId);
     std::int64_t StartApplicationSession();

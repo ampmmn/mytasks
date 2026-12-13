@@ -12,6 +12,7 @@
 #include <unordered_map>
 
 #include "generated/frontend_resources.h"
+#include "note_search.h"
 #include "trigger_action.h"
 
 namespace {
@@ -310,6 +311,40 @@ void HttpServer::HandleClient(SOCKET client) {
             }
             store_.Vacuum();
             SendResponse(client, 204, "No Content", "application/json; charset=utf-8", {});
+            return;
+        }
+
+        if (path == "/api/tasks/note-search" && request.method == "POST") {
+            if (request.body.size() > 8 * 1024) {
+                SendResponse(client, 413, "Payload Too Large", "application/json; charset=utf-8", JsonError("リクエストが大きすぎます。"));
+                return;
+            }
+            if (!HasValidSession(request, sessionToken_)) {
+                SendResponse(client, 403, "Forbidden", "application/json; charset=utf-8", JsonError("セッションが無効です。"));
+                return;
+            }
+            const auto body = nlohmann::json::parse(request.body, nullptr, false);
+            if (!body.is_object()) {
+                SendResponse(client, 400, "Bad Request", "application/json; charset=utf-8", JsonError("検索条件の形式が不正です。"));
+                return;
+            }
+            const auto keywordField = body.find("keyword");
+            if (keywordField == body.end() || !keywordField->is_string()) {
+                SendResponse(client, 400, "Bad Request", "application/json; charset=utf-8", JsonError("キーワードを指定してください。"));
+                return;
+            }
+            const auto keyword = keywordField->get<std::string>();
+            if (keyword.size() > 4096) {
+                SendResponse(client, 400, "Bad Request", "application/json; charset=utf-8", JsonError("キーワードが長すぎます。"));
+                return;
+            }
+            if (BuildNoteSearchMatchQuery(keyword).empty()) {
+                SendResponse(client, 400, "Bad Request", "application/json; charset=utf-8", JsonError("キーワードを入力してください。"));
+                return;
+            }
+            const auto taskIds = store_.SearchTaskNoteIds(keyword);
+            const auto responseBody = nlohmann::json{{"taskIds", taskIds}}.dump();
+            SendResponse(client, 200, "OK", "application/json; charset=utf-8", responseBody);
             return;
         }
 

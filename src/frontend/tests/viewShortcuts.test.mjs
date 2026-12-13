@@ -1,18 +1,35 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { canChangeDateWithShortcut, getInsertPositionForShortcut, getMenuViewForShortcut, isHideCompletedToggleShortcut, shouldDelegateBacklogShortcut, shouldMoveReportToToday, shouldResetDateToToday } from "../.test-build/viewShortcuts.js";
+import { canChangeDateWithShortcut, getInsertPositionForShortcut, getMenuViewForShortcut, isHideCompletedToggleShortcut, primaryNavigationItems, shouldDelegateBacklogShortcut, shouldMoveReportToToday, shouldResetDateToToday } from "../.test-build/viewShortcuts.js";
+
+test("メインメニューはバックログの下に検索を表示し、絵文字を使わない", () => {
+  assert.deepEqual(
+    primaryNavigationItems.map((item) => [item.view, item.icon]),
+    [
+      ["今日のタスク", "▦"],
+      ["バックログ", "◫"],
+      ["検索", "⌕"],
+      ["レポート", "▥"],
+      ["カレンダー", "▦"],
+      ["ルーチンタスク", "↻"],
+      ["タスクセット", "▤"],
+      ["アプリ設定", "⚙"],
+    ],
+  );
+});
 
 test("gに続くキーが対応するメニュー画面を返す", () => {
   assert.deepEqual([
     getMenuViewForShortcut("g", "t"),
+    getMenuViewForShortcut("g", "f"),
     getMenuViewForShortcut("g", "r"),
     getMenuViewForShortcut("g", "c"),
     getMenuViewForShortcut("g", "u"),
     getMenuViewForShortcut("g", "s"),
     getMenuViewForShortcut("g", "b"),
     getMenuViewForShortcut("g", "a"),
-  ], ["今日のタスク", "レポート", "カレンダー", "ルーチンタスク", "タスクセット", "バックログ", "アプリ設定"]);
+  ], ["今日のタスク", "検索", "レポート", "カレンダー", "ルーチンタスク", "タスクセット", "バックログ", "アプリ設定"]);
 });
 
 test("未登録のキー列やg以外のキー列は画面遷移しない", () => {

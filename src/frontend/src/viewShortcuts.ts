@@ -1,7 +1,25 @@
-export type MenuView = "今日のタスク" | "レポート" | "カレンダー" | "ルーチンタスク" | "タスクセット" | "バックログ" | "アプリ設定";
+export type MenuView = "今日のタスク" | "検索" | "レポート" | "カレンダー" | "ルーチンタスク" | "タスクセット" | "バックログ" | "アプリ設定";
+
+export type PrimaryNavigationItem = {
+  view: MenuView;
+  icon: string;
+};
+
+// 左メニューの表示順とアイコン。検索は他の項目に合わせて絵文字を使わない。
+export const primaryNavigationItems: readonly PrimaryNavigationItem[] = [
+  { view: "今日のタスク", icon: "▦" },
+  { view: "バックログ", icon: "◫" },
+  { view: "検索", icon: "⌕" },
+  { view: "レポート", icon: "▥" },
+  { view: "カレンダー", icon: "▦" },
+  { view: "ルーチンタスク", icon: "↻" },
+  { view: "タスクセット", icon: "▤" },
+  { view: "アプリ設定", icon: "⚙" },
+];
 
 const menuViewsByShortcut: Record<string, MenuView> = {
   t: "今日のタスク",
+  f: "検索",
   r: "レポート",
   c: "カレンダー",
   u: "ルーチンタスク",

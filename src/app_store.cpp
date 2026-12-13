@@ -6,6 +6,8 @@
 #include <unordered_map>
 #include <vector>
 
+#include "note_search.h"
+
 namespace {
 
 using Json = nlohmann::json;
@@ -237,6 +239,7 @@ AppStore::AppStore(const std::filesystem::path& databasePath) {
     try {
         sqlite3_busy_timeout(database_, 5000);
         Execute("PRAGMA foreign_keys = ON;");
+        RegisterNoteSearchTokenizer(database_);
         InitializeSchema();
     } catch (...) {
         sqlite3_close(database_);
@@ -272,7 +275,7 @@ void AppStore::InitializeSchema() {
     }
     const int schemaVersion = sqlite3_column_int(versionStatement, 0);
     sqlite3_finalize(versionStatement);
-    if (schemaVersion > 13) {
+    if (schemaVersion > 14) {
         throw std::runtime_error("このデータベースのスキーマバージョンには対応していません。");
     }
 
@@ -432,6 +435,22 @@ void AppStore::InitializeSchema() {
             started_at TEXT NOT NULL,
             ended_at TEXT
         );
+        CREATE VIRTUAL TABLE IF NOT EXISTS task_notes_fts USING fts5(
+            note,
+            content='tasks',
+            content_rowid='id',
+            tokenize='note_bigram'
+        );
+        CREATE TRIGGER IF NOT EXISTS task_notes_fts_ai AFTER INSERT ON tasks BEGIN
+            INSERT INTO task_notes_fts(rowid, note) VALUES (new.id, new.note);
+        END;
+        CREATE TRIGGER IF NOT EXISTS task_notes_fts_ad AFTER DELETE ON tasks BEGIN
+            INSERT INTO task_notes_fts(task_notes_fts, rowid, note) VALUES ('delete', old.id, old.note);
+        END;
+        CREATE TRIGGER IF NOT EXISTS task_notes_fts_au AFTER UPDATE ON tasks BEGIN
+            INSERT INTO task_notes_fts(task_notes_fts, rowid, note) VALUES ('delete', old.id, old.note);
+            INSERT INTO task_notes_fts(rowid, note) VALUES (new.id, new.note);
+        END;
         CREATE INDEX IF NOT EXISTS idx_task_executions_task_date ON task_executions(task_id, work_date);
         CREATE INDEX IF NOT EXISTS idx_task_deferrals_task_dates ON task_deferrals(task_id, from_date, to_date);
         CREATE INDEX IF NOT EXISTS idx_backlog_bucket_items_bucket ON backlog_bucket_items(bucket_id, sort_order);
@@ -469,7 +488,10 @@ void AppStore::InitializeSchema() {
         if (schemaVersion < 13) {
             MigrateLegacyPreferences(database_);
         }
-        Execute("PRAGMA user_version = 13;");
+        if (schemaVersion < 14) {
+            Execute("INSERT INTO task_notes_fts(task_notes_fts) VALUES('rebuild');");
+        }
+        Execute("PRAGMA user_version = 14;");
         Execute("COMMIT;");
     } catch (...) {
         try { Execute("ROLLBACK;"); } catch (...) {}
@@ -524,6 +546,42 @@ nlohmann::json AppStore::LoadSettings() {
     }
     sqlite3_finalize(statement);
     return settings;
+}
+
+std::vector<std::int64_t> AppStore::SearchTaskNoteIds(const std::string& keyword) {
+    const auto matchQuery = BuildNoteSearchMatchQuery(keyword);
+    if (matchQuery.empty()) return {};
+
+    sqlite3_stmt* statement = nullptr;
+    if (sqlite3_prepare_v2(
+            database_,
+            "SELECT t.id FROM task_notes_fts JOIN tasks t ON t.id = task_notes_fts.rowid "
+            "WHERE task_notes_fts MATCH ?1 AND t.is_deleted = 0 "
+            "ORDER BY bm25(task_notes_fts), t.id LIMIT 5000;",
+            -1,
+            &statement,
+            nullptr) != SQLITE_OK) {
+        throw std::runtime_error(sqlite3_errmsg(database_));
+    }
+    if (sqlite3_bind_text(statement, 1, matchQuery.c_str(), static_cast<int>(matchQuery.size()), SQLITE_TRANSIENT) != SQLITE_OK) {
+        const std::string message = sqlite3_errmsg(database_);
+        sqlite3_finalize(statement);
+        throw std::runtime_error(message);
+    }
+
+    std::vector<std::int64_t> taskIds;
+    while (true) {
+        const int result = sqlite3_step(statement);
+        if (result == SQLITE_DONE) break;
+        if (result != SQLITE_ROW) {
+            const std::string message = sqlite3_errmsg(database_);
+            sqlite3_finalize(statement);
+            throw std::runtime_error(message);
+        }
+        taskIds.push_back(sqlite3_column_int64(statement, 0));
+    }
+    sqlite3_finalize(statement);
+    return taskIds;
 }
 
 AppStore::TaskTriggerAction AppStore::LoadTaskTriggerAction(std::int64_t taskId) {
