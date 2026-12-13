@@ -7,7 +7,7 @@
 | 項目 | 内容 |
 | --- | --- |
 | データベースファイル | `%USERPROFILE%\.config\mytasks\data.sqlite3` |
-| 現行スキーマバージョン | 14（`PRAGMA user_version`） |
+| 現行スキーマバージョン | 15（`PRAGMA user_version`） |
 | テーブル数 | 23（通常テーブル）＋FTS5仮想テーブル |
 | 外部キー制約 | 接続時に `PRAGMA foreign_keys = ON` を設定 |
 
@@ -21,7 +21,7 @@ SQLiteの型は列に宣言された型を記載する。SQLiteは動的型付�
 
 #### `projects` — プロジェクト
 
-プロジェクト名や説明、終了状態、表示色を保持する。終了は論理的に管理する。
+プロジェクト名や説明、終了状態、表示色、表示順を保持する。終了は論理的に管理する。
 
 | 列 | 型 | 制約・既定値 | 用途 |
 | --- | --- | --- | --- |
@@ -30,6 +30,7 @@ SQLiteの型は列に宣言された型を記載する。SQLiteは動的型付�
 | `description` | TEXT | NOT NULL、既定値 `''` | 説明 |
 | `is_ended` | INTEGER | NOT NULL、既定値 `0` | 終了状態 |
 | `color` | TEXT | NULL可、CHECK: NULLまたは `violet` / `blue` / `orange` / `green` / `teal` / `red` / `pink` / `gray` | プロジェクトの表示色。スキーマv6で追加 |
+| `sort_order` | INTEGER | NOT NULL、既定値 `0` | 左ペインなどでの表示順。スキーマv15で追加 |
 
 #### `priorities` — 優先度
 
@@ -346,6 +347,7 @@ erDiagram
         TEXT description
         INTEGER is_ended
         TEXT color
+        INTEGER sort_order
     }
     priorities {
         INTEGER id PK
@@ -543,7 +545,7 @@ erDiagram
 - `task_backlog_moves` は日付一覧からバックログへの移動通知に使用する。同日中にタスク一覧へ戻した場合は対応する行を削除する。
 - 外部キー列に個別のインデックスがあるとは限らない。追加インデックスは上記「インデックス」に列挙した5件。
 - `no_screen_lock_interrupt` は、スクリーンロック中に中断させない場合に `1`、中断させる場合に `0` を保存する。タスク・ルーチン・タスクセット項目で同じ意味を持つ。
-- 新規DBではテーブル作成後に移行処理も実行され、最終的に `PRAGMA user_version = 14` となる。
+- 新規DBではテーブル作成後に移行処理も実行され、最終的に `PRAGMA user_version = 15` となる。
 - `app_settings` の値はJSON文字列として保存する。既存の既定設定はキー名をフロントエンドの設定名（例: `defaultPlannedEndTime`）に合わせて移行する。保存時に未知のキーは削除しない。
 
 ## スキーマバージョン履歴
@@ -552,7 +554,7 @@ erDiagram
 
 | バージョン | 変更内容 |
 | --- | --- |
-| 0 | 新規作成（未初期化）。テーブル作成後にバージョン14まで移行する。 |
+| 0 | 新規作成（未初期化）。テーブル作成後にバージョン15まで移行する。 |
 | 1 | 初期スキーマ。 |
 | 2 | `window_placement` テーブルを追加（ウィンドウの位置・サイズ・最大化状態）。 |
 | 3 | `task_sets`・`task_set_items`・`task_set_item_tags` を追加（タスクセット機能）。 |
@@ -567,14 +569,16 @@ erDiagram
 | 12 | `tasks.reminder_json` を追加（リマインダー）。 |
 | 13 | `app_preferences` をキー・バリュー形式の `app_settings` へ移行し、旧テーブルを削除。既存の既定設定4件と `theme` を移行する。 |
 | 14 | タスクメモ検索用のFTS5仮想テーブル `task_notes_fts` と同期トリガーを追加。既存タスクのメモを索引へ再構築する。 |
+| 15 | `projects.sort_order` を追加（プロジェクトの表示順）。 |
 
 ### マイグレーションの仕様
 
-- 起動時に `PRAGMA user_version` を読み、14より大きい場合は「このデータベースのスキーマバージョンには対応していません」として起動を拒否する。DBのバージョンやデータは変更しない。
+- 起動時に `PRAGMA user_version` を読み、15より大きい場合は「このデータベースのスキーマバージョンには対応していません」として起動を拒否する。DBのバージョンやデータは変更しない。
 - 不足しているテーブル・インデックスは `CREATE TABLE IF NOT EXISTS` / `CREATE INDEX IF NOT EXISTS` で最新定義のとおり作成する。
-- 既存テーブルへの列追加は、`if (schemaVersion < N)` を**累積的に**適用する。たとえばバージョン7のDBでは、v8・v9・v11・v12・v13・v14の移行ブロックが順に実行される。
+- 既存テーブルへの列追加は、`if (schemaVersion < N)` を**累積的に**適用する。たとえばバージョン7のDBでは、v8・v9・v11・v12・v13・v14・v15の移行ブロックが順に実行される。
 - v13では `app_preferences` が存在する場合に既定設定を `app_settings` へ移行し、旧テーブルを削除する。`theme` はスナップショットから移行する。
 - v14では `task_notes_fts` と同期トリガーを作成し、既存の `tasks.note` から索引を再構築する。FTS5を利用するため、`sqlite3.c` は `SQLITE_ENABLE_FTS5` を定義してビルドする。
-- 下限バージョンのチェックは設けていない。v2〜v4・v10 は新規テーブルの追加のみで、不足分は `CREATE TABLE IF NOT EXISTS` で補完されるため、v0〜v13のいずれからでもバージョン14へ移行できる。
-- 移行は一方通行で、一度バージョン14へ更新すると旧バージョンのアプリでは開けない。旧バージョンへ戻す可能性がある場合は、事前にデータベースファイルを退避する。
-- 自動テストでは、v0・v4・v5・v7・v12・v13・v15（未対応の将来版）からの移行を検証している（`tests/app_store_tests.cpp`）。
+- v15では `projects.sort_order` を追加し、スナップショットのプロジェクト配列順を保存する。
+- 下限バージョンのチェックは設けていない。v2〜v4・v10 は新規テーブルの追加のみで、不足分は `CREATE TABLE IF NOT EXISTS` で補完されるため、v0〜v14のいずれからでもバージョン15へ移行できる。
+- 移行は一方通行で、一度バージョン15へ更新すると旧バージョンのアプリでは開けない。旧バージョンへ戻す可能性がある場合は、事前にデータベースファイルを退避する。
+- 自動テストでは、v0・v4・v5・v7・v12・v13・v16（未対応の将来版）からの移行を検証している（`tests/app_store_tests.cpp`）。

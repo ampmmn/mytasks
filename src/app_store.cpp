@@ -275,7 +275,7 @@ void AppStore::InitializeSchema() {
     }
     const int schemaVersion = sqlite3_column_int(versionStatement, 0);
     sqlite3_finalize(versionStatement);
-    if (schemaVersion > 14) {
+    if (schemaVersion > 15) {
         throw std::runtime_error("このデータベースのスキーマバージョンには対応していません。");
     }
 
@@ -491,7 +491,10 @@ void AppStore::InitializeSchema() {
         if (schemaVersion < 14) {
             Execute("INSERT INTO task_notes_fts(task_notes_fts) VALUES('rebuild');");
         }
-        Execute("PRAGMA user_version = 14;");
+        if (schemaVersion < 15) {
+            Execute("ALTER TABLE projects ADD COLUMN sort_order INTEGER NOT NULL DEFAULT 0;");
+        }
+        Execute("PRAGMA user_version = 15;");
         Execute("COMMIT;");
     } catch (...) {
         try { Execute("ROLLBACK;"); } catch (...) {}
@@ -721,8 +724,9 @@ void AppStore::SynchronizeNormalizedTables(const nlohmann::json& state) {
     const auto taskIdsByDate = ObjectOrEmpty(state, "taskIdsByDate");
 
     Execute("UPDATE projects SET is_ended = 1;");
-    Statement projectStatement(database_, "INSERT INTO projects(id, name, description, is_ended, color) VALUES(?1, ?2, ?3, ?4, ?5) ON CONFLICT(id) DO UPDATE SET name = excluded.name, description = excluded.description, is_ended = excluded.is_ended, color = excluded.color;");
-    for (const auto& project : projects) {
+    Statement projectStatement(database_, "INSERT INTO projects(id, name, description, is_ended, color, sort_order) VALUES(?1, ?2, ?3, ?4, ?5, ?6) ON CONFLICT(id) DO UPDATE SET name = excluded.name, description = excluded.description, is_ended = excluded.is_ended, color = excluded.color, sort_order = excluded.sort_order;");
+    for (std::size_t projectIndex = 0; projectIndex < projects.size(); ++projectIndex) {
+        const auto& project = projects[projectIndex];
         projectStatement.BindInteger(1, IntegerValue(project, "id"));
         projectStatement.BindText(2, TextValue(project, "name"));
         projectStatement.BindText(3, TextValue(project, "description"));
@@ -730,6 +734,7 @@ void AppStore::SynchronizeNormalizedTables(const nlohmann::json& state) {
         const auto color = project.find("color");
         if (color == project.end() || color->is_null() || !color->is_string()) projectStatement.BindNull(5);
         else projectStatement.BindText(5, color->get<std::string>());
+        projectStatement.BindInteger(6, static_cast<std::int64_t>(projectIndex));
         projectStatement.Run();
     }
 

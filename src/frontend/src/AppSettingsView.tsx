@@ -1,8 +1,10 @@
-import { useEffect, useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useState, type DragEvent as ReactDragEvent, type FormEvent, type ReactNode } from "react";
 import type { Project } from "./AdminViews";
 import { projectColorOptions, workplaceMarkerColorOptions, type AppTheme, type BreakPeriod, type PriorityEntry, type ProjectColor, type SettingsEntry, type WorkplaceMarkerColor, type WorkplaceSettingsEntry } from "./appSettings";
 import { vacuumDatabase } from "./api";
 import { isExternalEditorConfigured, validateExternalEditorSettings, type ExternalEditorSettings } from "./externalEditor";
+import { moveProjectRelative } from "./projectOrder";
+import type { DropPosition } from "./reorder";
 
 type ManagedNameListProps = {
   title: string;
@@ -347,6 +349,7 @@ type AppSettingsViewProps = {
   onThemeChange: (value: AppTheme) => void;
   projects: Project[];
   onProjectColorChange: (projectId: number, color: ProjectColor) => void;
+  onReorderProjects: (projects: Project[]) => void;
   defaultPlannedEndTime: string;
   onDefaultPlannedEndTimeChange: (value: string) => void;
   defaultTaskEstimateMinutes: number;
@@ -382,12 +385,44 @@ type AppSettingsViewProps = {
   isPersistentApplication?: boolean;
 };
 
-export function AppSettingsView({ theme, onThemeChange, projects, onProjectColorChange, defaultPlannedEndTime, onDefaultPlannedEndTimeChange, defaultTaskEstimateMinutes, onDefaultTaskEstimateMinutesChange, priorities, defaultPriorityId, onDefaultPriorityChange, onAddPriority, onUpdatePriority, onDeletePriority, onRestorePriority, onMovePriority, breakPeriods, onAddBreakPeriod, onUpdateBreakPeriod, onDeleteBreakPeriod, workplaces, defaultWorkplace, onDefaultWorkplaceChange, onAddWorkplace, onRenameWorkplace, onDeleteWorkplace, onRestoreWorkplace, tags, onAddTag, onRenameTag, onDeleteTag, onRestoreTag, databasePath, externalEditor, onExternalEditorChange, isPersistentApplication = new URLSearchParams(window.location.search).has("session") }: AppSettingsViewProps) {
+export function AppSettingsView({ theme, onThemeChange, projects, onProjectColorChange, onReorderProjects, defaultPlannedEndTime, onDefaultPlannedEndTimeChange, defaultTaskEstimateMinutes, onDefaultTaskEstimateMinutesChange, priorities, defaultPriorityId, onDefaultPriorityChange, onAddPriority, onUpdatePriority, onDeletePriority, onRestorePriority, onMovePriority, breakPeriods, onAddBreakPeriod, onUpdateBreakPeriod, onDeleteBreakPeriod, workplaces, defaultWorkplace, onDefaultWorkplaceChange, onAddWorkplace, onRenameWorkplace, onDeleteWorkplace, onRestoreWorkplace, tags, onAddTag, onRenameTag, onDeleteTag, onRestoreTag, databasePath, externalEditor, onExternalEditorChange, isPersistentApplication = new URLSearchParams(window.location.search).has("session") }: AppSettingsViewProps) {
   const [taskEstimateDraft, setTaskEstimateDraft] = useState(String(defaultTaskEstimateMinutes));
   const [vacuumMessage, setVacuumMessage] = useState("");
   const [isVacuuming, setIsVacuuming] = useState(false);
+  const [draggedProjectId, setDraggedProjectId] = useState<number | null>(null);
+  const [projectDropTarget, setProjectDropTarget] = useState<{ id: number; position: DropPosition } | null>(null);
   const activeWorkplaces = workplaces.filter((workplace) => !workplace.isDeleted);
   useEffect(() => setTaskEstimateDraft(String(defaultTaskEstimateMinutes)), [defaultTaskEstimateMinutes]);
+
+  const handleProjectDragStart = (event: ReactDragEvent<HTMLButtonElement>, projectId: number) => {
+    event.dataTransfer.effectAllowed = "move";
+    event.dataTransfer.setData("text/plain", String(projectId));
+    setDraggedProjectId(projectId);
+    setProjectDropTarget(null);
+  };
+
+  const handleProjectDragOver = (event: ReactDragEvent<HTMLLIElement>, project: Project) => {
+    if (draggedProjectId === null || draggedProjectId === project.id || project.isEnded) return;
+    event.preventDefault();
+    event.dataTransfer.dropEffect = "move";
+    const rect = event.currentTarget.getBoundingClientRect();
+    const position: DropPosition = event.clientY < rect.top + rect.height / 2 ? "before" : "after";
+    setProjectDropTarget({ id: project.id, position });
+  };
+
+  const handleProjectDrop = (event: ReactDragEvent<HTMLLIElement>, project: Project) => {
+    if (draggedProjectId === null || draggedProjectId === project.id || project.isEnded) return;
+    event.preventDefault();
+    const position = projectDropTarget?.id === project.id ? projectDropTarget.position : "after";
+    onReorderProjects(moveProjectRelative(projects, draggedProjectId, project.id, position));
+    setDraggedProjectId(null);
+    setProjectDropTarget(null);
+  };
+
+  const clearProjectDrag = () => {
+    setDraggedProjectId(null);
+    setProjectDropTarget(null);
+  };
 
   const commitTaskEstimate = () => {
     const value = Number(taskEstimateDraft);
@@ -426,13 +461,25 @@ export function AppSettingsView({ theme, onThemeChange, projects, onProjectColor
       </section>
 
       <section className="admin-card settings-card">
-        <div className="admin-card-heading settings-card-heading"><div><h2>プロジェクト色</h2><p>タスク実施状況タイムラインで使用する色を設定します。</p></div></div>
-        <ul className="project-color-settings-list">{projects.map((project) => <li className="project-color-settings-entry" key={project.id}>
-          <span className={`project-dot ${project.color}`} aria-hidden="true" />
-          <span className="project-color-settings-name">{project.name}{project.isEnded ? "（終了）" : ""}</span>
-          <label className="project-color-settings-field"><span className="visually-hidden">{project.name}の色</span><select aria-label={`${project.name}の色`} value={project.color} onChange={(event) => onProjectColorChange(project.id, event.target.value as ProjectColor)}>{projectColorOptions.map((option) => <option value={option.value} key={option.value}>{option.label}</option>)}</select></label>
-        </li>)}</ul>
+        <div className="admin-card-heading settings-card-heading"><div><h2>プロジェクト色</h2><p>タスク実施状況タイムラインで使用する色と、左ペインの表示順を設定します。</p></div></div>
+        <ul className="project-color-settings-list">{projects.map((project) => {
+          const dropPosition = projectDropTarget?.id === project.id ? projectDropTarget.position : null;
+          return <li
+            className={`project-color-settings-entry${draggedProjectId === project.id ? " dragging-row" : ""}${dropPosition ? ` drag-drop-${dropPosition}` : ""}`}
+            key={project.id}
+            onDragOver={(event) => handleProjectDragOver(event, project)}
+            onDrop={(event) => handleProjectDrop(event, project)}
+          >
+            {project.isEnded
+              ? <span className="project-color-settings-handle-spacer" aria-hidden="true" />
+              : <button type="button" className="drag-reorder-handle" aria-label={`${project.name}の表示順を変更`} title="ドラッグして表示順を変更" draggable onDragStart={(event) => handleProjectDragStart(event, project.id)} onDragEnd={clearProjectDrag}>⠿</button>}
+            <span className={`project-dot ${project.color}`} aria-hidden="true" />
+            <span className="project-color-settings-name">{project.name}{project.isEnded ? "（終了）" : ""}</span>
+            <label className="project-color-settings-field"><span className="visually-hidden">{project.name}の色</span><select aria-label={`${project.name}の色`} value={project.color} onChange={(event) => onProjectColorChange(project.id, event.target.value as ProjectColor)}>{projectColorOptions.map((option) => <option value={option.value} key={option.value}>{option.label}</option>)}</select></label>
+          </li>;
+        })}</ul>
         {projects.length === 0 && <p className="settings-help-text">プロジェクトがありません。</p>}
+        {projects.some((project) => !project.isEnded) && <p className="settings-help-text">⠿ をドラッグすると左ペインのプロジェクトの表示順を変更できます。変更は自動で保存されます。</p>}
       </section>
 
       <section className="admin-card settings-card">

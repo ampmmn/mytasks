@@ -15,3 +15,7 @@
 .external-editor-argument-row button { width: 34px; flex: none; border: 1px solid #e5e5ed; border-radius: 7px; background: #fff; color: #b75f58; font-size: 16px; cursor: pointer; }
 .external-editor-add-argument { justify-self: flex-start; height: 32px; }
 .external-editor-settings code { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; color: #5f52b5; font-size: 10px; }
+.project-color-settings-entry .drag-reorder-handle { width: 22px; height: 26px; flex: none; padding: 0; font-size: 15px; }
+.project-color-settings-handle-spacer { width: 22px; flex: none; }
+.project-color-settings-entry.drag-drop-before { border-top: 2px solid #6e5bd4; }
+.project-color-settings-entry.drag-drop-after { border-bottom: 2px solid #6e5bd4; }
