@@ -280,6 +280,7 @@ void HttpServer::HandleClient(SOCKET client) {
             const auto state = store_.LoadState();
             const auto body = nlohmann::json{
                 {"state", state ? *state : nlohmann::json(nullptr)},
+                {"settings", store_.LoadSettings()},
                 {"databasePath", PathToUtf8(databasePath_)},
                 {"applicationSessions", store_.LoadApplicationSessions()},
             }.dump();

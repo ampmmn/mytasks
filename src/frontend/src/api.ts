@@ -21,10 +21,23 @@ export type PersistedAppState = {
   taskSets: unknown[];
   projects: unknown[];
   sidebarTags: string[];
+  externalEditorCommand?: string;
+  externalEditorArguments?: string[];
+};
+
+export type PersistedAppSettings = {
+  defaultPlannedEndTime: string;
+  defaultTaskEstimateMinutes: number;
+  defaultWorkplace: string;
+  defaultPriorityId: number;
+  theme: string;
+  externalEditorCommand: string;
+  externalEditorArguments: string[];
 };
 
 export type ApplicationStartup = {
   state: PersistedAppState | null;
+  settings?: Record<string, unknown>;
   databasePath: string;
   applicationSessions: { id: number; startedAt: string; endedAt: string | null }[];
 };
@@ -55,12 +68,13 @@ export async function loadApplicationState() {
   return await response.json() as ApplicationStartup;
 }
 
-export function saveApplicationState(state: PersistedAppState) {
+export function saveApplicationState(state: PersistedAppState, settings: PersistedAppSettings) {
   const serializedState = JSON.parse(JSON.stringify(state)) as PersistedAppState;
+  const serializedSettings = JSON.parse(JSON.stringify(settings)) as PersistedAppSettings;
   pendingSave = pendingSave
     .catch(() => undefined)
     .then(async () => {
-      await request("/api/state", "PUT", serializedState);
+      await request("/api/state", "PUT", { ...serializedState, settings: serializedSettings });
     });
   return pendingSave;
 }

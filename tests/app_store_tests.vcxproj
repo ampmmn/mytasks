@@ -59,6 +59,7 @@
     <ClCompile Include="..\src\app_store.cpp" />
     <ClCompile Include="..\src\http_server.cpp" />
     <ClCompile Include="..\src\trigger_action.cpp" />
+    <ClCompile Include="..\src\external_editor.cpp" />
     <ClCompile Include="..\src\third_party\sqlite\sqlite3.c">
       <CompileAs>CompileAsC</CompileAs>
       <PreprocessorDefinitions>SQLITE_THREADSAFE=1;SQLITE_DEFAULT_MEMSTATUS=0;SQLITE_DQS=0;%(PreprocessorDefinitions)</PreprocessorDefinitions>

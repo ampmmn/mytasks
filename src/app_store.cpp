@@ -111,6 +111,120 @@ void BindOptionalJson(Statement& statement, int index, const Json& value) {
     statement.BindText(index, value.dump());
 }
 
+bool TableExists(sqlite3* database, const char* name) {
+    sqlite3_stmt* statement = nullptr;
+    if (sqlite3_prepare_v2(database, "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = ?1;", -1, &statement, nullptr) != SQLITE_OK) {
+        throw std::runtime_error(sqlite3_errmsg(database));
+    }
+    sqlite3_bind_text(statement, 1, name, -1, SQLITE_TRANSIENT);
+    const int result = sqlite3_step(statement);
+    if (result != SQLITE_ROW) {
+        const std::string message = sqlite3_errmsg(database);
+        sqlite3_finalize(statement);
+        throw std::runtime_error(message);
+    }
+    const bool exists = sqlite3_column_int(statement, 0) > 0;
+    sqlite3_finalize(statement);
+    return exists;
+}
+
+void CopyScalarSetting(Json& settings, const Json& source, const char* key) {
+    const auto iterator = source.find(key);
+    if (iterator == source.end()) return;
+    if (iterator->is_string() || iterator->is_number() || iterator->is_boolean()) settings[key] = *iterator;
+}
+
+// 旧スナップショットから既知のアプリ設定を取り出す。KVストア移行時のフォールバックに使う。
+Json LegacySettingsFromState(const Json& state) {
+    Json settings = Json::object();
+    CopyScalarSetting(settings, state, "defaultPlannedEndTime");
+    CopyScalarSetting(settings, state, "defaultTaskEstimateMinutes");
+    CopyScalarSetting(settings, state, "defaultWorkplace");
+    CopyScalarSetting(settings, state, "defaultPriorityId");
+    CopyScalarSetting(settings, state, "theme");
+    CopyScalarSetting(settings, state, "externalEditorCommand");
+    const auto arguments = state.find("externalEditorArguments");
+    if (arguments != state.end() && arguments->is_array()) {
+        Json normalized = Json::array();
+        for (const auto& argument : *arguments) {
+            if (argument.is_string()) normalized.push_back(argument);
+        }
+        settings["externalEditorArguments"] = normalized;
+    }
+    return settings;
+}
+
+// キー・バリュー設定を保存する。未知のキーは削除せず、渡されたキーだけを更新する。
+void UpsertSettings(sqlite3* database, const Json& settings) {
+    if (!settings.is_object()) return;
+    Statement statement(database, "INSERT INTO app_settings(key, value_json, updated_at) VALUES(?1, ?2, CURRENT_TIMESTAMP) ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json, updated_at = CURRENT_TIMESTAMP;");
+    for (const auto& [key, value] : settings.items()) {
+        if (key.empty() || key.size() > 128) continue;
+        bool hasControlCharacter = false;
+        for (const unsigned char character : key) {
+            if (character < 0x20 || character == 0x7f) {
+                hasControlCharacter = true;
+                break;
+            }
+        }
+        if (hasControlCharacter) continue;
+        const auto serialized = value.dump();
+        if (serialized.size() > 1024 * 1024) continue;
+        statement.BindText(1, key);
+        statement.BindText(2, serialized);
+        statement.Run();
+    }
+}
+
+// 旧 app_preferences とスナップショットから、キー・バリュー形式の設定へ移行する。
+void MigrateLegacyPreferences(sqlite3* database) {
+    Json settings = Json::object();
+
+    sqlite3_stmt* snapshotStatement = nullptr;
+    if (sqlite3_prepare_v2(database, "SELECT snapshot_json FROM app_state WHERE id = 1;", -1, &snapshotStatement, nullptr) != SQLITE_OK) {
+        throw std::runtime_error(sqlite3_errmsg(database));
+    }
+    const int snapshotResult = sqlite3_step(snapshotStatement);
+    if (snapshotResult == SQLITE_ROW) {
+        const auto* text = reinterpret_cast<const char*>(sqlite3_column_text(snapshotStatement, 0));
+        if (text) {
+            const auto snapshot = Json::parse(text, nullptr, false);
+            if (snapshot.is_object()) settings = LegacySettingsFromState(snapshot);
+        }
+    }
+    sqlite3_finalize(snapshotStatement);
+
+    if (TableExists(database, "app_preferences")) {
+        sqlite3_stmt* preferenceStatement = nullptr;
+        if (sqlite3_prepare_v2(database, "SELECT p.default_planned_end_time, p.default_task_estimate_minutes, p.default_priority_id, w.name FROM app_preferences p LEFT JOIN workplaces w ON w.id = p.default_workplace_id WHERE p.id = 1;", -1, &preferenceStatement, nullptr) != SQLITE_OK) {
+            throw std::runtime_error(sqlite3_errmsg(database));
+        }
+        const int preferenceResult = sqlite3_step(preferenceStatement);
+        if (preferenceResult == SQLITE_ROW) {
+            if (sqlite3_column_type(preferenceStatement, 0) != SQLITE_NULL) {
+                settings["defaultPlannedEndTime"] = reinterpret_cast<const char*>(sqlite3_column_text(preferenceStatement, 0));
+            }
+            if (sqlite3_column_type(preferenceStatement, 1) != SQLITE_NULL) {
+                settings["defaultTaskEstimateMinutes"] = sqlite3_column_int64(preferenceStatement, 1);
+            }
+            if (sqlite3_column_type(preferenceStatement, 2) != SQLITE_NULL) {
+                settings["defaultPriorityId"] = sqlite3_column_int64(preferenceStatement, 2);
+            }
+            if (sqlite3_column_type(preferenceStatement, 3) != SQLITE_NULL) {
+                settings["defaultWorkplace"] = reinterpret_cast<const char*>(sqlite3_column_text(preferenceStatement, 3));
+            }
+        }
+        sqlite3_finalize(preferenceStatement);
+        char* errorMessage = nullptr;
+        if (sqlite3_exec(database, "DROP TABLE app_preferences;", nullptr, nullptr, &errorMessage) != SQLITE_OK) {
+            const std::string message = errorMessage ? errorMessage : sqlite3_errmsg(database);
+            sqlite3_free(errorMessage);
+            throw std::runtime_error(message);
+        }
+    }
+    UpsertSettings(database, settings);
+}
+
 } 
 
 AppStore::AppStore(const std::filesystem::path& databasePath) {
@@ -158,19 +272,17 @@ void AppStore::InitializeSchema() {
     }
     const int schemaVersion = sqlite3_column_int(versionStatement, 0);
     sqlite3_finalize(versionStatement);
-    if (schemaVersion > 12) {
+    if (schemaVersion > 13) {
         throw std::runtime_error("このデータベースのスキーマバージョンには対応していません。");
     }
 
     Execute("BEGIN IMMEDIATE;");
     try {
         Execute(R"sql(
-        CREATE TABLE IF NOT EXISTS app_preferences (
-            id INTEGER PRIMARY KEY CHECK (id = 1),
-            default_planned_end_time TEXT NOT NULL DEFAULT '17:30',
-            default_task_estimate_minutes INTEGER NOT NULL DEFAULT 30,
-            default_workplace_id INTEGER REFERENCES workplaces(id),
-            default_priority_id INTEGER REFERENCES priorities(id)
+        CREATE TABLE IF NOT EXISTS app_settings (
+            key TEXT PRIMARY KEY,
+            value_json TEXT NOT NULL,
+            updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
         );
         CREATE TABLE IF NOT EXISTS projects (
             id INTEGER PRIMARY KEY,
@@ -354,7 +466,10 @@ void AppStore::InitializeSchema() {
         if (schemaVersion < 12) {
             Execute("ALTER TABLE tasks ADD COLUMN reminder_json TEXT;");
         }
-        Execute("PRAGMA user_version = 12;");
+        if (schemaVersion < 13) {
+            MigrateLegacyPreferences(database_);
+        }
+        Execute("PRAGMA user_version = 13;");
         Execute("COMMIT;");
     } catch (...) {
         try { Execute("ROLLBACK;"); } catch (...) {}
@@ -382,6 +497,33 @@ std::optional<nlohmann::json> AppStore::LoadState() {
     const std::string jsonText(text ? text : "", static_cast<std::size_t>(byteCount));
     sqlite3_finalize(rawStatement);
     return nlohmann::json::parse(jsonText);
+}
+
+nlohmann::json AppStore::LoadSettings() {
+    sqlite3_stmt* statement = nullptr;
+    if (sqlite3_prepare_v2(database_, "SELECT key, value_json FROM app_settings ORDER BY key;", -1, &statement, nullptr) != SQLITE_OK) {
+        throw std::runtime_error(sqlite3_errmsg(database_));
+    }
+
+    nlohmann::json settings = nlohmann::json::object();
+    while (true) {
+        const int result = sqlite3_step(statement);
+        if (result == SQLITE_DONE) break;
+        if (result != SQLITE_ROW) {
+            const std::string message = sqlite3_errmsg(database_);
+            sqlite3_finalize(statement);
+            throw std::runtime_error(message);
+        }
+        const auto* key = reinterpret_cast<const char*>(sqlite3_column_text(statement, 0));
+        const auto* valueText = reinterpret_cast<const char*>(sqlite3_column_text(statement, 1));
+        if (!key || !valueText) continue;
+        // 破損した値は起動を妨げないよう読み飛ばす。
+        const auto value = nlohmann::json::parse(valueText, nullptr, false);
+        if (value.is_discarded()) continue;
+        settings[key] = value;
+    }
+    sqlite3_finalize(statement);
+    return settings;
 }
 
 AppStore::TaskTriggerAction AppStore::LoadTaskTriggerAction(std::int64_t taskId) {
@@ -805,15 +947,9 @@ void AppStore::SynchronizeNormalizedTables(const nlohmann::json& state) {
         breakStatement.Run();
     }
 
-    const auto defaultWorkplace = TextValue(state, "defaultWorkplace");
-    const auto defaultWorkplaceId = workplaceIds.find(defaultWorkplace);
-    Statement preferenceStatement(database_, "INSERT INTO app_preferences(id, default_planned_end_time, default_task_estimate_minutes, default_workplace_id, default_priority_id) VALUES(1, ?1, ?2, ?3, ?4) ON CONFLICT(id) DO UPDATE SET default_planned_end_time = excluded.default_planned_end_time, default_task_estimate_minutes = excluded.default_task_estimate_minutes, default_workplace_id = excluded.default_workplace_id, default_priority_id = excluded.default_priority_id;");
-    preferenceStatement.BindText(1, TextValue(state, "defaultPlannedEndTime", "17:30"));
-    preferenceStatement.BindInteger(2, IntegerValue(state, "defaultTaskEstimateMinutes", 30));
-    if (defaultWorkplaceId == workplaceIds.end()) preferenceStatement.BindNull(3);
-    else preferenceStatement.BindInteger(3, defaultWorkplaceId->second);
-    preferenceStatement.BindInteger(4, IntegerValue(state, "defaultPriorityId", 2));
-    preferenceStatement.Run();
+    const auto settings = state.find("settings");
+    // 旧形式の状態（settingsオブジェクトを持たない）にも対応する。
+    UpsertSettings(database_, settings != state.end() && settings->is_object() ? *settings : LegacySettingsFromState(state));
 }
 
 void AppStore::Vacuum() {

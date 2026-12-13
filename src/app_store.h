@@ -32,6 +32,7 @@ public:
     };
 
     std::optional<nlohmann::json> LoadState();
+    nlohmann::json LoadSettings();
     void SaveState(const nlohmann::json& state);
     TaskTriggerAction LoadTaskTriggerAction(std::int64_t taskId);
     std::int64_t StartApplicationSession();

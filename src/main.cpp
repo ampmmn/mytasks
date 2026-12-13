@@ -26,6 +26,7 @@
 #include "third_party/nlohmann/json.hpp"
 
 #include "app_store.h"
+#include "external_editor.h"
 #include "http_server.h"
 
 namespace {
@@ -35,6 +36,7 @@ constexpr wchar_t kWindowTitle[] = L"mytasks";
 constexpr wchar_t kSingleInstanceName[] = L"Local\\mytasks-desktop-application";
 constexpr UINT kDisableImeMessage = WM_APP + 1;
 constexpr UINT kTrayIconMessage = WM_APP + 2;
+constexpr UINT kExternalEditorResultMessage = WM_APP + 3;
 constexpr UINT kTrayIconId = 1;
 constexpr UINT_PTR kIdleWarningTimerId = 1;
 constexpr UINT_PTR kOverrunWarningTimerId = 2;
@@ -234,6 +236,11 @@ public:
                 SetForegroundWindow(window_);
             }
             return 0;
+        case kExternalEditorResultMessage: {
+            std::unique_ptr<std::string> payload(reinterpret_cast<std::string*>(lParam));
+            if (payload) PostWebViewJson(*payload);
+            return 0;
+        }
         case WM_WTSSESSION_CHANGE:
             if (wParam == WTS_SESSION_LOCK) OnScreenLocked();
             else if (wParam == WTS_SESSION_UNLOCK) OnScreenUnlocked();
@@ -320,6 +327,11 @@ private:
             {"phase", std::string(phase)},
             {"at", at},
         }.dump();
+        PostWebViewJson(message);
+    }
+
+    void PostWebViewJson(const std::string& message) {
+        if (!webView_) return;
         const auto wideMessage = WideFromUtf8(message);
         if (!wideMessage.empty()) webView_->PostWebMessageAsJson(wideMessage.c_str());
     }
@@ -405,6 +417,10 @@ private:
             if (url != message.end() && url->is_string()) OpenExternalHttpUrl(window_, url->get<std::string>());
             return;
         }
+        if (messageType == "edit-note-external") {
+            HandleExternalEditorRequest(message);
+            return;
+        }
         if (messageType == "screen-lock-notification") {
             const auto notificationMessage = message.find("message");
             if (notificationMessage != message.end() && notificationMessage->is_string()) {
@@ -456,6 +472,79 @@ private:
             if (overrunWarningTaskId_) SetTimer(window_, kOverrunWarningTimerId, kWarningDelayMilliseconds, nullptr);
         } else if (overrunWarningTaskId_) {
             overrunWarningTaskName_ = std::move(nextOverrunTaskName);
+        }
+    }
+
+    void HandleExternalEditorRequest(const nlohmann::json& message) {
+        const auto requestIdField = message.find("requestId");
+        if (requestIdField == message.end() || !requestIdField->is_string()) return;
+        const auto requestId = requestIdField->get<std::string>();
+        if (requestId.empty() || requestId.size() > 128) return;
+
+        const auto sendFailure = [this, &requestId](const std::string& error) {
+            external_editor::Result result;
+            result.error = error;
+            PostWebViewJson(external_editor::BuildResultMessage(requestId, result));
+        };
+
+        try {
+            const auto textField = message.find("text");
+            const auto commandField = message.find("command");
+            const auto argumentsField = message.find("arguments");
+            if (textField == message.end() || !textField->is_string()) {
+                sendFailure("メモの内容が不正です。");
+                return;
+            }
+            if (commandField == message.end() || !commandField->is_string()) {
+                sendFailure("外部エディタの設定が不正です。");
+                return;
+            }
+
+            external_editor::Settings settings;
+            settings.command = commandField->get<std::string>();
+            if (argumentsField != message.end()) {
+                if (!argumentsField->is_array()) {
+                    sendFailure("外部エディタの引数が不正です。");
+                    return;
+                }
+                for (const auto& argument : *argumentsField) {
+                    if (!argument.is_string()) {
+                        sendFailure("外部エディタの引数が不正です。");
+                        return;
+                    }
+                    settings.arguments.push_back(argument.get<std::string>());
+                }
+            }
+            const auto text = textField->get<std::string>();
+            if (const auto validationError = external_editor::Validate(settings)) {
+                sendFailure(*validationError);
+                return;
+            }
+            if (text.size() > external_editor::kMaximumNoteBytes) {
+                sendFailure("メモが上限（65,535バイト）を超えています。");
+                return;
+            }
+
+            // UIスレッドを止めずに外部エディタの終了を待つ。結果はWM_APPメッセージでUIスレッドへ戻す。
+            const HWND window = window_;
+            std::thread([window, requestId, settings = std::move(settings), text]() {
+                std::string resultJson;
+                try {
+                    resultJson = external_editor::BuildResultMessage(requestId, external_editor::Edit(settings, text));
+                } catch (const std::exception&) {
+                    external_editor::Result result;
+                    result.error = "外部エディタの処理中にエラーが発生しました。";
+                    resultJson = external_editor::BuildResultMessage(requestId, result);
+                } catch (...) {
+                    external_editor::Result result;
+                    result.error = "外部エディタの処理中に不明なエラーが発生しました。";
+                    resultJson = external_editor::BuildResultMessage(requestId, result);
+                }
+                auto* payload = new std::string(std::move(resultJson));
+                if (!PostMessageW(window, kExternalEditorResultMessage, 0, reinterpret_cast<LPARAM>(payload))) delete payload;
+            }).detach();
+        } catch (const std::exception&) {
+            sendFailure("外部エディタの処理を開始できませんでした。");
         }
     }
 

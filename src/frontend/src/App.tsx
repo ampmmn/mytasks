@@ -1,8 +1,10 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent as ReactDragEvent, type FormEvent } from "react";
+import { createPortal } from "react-dom";
 import { CalendarAdminView, RoutineManagementView, defaultWorkplace as initialDefaultWorkplace, initialProjects, initialRoutineTemplates, initialWorkplaces, type Project, type RoutineTemplate } from "./AdminViews";
 import { appSettings, defaultDatabasePath, defaultProjectColor, initialBreakPeriods, initialDefaultPriorityId, initialPriorityEntries, isAppTheme, isProjectColor, isWorkplaceMarkerColor, nextProjectColor, type AppTheme, type BreakPeriod, type PriorityEntry, type ProjectColor, type SettingsEntry, type WorkplaceMarkerColor, type WorkplaceSettingsEntry } from "./appSettings";
 import { AppSettingsView } from "./AppSettingsView";
-import { BackendUnavailableError, loadApplicationState, saveApplicationState, triggerTask, type PersistedAppState } from "./api";
+import { BackendUnavailableError, loadApplicationState, saveApplicationState, triggerTask, type PersistedAppSettings, type PersistedAppState } from "./api";
+import { buildExternalEditorRequest, createExternalEditorRequestId, decodeExternalEditorResult, defaultExternalEditorSettings, isExternalEditorConfigured, isExternalEditorResult, normalizeExternalEditorSettings, type ExternalEditorSettings } from "./externalEditor";
 import "./appSettings.css";
 import { getWorkingTimeDifference } from "./breakSchedule";
 import "./dragReorder.css";
@@ -210,6 +212,16 @@ type WebViewHost = {
 
 const getWebViewHost = () => (window as Window & { chrome?: { webview?: WebViewHost } }).chrome?.webview;
 
+const settingString = (settings: Record<string, unknown>, key: string, fallback: string) => {
+  const value = settings[key];
+  return typeof value === "string" ? value : fallback;
+};
+
+const settingInteger = (settings: Record<string, unknown>, key: string, fallback: number) => {
+  const value = settings[key];
+  return typeof value === "number" && Number.isInteger(value) ? value : fallback;
+};
+
 const postWarningState = (warningState: { idle: boolean; overrunTaskId: number | null; overrunTaskName: string }) => {
   getWebViewHost()?.postMessage(JSON.stringify({ type: "warning-state", ...warningState }));
 };
@@ -239,6 +251,7 @@ function App() {
   const [defaultPlannedEndTime, setDefaultPlannedEndTime] = useState<string>(appSettings.defaultPlannedEndTime);
   const [defaultTaskEstimateMinutes, setDefaultTaskEstimateMinutes] = useState<number>(appSettings.defaultTaskEstimateMinutes);
   const [theme, setTheme] = useState<AppTheme>(appSettings.defaultTheme);
+  const [externalEditor, setExternalEditor] = useState<ExternalEditorSettings>(defaultExternalEditorSettings);
   const [priorityEntries, setPriorityEntries] = useState<PriorityEntry[]>(initialPriorityEntries);
   const [defaultPriorityId, setDefaultPriorityId] = useState(initialDefaultPriorityId);
   const [breakPeriods, setBreakPeriods] = useState<BreakPeriod[]>(initialBreakPeriods);
@@ -487,6 +500,7 @@ function App() {
         setDatabasePath(startup.databasePath);
         setApplicationSessions(startup.applicationSessions ?? []);
 
+        const savedSettings = startup.settings ?? {};
         if (startup.state) {
           const state = startup.state;
           const loadedTaskEntities = (state.taskEntities ?? {}) as Record<number, Task>;
@@ -500,14 +514,18 @@ function App() {
           setBacklogBuckets(ensureBacklogBuckets(state.backlogBuckets));
           setTaskBacklogMoves(normalizeTaskBacklogMoves(state.taskBacklogMoves));
           setPlannedEndTimes(Object.fromEntries(Object.entries(state.plannedEndTimes ?? {}).filter(([, value]) => parseClockTime(value) !== null)));
-          setDefaultPlannedEndTime(state.defaultPlannedEndTime || appSettings.defaultPlannedEndTime);
-          setDefaultTaskEstimateMinutes(state.defaultTaskEstimateMinutes || appSettings.defaultTaskEstimateMinutes);
-          setTheme(isAppTheme(state.theme) ? state.theme : appSettings.defaultTheme);
+          setDefaultPlannedEndTime(settingString(savedSettings, "defaultPlannedEndTime", state.defaultPlannedEndTime || appSettings.defaultPlannedEndTime));
+          setDefaultTaskEstimateMinutes(settingInteger(savedSettings, "defaultTaskEstimateMinutes", state.defaultTaskEstimateMinutes || appSettings.defaultTaskEstimateMinutes));
+          setTheme(isAppTheme(savedSettings.theme) ? savedSettings.theme : isAppTheme(state.theme) ? state.theme : appSettings.defaultTheme);
           setPriorityEntries((state.priorityEntries ?? initialPriorityEntries) as PriorityEntry[]);
-          setDefaultPriorityId(state.defaultPriorityId ?? initialDefaultPriorityId);
+          setDefaultPriorityId(settingInteger(savedSettings, "defaultPriorityId", state.defaultPriorityId ?? initialDefaultPriorityId));
           setBreakPeriods((state.breakPeriods ?? initialBreakPeriods) as BreakPeriod[]);
           setWorkplaceSettings(((state.workplaceSettings ?? initialWorkplaceSettings) as (SettingsEntry & { markerColor?: unknown })[]).map((workplace) => ({ ...workplace, markerColor: isWorkplaceMarkerColor(workplace.markerColor) ? workplace.markerColor : null })));
-          setDefaultWorkplace(state.defaultWorkplace || initialDefaultWorkplace);
+          setDefaultWorkplace(settingString(savedSettings, "defaultWorkplace", state.defaultWorkplace || initialDefaultWorkplace));
+          setExternalEditor(normalizeExternalEditorSettings(
+            savedSettings.externalEditorCommand ?? state.externalEditorCommand,
+            savedSettings.externalEditorArguments ?? state.externalEditorArguments,
+          ));
           setTagSettings((state.tagSettings ?? []) as SettingsEntry[]);
           setStoredNonWorkingDates(new Set(state.nonWorkingDates ?? []));
           setWorkplaceByDate(state.workplaceByDate ?? {});
@@ -528,14 +546,15 @@ function App() {
           setBacklogBuckets(ensureBacklogBuckets([]));
           setTaskBacklogMoves([]);
           setPlannedEndTimes({});
-          setDefaultPlannedEndTime(appSettings.defaultPlannedEndTime);
-          setDefaultTaskEstimateMinutes(appSettings.defaultTaskEstimateMinutes);
-          setTheme(appSettings.defaultTheme);
+          setDefaultPlannedEndTime(settingString(savedSettings, "defaultPlannedEndTime", appSettings.defaultPlannedEndTime));
+          setDefaultTaskEstimateMinutes(settingInteger(savedSettings, "defaultTaskEstimateMinutes", appSettings.defaultTaskEstimateMinutes));
+          setTheme(isAppTheme(savedSettings.theme) ? savedSettings.theme : appSettings.defaultTheme);
           setPriorityEntries(initialPriorityEntries);
-          setDefaultPriorityId(initialDefaultPriorityId);
+          setDefaultPriorityId(settingInteger(savedSettings, "defaultPriorityId", initialDefaultPriorityId));
           setBreakPeriods(initialBreakPeriods);
           setWorkplaceSettings(initialWorkplaceSettings);
-          setDefaultWorkplace(initialDefaultWorkplace);
+          setDefaultWorkplace(settingString(savedSettings, "defaultWorkplace", initialDefaultWorkplace));
+          setExternalEditor(normalizeExternalEditorSettings(savedSettings.externalEditorCommand, savedSettings.externalEditorArguments));
           setTagSettings([]);
           setStoredNonWorkingDates(new Set());
           setWorkplaceByDate({});
@@ -581,14 +600,26 @@ function App() {
     taskSets,
     projects,
     sidebarTags,
-  }), [taskEntities, taskIdsByDate, taskExecutions, taskDeferrals, backlogBuckets, taskBacklogMoves, plannedEndTimes, defaultPlannedEndTime, defaultTaskEstimateMinutes, theme, priorityEntries, defaultPriorityId, breakPeriods, workplaceSettings, defaultWorkplace, tagSettings, nonWorkingDates, workplaceByDate, routines, taskSets, projects, sidebarTags]);
+    externalEditorCommand: externalEditor.command,
+    externalEditorArguments: externalEditor.arguments,
+  }), [taskEntities, taskIdsByDate, taskExecutions, taskDeferrals, backlogBuckets, taskBacklogMoves, plannedEndTimes, defaultPlannedEndTime, defaultTaskEstimateMinutes, theme, priorityEntries, defaultPriorityId, breakPeriods, workplaceSettings, defaultWorkplace, tagSettings, nonWorkingDates, workplaceByDate, routines, taskSets, projects, sidebarTags, externalEditor]);
+
+  const appSettingsPayload = useMemo<PersistedAppSettings>(() => ({
+    defaultPlannedEndTime,
+    defaultTaskEstimateMinutes,
+    defaultWorkplace,
+    defaultPriorityId,
+    theme,
+    externalEditorCommand: externalEditor.command,
+    externalEditorArguments: externalEditor.arguments,
+  }), [defaultPlannedEndTime, defaultTaskEstimateMinutes, defaultWorkplace, defaultPriorityId, theme, externalEditor]);
 
   useEffect(() => {
     if (!persistenceReady || !persistenceAvailableRef.current) return;
-    void saveApplicationState(persistedState).catch((error: unknown) => {
+    void saveApplicationState(persistedState, appSettingsPayload).catch((error: unknown) => {
       console.error("データベースへ保存できませんでした。", error);
     });
-  }, [persistenceReady, persistedState]);
+  }, [persistenceReady, persistedState, appSettingsPayload]);
 
   const visibleTasks = useMemo(() => displayedTasks.filter((task) => {
     const matchesText = `${task.name} ${getProjectLabel(task.projectId)} ${task.tags.join(" ")}`.toLowerCase().includes(query.toLowerCase());
@@ -836,7 +867,7 @@ function App() {
         window.alert(validationError);
       } else {
         setTriggerFlash((current) => ({ taskId: task.id, nonce: (current?.nonce ?? 0) + 1 }));
-        void saveApplicationState(persistedState)
+        void saveApplicationState(persistedState, appSettingsPayload)
           .then(() => triggerTask(task.id))
           .catch((error: unknown) => {
             const message = error instanceof Error ? error.message : String(error);
@@ -1867,10 +1898,10 @@ function App() {
             {!isReadOnly && <button className="add-task-row" onClick={openNewTask} disabled={isNonWorkingDate || activeProjects.length === 0}><span>＋</span>タスクを追加</button>}
              <div className="task-panel-footer"><span><span className="footer-dot" /> 固定タスクの時間帯を確保し、休憩を除いて見積作業時間を加算</span><span>{isPersistentApplication ? "変更はSQLiteデータベースに保存" : "変更はブラウザー内の仮データに反映"}</span></div>
           </section>
-        </> : activeView === "カレンダー" ? <CalendarAdminView year={calendarYear} currentYear={currentTime.getFullYear()} onYearChange={setCalendarYear} selectedDate={calendarSelectedDate} onSelectedDateChange={setCalendarSelectedDate} nonWorkingDates={nonWorkingDates} setNonWorkingDates={setNonWorkingDates} workplaceByDate={workplaceByDate} workplaceMarkerColors={workplaceMarkerColors} setWorkplaceByDate={setWorkplaceByDate} workplaces={activeWorkplaces} deletedWorkplaces={deletedWorkplaceNames} defaultPlace={defaultWorkplace} /> : activeView === "ルーチンタスク" ? <RoutineManagementView routines={routines} setRoutines={setRoutines} workplaces={activeWorkplaces} deletedWorkplaces={deletedWorkplaceNames} deletedTags={deletedTagNames} projects={projects} priorities={priorityEntries} defaultPriorityId={defaultPriorityId} onTagsChanged={registerTags} defaultTaskEstimateMinutes={defaultTaskEstimateMinutes} /> : activeView === "タスクセット" ? <TaskSetManagementView taskSets={taskSets} setTaskSets={setTaskSets} projects={projects} priorities={priorityEntries} defaultPriorityId={defaultPriorityId} defaultTaskEstimateMinutes={defaultTaskEstimateMinutes} onTagsChanged={registerTags} /> : activeView === "バックログ" ? <BacklogView buckets={backlogBuckets} setBuckets={setBacklogBuckets} tasks={Object.values(taskEntities).filter((task) => !task.isDeleted)} projects={projects} priorities={priorityEntries} onEditTask={openBacklogTaskEditor} onDeleteTask={deleteBacklogTask} onReturnToToday={returnBacklogTaskToToday} helpRequest={backlogHelpRequest} /> : activeView === "アプリ設定" ? <AppSettingsView theme={theme} onThemeChange={setTheme} projects={projects} onProjectColorChange={updateProjectColor} defaultPlannedEndTime={defaultPlannedEndTime} onDefaultPlannedEndTimeChange={setDefaultPlannedEndTime} defaultTaskEstimateMinutes={defaultTaskEstimateMinutes} onDefaultTaskEstimateMinutesChange={setDefaultTaskEstimateMinutes} priorities={priorityEntries} defaultPriorityId={defaultPriorityId} onDefaultPriorityChange={setDefaultPriorityId} onAddPriority={addPriority} onUpdatePriority={updatePriority} onDeletePriority={deletePriority} onRestorePriority={restorePriority} onMovePriority={movePriority} breakPeriods={breakPeriods} onAddBreakPeriod={addBreakPeriod} onUpdateBreakPeriod={updateBreakPeriod} onDeleteBreakPeriod={deleteBreakPeriod} workplaces={sortedWorkplaceSettings} defaultWorkplace={defaultWorkplace} onDefaultWorkplaceChange={setDefaultWorkplace} onAddWorkplace={addWorkplace} onRenameWorkplace={renameWorkplace} onDeleteWorkplace={deleteWorkplace} onRestoreWorkplace={restoreWorkplace} tags={tagSettings} onAddTag={addTag} onRenameTag={renameTag} onDeleteTag={deleteTag} onRestoreTag={restoreTag} databasePath={databasePath} onDatabasePathChange={setDatabasePath} /> : <ReportView date={selectedDate} now={currentTime} timelineRange={dailyTimeline} tasks={Object.values(taskEntities)} taskIdsByDate={taskIdsByDate} executions={taskExecutions} deferrals={taskDeferrals} backlogMoves={taskBacklogMoves} projects={projects} breakPeriods={breakPeriods} deletedTagNames={deletedTagNames} isNonWorkingDate={isNonWorkingDate} onDateChange={setSelectedDate} onToday={() => setSelectedDate(localDate(today))} onChangeDateByDays={changeDate} />}
+        </> : activeView === "カレンダー" ? <CalendarAdminView year={calendarYear} currentYear={currentTime.getFullYear()} onYearChange={setCalendarYear} selectedDate={calendarSelectedDate} onSelectedDateChange={setCalendarSelectedDate} nonWorkingDates={nonWorkingDates} setNonWorkingDates={setNonWorkingDates} workplaceByDate={workplaceByDate} workplaceMarkerColors={workplaceMarkerColors} setWorkplaceByDate={setWorkplaceByDate} workplaces={activeWorkplaces} deletedWorkplaces={deletedWorkplaceNames} defaultPlace={defaultWorkplace} /> : activeView === "ルーチンタスク" ? <RoutineManagementView routines={routines} setRoutines={setRoutines} workplaces={activeWorkplaces} deletedWorkplaces={deletedWorkplaceNames} deletedTags={deletedTagNames} projects={projects} priorities={priorityEntries} defaultPriorityId={defaultPriorityId} onTagsChanged={registerTags} defaultTaskEstimateMinutes={defaultTaskEstimateMinutes} /> : activeView === "タスクセット" ? <TaskSetManagementView taskSets={taskSets} setTaskSets={setTaskSets} projects={projects} priorities={priorityEntries} defaultPriorityId={defaultPriorityId} defaultTaskEstimateMinutes={defaultTaskEstimateMinutes} onTagsChanged={registerTags} /> : activeView === "バックログ" ? <BacklogView buckets={backlogBuckets} setBuckets={setBacklogBuckets} tasks={Object.values(taskEntities).filter((task) => !task.isDeleted)} projects={projects} priorities={priorityEntries} onEditTask={openBacklogTaskEditor} onDeleteTask={deleteBacklogTask} onReturnToToday={returnBacklogTaskToToday} helpRequest={backlogHelpRequest} /> : activeView === "アプリ設定" ? <AppSettingsView theme={theme} onThemeChange={setTheme} projects={projects} onProjectColorChange={updateProjectColor} defaultPlannedEndTime={defaultPlannedEndTime} onDefaultPlannedEndTimeChange={setDefaultPlannedEndTime} defaultTaskEstimateMinutes={defaultTaskEstimateMinutes} onDefaultTaskEstimateMinutesChange={setDefaultTaskEstimateMinutes} priorities={priorityEntries} defaultPriorityId={defaultPriorityId} onDefaultPriorityChange={setDefaultPriorityId} onAddPriority={addPriority} onUpdatePriority={updatePriority} onDeletePriority={deletePriority} onRestorePriority={restorePriority} onMovePriority={movePriority} breakPeriods={breakPeriods} onAddBreakPeriod={addBreakPeriod} onUpdateBreakPeriod={updateBreakPeriod} onDeleteBreakPeriod={deleteBreakPeriod} workplaces={sortedWorkplaceSettings} defaultWorkplace={defaultWorkplace} onDefaultWorkplaceChange={setDefaultWorkplace} onAddWorkplace={addWorkplace} onRenameWorkplace={renameWorkplace} onDeleteWorkplace={deleteWorkplace} onRestoreWorkplace={restoreWorkplace} tags={tagSettings} onAddTag={addTag} onRenameTag={renameTag} onDeleteTag={deleteTag} onRestoreTag={restoreTag} databasePath={databasePath} onDatabasePathChange={setDatabasePath} externalEditor={externalEditor} onExternalEditorChange={setExternalEditor} /> : <ReportView date={selectedDate} now={currentTime} timelineRange={dailyTimeline} tasks={Object.values(taskEntities)} taskIdsByDate={taskIdsByDate} executions={taskExecutions} deferrals={taskDeferrals} backlogMoves={taskBacklogMoves} projects={projects} breakPeriods={breakPeriods} deletedTagNames={deletedTagNames} isNonWorkingDate={isNonWorkingDate} onDateChange={setSelectedDate} onToday={() => setSelectedDate(localDate(today))} onChangeDateByDays={changeDate} />}
       </main>
 
-      {(editingTask || isCreating) && editingTask && <TaskDialog key={`${taskEditContext}:${editingTask.id}`} task={editingTask} status={taskEditContext === "backlog" ? "未着手" : getTaskEntry(editingTask, selectedDate, taskExecutions).status} executions={taskEditContext === "backlog" ? [] : taskExecutions.filter((execution) => execution.taskId === editingTask.id)} isCreating={isCreating} isReadOnlyView={taskEditContext === "daily" && isReadOnly && !isCreating} isBacklogMode={taskEditContext === "backlog"} initialFocus={dialogFocus} selectedDate={selectedDate} projects={projects} priorities={priorityEntries} onSave={taskEditContext === "backlog" ? saveBacklogTask : saveTask} onDelete={isCreating ? undefined : taskEditContext === "backlog" ? deleteBacklogTask : isReadOnly ? undefined : deleteTask} onClose={() => { setEditingTask(null); setTaskEditContext("daily"); setIsCreating(false); setInsertPosition(null); }} />}
+      {(editingTask || isCreating) && editingTask && <TaskDialog key={`${taskEditContext}:${editingTask.id}`} task={editingTask} status={taskEditContext === "backlog" ? "未着手" : getTaskEntry(editingTask, selectedDate, taskExecutions).status} executions={taskEditContext === "backlog" ? [] : taskExecutions.filter((execution) => execution.taskId === editingTask.id)} isCreating={isCreating} isReadOnlyView={taskEditContext === "daily" && isReadOnly && !isCreating} isBacklogMode={taskEditContext === "backlog"} initialFocus={dialogFocus} selectedDate={selectedDate} projects={projects} priorities={priorityEntries} externalEditor={externalEditor} onSave={taskEditContext === "backlog" ? saveBacklogTask : saveTask} onDelete={isCreating ? undefined : taskEditContext === "backlog" ? deleteBacklogTask : isReadOnly ? undefined : deleteTask} onClose={() => { setEditingTask(null); setTaskEditContext("daily"); setIsCreating(false); setInsertPosition(null); }} />}
       {isHelpOpen && <ShortcutHelpDialog routineLoadShortcut={isPersistentApplication ? "Ctrl+L" : "Alt+L"} onClose={() => setIsHelpOpen(false)} />}
       {isTagManagerOpen && <TagVisibilityDialog tags={activeTags} visibleTags={sidebarTags} onToggle={toggleSidebarTag} onClose={() => setIsTagManagerOpen(false)} />}
       {isProjectManagerOpen && <ProjectManagerDialog projects={projects} onAdd={addProject} onUpdate={updateProject} onEnd={endProject} onRestore={restoreProject} onClose={() => setIsProjectManagerOpen(false)} />}
@@ -2004,18 +2035,22 @@ type TaskDialogProps = {
   selectedDate: string;
   projects: Project[];
   priorities: PriorityEntry[];
+  externalEditor: ExternalEditorSettings;
   onSave: (task: Task) => void;
   onDelete?: (task: Task) => void;
   onClose: () => void;
 };
 
-function TaskDialog({ task, status, executions, isCreating, isReadOnlyView, isBacklogMode, initialFocus, selectedDate, projects, priorities, onSave, onDelete, onClose }: TaskDialogProps) {
+function TaskDialog({ task, status, executions, isCreating, isReadOnlyView, isBacklogMode, initialFocus, selectedDate, projects, priorities, externalEditor, onSave, onDelete, onClose }: TaskDialogProps) {
   const [draft, setDraft] = useState(task);
   const [tagInput, setTagInput] = useState(task.tags.join(", "));
   const [fixedTimeError, setFixedTimeError] = useState("");
   const [triggerActionError, setTriggerActionError] = useState("");
   const [reminderError, setReminderError] = useState("");
   const [activeTab, setActiveTab] = useState<TaskDialogTab>(initialFocus === "trigger" ? "trigger" : "basic");
+  const [pendingExternalEditorId, setPendingExternalEditorId] = useState<string | null>(null);
+  const [externalEditorError, setExternalEditorError] = useState("");
+  const [noteFlashNonce, setNoteFlashNonce] = useState(0);
   const dialogTabs: TaskDialogTab[] = isBacklogMode ? ["basic", "trigger"] : ["basic", "trigger", "reminder"];
   const nameInputRef = useRef<HTMLInputElement>(null);
   const tagInputRef = useRef<HTMLInputElement>(null);
@@ -2024,6 +2059,9 @@ function TaskDialog({ task, status, executions, isCreating, isReadOnlyView, isBa
   const noteInputRef = useRef<HTMLTextAreaElement>(null);
   const triggerSelectRef = useRef<HTMLSelectElement>(null);
   const closeButtonRef = useRef<HTMLButtonElement>(null);
+  const externalEditorBlockerRef = useRef<HTMLDivElement>(null);
+  const pendingExternalEditorIdRef = useRef<string | null>(null);
+  const isExternalEditorOpen = pendingExternalEditorId !== null;
   const availableProjects = projects.filter((project) => !project.isEnded || project.id === task.projectId);
   const availablePriorities = [...priorities].filter((priority) => !priority.isDeleted || priority.id === task.priorityId).sort((left, right) => left.sortOrder - right.sortOrder);
   const executionHistory = [...executions].sort((left, right) => (left.startedAt ?? left.endedAt ?? "").localeCompare(right.startedAt ?? right.endedAt ?? ""));
@@ -2039,8 +2077,93 @@ function TaskDialog({ task, status, executions, isCreating, isReadOnlyView, isBa
     else nameInputRef.current?.focus();
   }, [initialFocus, isReadOnlyView]);
 
+  useEffect(() => {
+    const webview = getWebViewHost();
+    if (!webview?.addEventListener) return;
+
+    const handleExternalEditorMessage = (event: MessageEvent) => {
+      const pending = pendingExternalEditorIdRef.current;
+      if (!pending) return;
+      const data = event.data as { type?: unknown; requestId?: unknown } | null;
+      if (!data || data.type !== "external-editor-result" || typeof data.requestId !== "string" || data.requestId !== pending) return;
+      if (!isExternalEditorResult(data)) {
+        // 応答形式が不正でも待機モーダルが残らないようにする。
+        pendingExternalEditorIdRef.current = null;
+        setPendingExternalEditorId(null);
+        setExternalEditorError("外部エディタの編集結果を読み込めませんでした。");
+        requestAnimationFrame(() => noteInputRef.current?.focus());
+        return;
+      }
+      const outcome = decodeExternalEditorResult(data, pending);
+      if (outcome.kind === "ignored") return;
+      pendingExternalEditorIdRef.current = null;
+      setPendingExternalEditorId(null);
+      if (outcome.kind === "text") {
+        setDraft((current) => ({ ...current, note: outcome.text }));
+        setExternalEditorError("");
+        setNoteFlashNonce((current) => current + 1);
+        requestAnimationFrame(() => {
+          const textarea = noteInputRef.current;
+          if (!textarea) return;
+          textarea.focus();
+          textarea.setSelectionRange(outcome.text.length, outcome.text.length);
+        });
+      } else {
+        setExternalEditorError(outcome.error);
+        requestAnimationFrame(() => noteInputRef.current?.focus());
+      }
+    };
+
+    webview.addEventListener("message", handleExternalEditorMessage);
+    return () => webview.removeEventListener?.("message", handleExternalEditorMessage);
+  }, []);
+
+  useEffect(() => {
+    if (!isExternalEditorOpen) return;
+    externalEditorBlockerRef.current?.focus();
+    // 待機中はEscapeによるダイアログ終了やTab移動も含め、すべてのキー入力を遮断する。
+    const blockKeyboard = (event: KeyboardEvent) => {
+      event.preventDefault();
+      event.stopPropagation();
+      event.stopImmediatePropagation();
+    };
+    window.addEventListener("keydown", blockKeyboard, true);
+    window.addEventListener("keyup", blockKeyboard, true);
+    return () => {
+      window.removeEventListener("keydown", blockKeyboard, true);
+      window.removeEventListener("keyup", blockKeyboard, true);
+    };
+  }, [isExternalEditorOpen]);
+
+  const launchExternalEditor = () => {
+    if (isReadOnlyView || pendingExternalEditorIdRef.current) return;
+    const webview = getWebViewHost();
+    if (!webview) {
+      setExternalEditorError("Mock画面では外部エディタを起動できません。");
+      return;
+    }
+    const requestId = createExternalEditorRequestId();
+    const request = buildExternalEditorRequest(requestId, draft.note, externalEditor);
+    if (!request.message) {
+      setExternalEditorError(request.error ?? "外部エディタを起動できません。");
+      return;
+    }
+
+    setExternalEditorError("");
+    pendingExternalEditorIdRef.current = requestId;
+    setPendingExternalEditorId(requestId);
+    try {
+      webview.postMessage(JSON.stringify(request.message));
+    } catch {
+      pendingExternalEditorIdRef.current = null;
+      setPendingExternalEditorId(null);
+      setExternalEditorError("外部エディタを起動できませんでした。");
+    }
+  };
+
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    if (isExternalEditorOpen) return;
     if (isReadOnlyView) return;
     if (!isBacklogMode) {
       const validationError = getFixedTimeValidationError(draft);
@@ -2074,7 +2197,11 @@ function TaskDialog({ task, status, executions, isCreating, isReadOnlyView, isBa
     });
   };
 
-  return <div className="modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}><form className="task-dialog task-dialog-tabbed" role="dialog" aria-modal="true" aria-labelledby="task-dialog-title" onSubmit={submit} onKeyDown={(event) => {
+  return <div className="modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}><form className="task-dialog task-dialog-tabbed" role="dialog" aria-modal="true" aria-labelledby="task-dialog-title" inert={isExternalEditorOpen ? true : undefined} onSubmit={submit} onKeyDown={(event) => {
+    if (isExternalEditorOpen) {
+      event.preventDefault();
+      return;
+    }
     if (isReadOnlyView) {
       if (event.key === "Enter") event.preventDefault();
       return;
@@ -2100,7 +2227,7 @@ function TaskDialog({ task, status, executions, isCreating, isReadOnlyView, isBa
       {!isBacklogMode && <label className="task-option-toggle"><input type="checkbox" checked={Boolean(draft.noScreenLockInterrupt)} disabled={isReadOnlyView} onChange={(event) => setDraft({ ...draft, noScreenLockInterrupt: event.target.checked })} /><span>スクリーンロック中も中断しない</span></label>}
       {fixedTimeError && <p className="task-form-error" role="alert">{fixedTimeError}</p>}
       <label className="form-field"><span>タグ <small>カンマ区切り</small></span><input ref={tagInputRef} readOnly={isReadOnlyView} value={tagInput} onChange={(event) => setTagInput(event.target.value)} placeholder="設計, 集中" /></label>
-      <NoteField label="備考（メモ）" textareaRef={noteInputRef} value={draft.note} onChange={(note) => setDraft((current) => ({ ...current, note }))} readOnly={isReadOnlyView} placeholder="タスクの補足情報" />
+      <NoteField label="備考（メモ）" textareaRef={noteInputRef} value={draft.note} onChange={(note) => { setDraft((current) => ({ ...current, note })); setExternalEditorError(""); }} readOnly={isReadOnlyView} placeholder="タスクの補足情報" onExternalEdit={launchExternalEditor} externalEditorAvailable={!isReadOnlyView && isExternalEditorConfigured(externalEditor)} externalEditorError={externalEditorError} flashNonce={noteFlashNonce} />
       {!isCreating && !isBacklogMode && <section className="task-execution-history" aria-label="実行履歴">
         <h3>実行履歴</h3>
         {executionHistory.length > 0 ? <ol className="task-execution-list">{executionHistory.map((execution) => <li className="task-execution-row" key={execution.id}>
@@ -2118,7 +2245,18 @@ function TaskDialog({ task, status, executions, isCreating, isReadOnlyView, isBa
       <ReminderField value={draft.reminder} disabled={isReadOnlyView} error={reminderError} onChange={(reminder) => { setDraft({ ...draft, reminder: reminder ?? undefined }); setReminderError(""); }} />
     </div>}
     <div className="dialog-footer">{!isReadOnlyView && onDelete && <button type="button" className="delete-button" onClick={() => { onDelete(task); onClose(); }}>削除</button>}<span className="required-note">{isReadOnlyView ? "過去日のタスク情報を表示しています" : <>{onDelete ? null : <><i>*</i> 必須項目 ・ </>}メモ：Enterで改行／Ctrl+Enterで確定（その他はEnterで確定）</>}</span><div>{isReadOnlyView ? <button type="button" className="cancel-button" onClick={onClose}>閉じる</button> : <><button type="button" className="cancel-button" onClick={onClose}>キャンセル</button><button type="submit" className="primary-button">{isCreating ? "追加する" : "変更を保存"}</button></>}</div></div>
-  </form></div>;
+  </form>
+  {isExternalEditorOpen && createPortal(
+    <div className="external-editor-blocker" role="dialog" aria-modal="true" aria-busy="true" aria-labelledby="external-editor-blocker-title" aria-describedby="external-editor-blocker-description" tabIndex={-1} ref={externalEditorBlockerRef} onMouseDown={(event) => event.stopPropagation()} onKeyDown={(event) => { event.preventDefault(); event.stopPropagation(); }} onKeyUp={(event) => { event.preventDefault(); event.stopPropagation(); }}>
+      <div className="external-editor-blocker-card">
+        <span className="external-editor-spinner" aria-hidden="true" />
+        <h2 id="external-editor-blocker-title">外部エディタで編集中です</h2>
+        <p id="external-editor-blocker-description">編集を終了すると自動的にメモへ反映されます。終了するまでこの画面は操作できません。</p>
+      </div>
+    </div>,
+    document.body,
+  )}
+</div>;
 }
 
 type RoutineLoadDialogProps = {
@@ -2347,6 +2485,7 @@ function ShortcutHelpDialog({ routineLoadShortcut, onClose }: { routineLoadShort
     ["tp", "優先度を編集"],
     ["ta", "トリガーアクションを編集"],
     ["tm", "備考（メモ）を編集"],
+    ["Ctrl+I", "メモ欄にフォーカス中、外部エディタで編集"],
     ["tt", "タグを編集"],
     ["?", "このヘルプを表示"],
     ["d", "選択中の作業中タスクを即時完了"],

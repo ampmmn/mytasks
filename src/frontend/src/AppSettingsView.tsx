@@ -2,6 +2,7 @@ import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import type { Project } from "./AdminViews";
 import { projectColorOptions, workplaceMarkerColorOptions, type AppTheme, type BreakPeriod, type PriorityEntry, type ProjectColor, type SettingsEntry, type WorkplaceMarkerColor, type WorkplaceSettingsEntry } from "./appSettings";
 import { vacuumDatabase } from "./api";
+import { isExternalEditorConfigured, validateExternalEditorSettings, type ExternalEditorSettings } from "./externalEditor";
 
 type ManagedNameListProps = {
   title: string;
@@ -296,6 +297,51 @@ function BreakPeriodRow({ period, periods, onUpdate, onDelete }: BreakPeriodRowP
   </li>;
 }
 
+type ExternalEditorSettingsCardProps = {
+  settings: ExternalEditorSettings;
+  onChange: (settings: ExternalEditorSettings) => void;
+  isPersistentApplication: boolean;
+};
+
+function ExternalEditorSettingsCard({ settings, onChange, isPersistentApplication }: ExternalEditorSettingsCardProps) {
+  const [draft, setDraft] = useState<ExternalEditorSettings>(settings);
+  useEffect(() => setDraft(settings), [settings]);
+
+  const validationError = validateExternalEditorSettings(draft);
+  const commit = (next: ExternalEditorSettings) => {
+    setDraft(next);
+    onChange(next);
+  };
+  const commitDraft = () => onChange(draft);
+  const updateArgument = (index: number, argument: string) => {
+    setDraft({ ...draft, arguments: draft.arguments.map((current, currentIndex) => currentIndex === index ? argument : current) });
+  };
+  const addArgument = () => {
+    commit({ ...draft, arguments: [...draft.arguments, ""] });
+  };
+  const removeArgument = (index: number) => {
+    commit({ ...draft, arguments: draft.arguments.filter((_, currentIndex) => currentIndex !== index) });
+  };
+
+  return <section className="admin-card settings-card external-editor-settings">
+    <div className="admin-card-heading settings-card-heading"><div><h2>外部エディタ</h2><p>メモ欄にフォーカスがある状態で Ctrl+I を押したときに起動するテキストエディタを設定します。</p></div>{!isPersistentApplication && <span className="settings-mock-badge">MOCK</span>}</div>
+    <label className="settings-field"><span>実行ファイル（絶対パス）</span><input value={draft.command} onChange={(event) => setDraft({ ...draft, command: event.target.value })} onBlur={commitDraft} onKeyDown={(event) => { if (event.key === "Enter") event.currentTarget.blur(); }} placeholder="C:\Users\user\AppData\Local\Programs\Microsoft VS Code\Code.exe" spellCheck={false} /></label>
+    <div className="external-editor-arguments">
+      <span className="external-editor-arguments-label">引数</span>
+      {draft.arguments.length === 0 && <p className="external-editor-arguments-empty">引数はありません。</p>}
+      {draft.arguments.map((argument, index) => <div className="external-editor-argument-row" key={index}>
+        <input value={argument} onChange={(event) => updateArgument(index, event.target.value)} onBlur={commitDraft} aria-label={`外部エディタの引数 ${index + 1}`} placeholder="--wait" spellCheck={false} />
+        <button type="button" onClick={() => removeArgument(index)} aria-label={`外部エディタの引数 ${index + 1} を削除`}>×</button>
+      </div>)}
+      <button type="button" className="secondary-button external-editor-add-argument" onClick={addArgument}>引数を追加</button>
+    </div>
+    <p className="settings-help-text">引数内の <code>$target</code> は一時ファイルのパスに置き換わります。例: <code>--wait $target</code></p>
+    {validationError && <p className="task-form-error" role="alert">{validationError}</p>}
+    <p className="settings-help-text">未指定の場合は機能無効です。編集終了時にエディタのプロセスが終了する設定にしてください。</p>
+    <p className="settings-help-text">編集が完了するまでアプリはモーダル状態となり操作できません。{isExternalEditorConfigured(draft) ? "" : " 実行ファイルを指定すると有効になります。"}</p>
+  </section>;
+}
+
 type AppSettingsViewProps = {
   theme: AppTheme;
   onThemeChange: (value: AppTheme) => void;
@@ -331,10 +377,12 @@ type AppSettingsViewProps = {
   onRestoreTag: (id: number) => void;
   databasePath: string;
   onDatabasePathChange?: (path: string) => void;
+  externalEditor: ExternalEditorSettings;
+  onExternalEditorChange: (settings: ExternalEditorSettings) => void;
   isPersistentApplication?: boolean;
 };
 
-export function AppSettingsView({ theme, onThemeChange, projects, onProjectColorChange, defaultPlannedEndTime, onDefaultPlannedEndTimeChange, defaultTaskEstimateMinutes, onDefaultTaskEstimateMinutesChange, priorities, defaultPriorityId, onDefaultPriorityChange, onAddPriority, onUpdatePriority, onDeletePriority, onRestorePriority, onMovePriority, breakPeriods, onAddBreakPeriod, onUpdateBreakPeriod, onDeleteBreakPeriod, workplaces, defaultWorkplace, onDefaultWorkplaceChange, onAddWorkplace, onRenameWorkplace, onDeleteWorkplace, onRestoreWorkplace, tags, onAddTag, onRenameTag, onDeleteTag, onRestoreTag, databasePath, isPersistentApplication = new URLSearchParams(window.location.search).has("session") }: AppSettingsViewProps) {
+export function AppSettingsView({ theme, onThemeChange, projects, onProjectColorChange, defaultPlannedEndTime, onDefaultPlannedEndTimeChange, defaultTaskEstimateMinutes, onDefaultTaskEstimateMinutesChange, priorities, defaultPriorityId, onDefaultPriorityChange, onAddPriority, onUpdatePriority, onDeletePriority, onRestorePriority, onMovePriority, breakPeriods, onAddBreakPeriod, onUpdateBreakPeriod, onDeleteBreakPeriod, workplaces, defaultWorkplace, onDefaultWorkplaceChange, onAddWorkplace, onRenameWorkplace, onDeleteWorkplace, onRestoreWorkplace, tags, onAddTag, onRenameTag, onDeleteTag, onRestoreTag, databasePath, externalEditor, onExternalEditorChange, isPersistentApplication = new URLSearchParams(window.location.search).has("session") }: AppSettingsViewProps) {
   const [taskEstimateDraft, setTaskEstimateDraft] = useState(String(defaultTaskEstimateMinutes));
   const [vacuumMessage, setVacuumMessage] = useState("");
   const [isVacuuming, setIsVacuuming] = useState(false);
@@ -398,6 +446,8 @@ export function AppSettingsView({ theme, onThemeChange, projects, onProjectColor
         <label className="settings-time-field"><span>デフォルトの見積所要時間（分）</span><input type="number" min="1" step="1" value={taskEstimateDraft} onChange={(event) => setTaskEstimateDraft(event.target.value)} onBlur={commitTaskEstimate} onKeyDown={(event) => { if (event.key === "Enter") event.currentTarget.blur(); }} /></label>
         <p className="settings-help-text">1分以上の整数を指定してください。作成後はタスクごとに変更できます。</p>
       </section>
+
+      <ExternalEditorSettingsCard settings={externalEditor} onChange={onExternalEditorChange} isPersistentApplication={isPersistentApplication} />
 
       <PrioritySettings priorities={priorities} defaultPriorityId={defaultPriorityId} onDefaultPriorityChange={onDefaultPriorityChange} onAdd={onAddPriority} onUpdate={onUpdatePriority} onDelete={onDeletePriority} onRestore={onRestorePriority} onMove={onMovePriority} />
 

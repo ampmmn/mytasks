@@ -1,4 +1,5 @@
 #include "app_store.h"
+#include "external_editor.h"
 #include "http_server.h"
 #include "trigger_action.h"
 
@@ -13,6 +14,7 @@
 #include <sstream>
 #include <stdexcept>
 #include <string>
+#include <vector>
 
 namespace {
 
@@ -106,6 +108,24 @@ std::string CurrentExecutablePathUtf8() {
     WideCharToMultiByte(CP_UTF8, 0, buffer.c_str(), -1, result.data(), size, nullptr, nullptr);
     result.resize(static_cast<std::size_t>(size - 1));
     return result;
+}
+
+std::string WidePathToUtf8(const std::filesystem::path& path) {
+    const auto value = path.wstring();
+    if (value.empty()) return {};
+    const int size = WideCharToMultiByte(CP_UTF8, 0, value.data(), static_cast<int>(value.size()), nullptr, 0, nullptr, nullptr);
+    if (size <= 0) throw std::runtime_error("パスをUTF-8へ変換できませんでした。");
+    std::string result(static_cast<std::size_t>(size), '\0');
+    WideCharToMultiByte(CP_UTF8, 0, value.data(), static_cast<int>(value.size()), result.data(), size, nullptr, nullptr);
+    return result;
+}
+
+std::filesystem::path PowerShellPath() {
+    std::wstring buffer(MAX_PATH + 1, L'\0');
+    const UINT length = GetSystemDirectoryW(buffer.data(), static_cast<UINT>(buffer.size()));
+    if (length == 0 || length >= buffer.size()) throw std::runtime_error("システムディレクトリを取得できませんでした。");
+    buffer.resize(length);
+    return std::filesystem::path(buffer) / L"WindowsPowerShell" / L"v1.0" / L"powershell.exe";
 }
 
 unsigned short PortFromOrigin(const std::string& origin) {
@@ -308,6 +328,15 @@ Json CreateState() {
         }})},
     }});
     state["sidebarTags"] = Json::array({"tag"});
+    state["settings"] = Json{
+        {"defaultPlannedEndTime", "17:45"},
+        {"defaultTaskEstimateMinutes", 45},
+        {"defaultWorkplace", "Office"},
+        {"defaultPriorityId", 1},
+        {"theme", "dark"},
+        {"externalEditorCommand", "C:\\Tools\\editor.exe"},
+        {"externalEditorArguments", Json::array({"--wait", "$target"})},
+    };
     return state;
 }
 
@@ -437,6 +466,7 @@ void RunPersistenceTest() {
         Expect(loaded.has_value(), "更新状態が再オープン後に見つかりません。");
         Expect(*loaded == expected, "更新状態が再オープン後に一致しません。");
         Expect(store.LoadWindowPlacement() == AppStore::WindowPlacement{140, 90, 1440, 990, true}, "更新したウィンドウ配置が再オープン後に一致しません。");
+        Expect(store.LoadSettings() == expected["settings"], "再オープン後の設定が保存内容と一致しません。");
     }
 
     sqlite3* database = nullptr;
@@ -458,8 +488,9 @@ void RunPersistenceTest() {
         Expect(QueryText(database, "SELECT description FROM projects WHERE id = 1;") == "Project description", "プロジェクトの説明が正規化テーブルへ保存されていません。");
         Expect(QueryText(database, "SELECT color FROM projects WHERE id = 1;") == "violet", "プロジェクト色が正規化テーブルへ保存されていません。");
         Expect(QueryText(database, "SELECT name FROM tasks WHERE id = 101;") == "updated task", "タスクの正規化テーブルが更新されていません。");
-        Expect(QueryText(database, "SELECT default_planned_end_time FROM app_preferences WHERE id = 1;") == "17:45", "既定の終了時刻が設定テーブルへ保存されていません。");
-        Expect(QueryInteger(database, "SELECT default_task_estimate_minutes FROM app_preferences WHERE id = 1;") == 45, "既定の見積時間が設定テーブルへ保存されていません。");
+        Expect(Json::parse(QueryText(database, "SELECT value_json FROM app_settings WHERE key = 'defaultPlannedEndTime';")) == "17:45", "既定の終了時刻が設定ストアへ保存されていません。");
+        Expect(Json::parse(QueryText(database, "SELECT value_json FROM app_settings WHERE key = 'defaultTaskEstimateMinutes';")) == 45, "既定の見積時間が設定ストアへ保存されていません。");
+        Expect(Json::parse(QueryText(database, "SELECT value_json FROM app_settings WHERE key = 'externalEditorArguments';")) == Json::array({"--wait", "$target"}), "外部エディタの引数が設定ストアへ保存されていません。");
         Expect(QueryInteger(database, "SELECT COUNT(*) FROM break_periods WHERE is_deleted = 1;") == 1, "削除した休憩時間が履歴として保存されていません。");
         Expect(QueryInteger(database, "SELECT COUNT(*) FROM break_periods WHERE is_deleted = 0;") == 0, "削除済みの休憩時間が有効なまま残っています。");
         Expect(QueryInteger(database, "SELECT COUNT(*) FROM task_sets WHERE is_deleted = 1;") == 1, "削除したタスクセットが論理削除として保存されていません。");
@@ -475,6 +506,52 @@ void RunPersistenceTest() {
 
     std::filesystem::remove(databasePath, ignored);
 }
+
+void RunSettingsKeyValueTest() {
+    const auto uniqueSuffix = std::chrono::steady_clock::now().time_since_epoch().count();
+    const auto databasePath = std::filesystem::temp_directory_path() / (L"mytasks-settings-kv-test-" + std::to_wstring(uniqueSuffix) + L".sqlite3");
+    std::error_code ignored;
+    std::filesystem::remove(databasePath, ignored);
+
+    Json state = CreateState();
+    {
+        AppStore store(databasePath);
+        store.SaveState(state);
+    }
+
+    {
+        sqlite3* database = nullptr;
+        if (sqlite3_open16(databasePath.c_str(), &database) != SQLITE_OK) throw std::runtime_error("設定ストアテスト用DBを開けません。");
+        ExecuteSql(database, "INSERT INTO app_settings(key, value_json) VALUES('futureSetting', '{\"enabled\":true}');");
+        sqlite3_close(database);
+    }
+
+    {
+        AppStore store(databasePath);
+        const auto loaded = store.LoadSettings();
+        Expect(loaded.at("futureSetting") == Json{{"enabled", true}}, "未知の設定キーを読み戻せません。");
+
+        state["settings"]["defaultPlannedEndTime"] = "19:00";
+        // スキーマ変更なしで新しい設定キーを追加できることを確認する。
+        state["settings"]["futureKnownSetting"] = Json{{"value", 1}};
+        store.SaveState(state);
+
+        const auto updated = store.LoadSettings();
+        Expect(updated.at("defaultPlannedEndTime") == "19:00", "既知の設定キーを更新できません。");
+        Expect(updated.at("futureKnownSetting") == Json{{"value", 1}}, "新しい設定キーを保存できません。");
+        Expect(updated.at("futureSetting") == Json{{"enabled", true}}, "保存時に未知の設定キーが削除されました。");
+
+        // 送信しなかった既知のキーは削除せず、値を維持する。
+        state["settings"].erase("theme");
+        store.SaveState(state);
+        const auto afterOmission = store.LoadSettings();
+        Expect(afterOmission.at("theme") == "dark", "送信しなかった設定キーが削除されました。");
+        Expect(afterOmission.at("futureSetting") == Json{{"enabled", true}}, "設定キー省略時に未知のキーが削除されました。");
+    }
+
+    std::filesystem::remove(databasePath, ignored);
+}
+
 
 void RunApplicationSessionPersistenceTest() {
     const auto uniqueSuffix = std::chrono::steady_clock::now().time_since_epoch().count();
@@ -555,12 +632,14 @@ void RunSchemaVersionTest() {
     const auto existingDatabasePath = std::filesystem::temp_directory_path() / (L"mytasks-schema-v4-test-" + std::to_wstring(uniqueSuffix) + L".sqlite3");
     const auto legacyExecutionDatabasePath = std::filesystem::temp_directory_path() / (L"mytasks-schema-v5-execution-test-" + std::to_wstring(uniqueSuffix) + L".sqlite3");
     const auto version7DatabasePath = std::filesystem::temp_directory_path() / (L"mytasks-schema-v7-test-" + std::to_wstring(uniqueSuffix) + L".sqlite3");
-    const auto newerDatabasePath = std::filesystem::temp_directory_path() / (L"mytasks-schema-v13-test-" + std::to_wstring(uniqueSuffix) + L".sqlite3");
+    const auto version12DatabasePath = std::filesystem::temp_directory_path() / (L"mytasks-schema-v12-settings-test-" + std::to_wstring(uniqueSuffix) + L".sqlite3");
+    const auto newerDatabasePath = std::filesystem::temp_directory_path() / (L"mytasks-schema-v14-test-" + std::to_wstring(uniqueSuffix) + L".sqlite3");
     std::error_code ignored;
     std::filesystem::remove(initialDatabasePath, ignored);
     std::filesystem::remove(existingDatabasePath, ignored);
     std::filesystem::remove(legacyExecutionDatabasePath, ignored);
     std::filesystem::remove(version7DatabasePath, ignored);
+    std::filesystem::remove(version12DatabasePath, ignored);
     std::filesystem::remove(newerDatabasePath, ignored);
 
     sqlite3* database = nullptr;
@@ -573,8 +652,10 @@ void RunSchemaVersionTest() {
         Expect(!store.LoadState().has_value(), "初期スキーマ移行後に存在しない状態が返されました。");
     }
     if (sqlite3_open16(initialDatabasePath.c_str(), &database) != SQLITE_OK) throw std::runtime_error("初期スキーマ移行後のDBを開けません。");
-    Expect(QueryInteger(database, "PRAGMA user_version;") == 12, "初期スキーマがバージョン12へ移行されていません。");
+    Expect(QueryInteger(database, "PRAGMA user_version;") == 13, "初期スキーマがバージョン13へ移行されていません。");
     Expect(QueryInteger(database, "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'app_state';") == 1, "初期スキーマに状態テーブルがありません。");
+    Expect(QueryInteger(database, "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'app_settings';") == 1, "初期スキーマに設定ストアテーブルがありません。");
+    Expect(QueryInteger(database, "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'app_preferences';") == 0, "初期スキーマに旧設定テーブルが残っています。");
     Expect(QueryInteger(database, "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'window_placement';") == 1, "初期スキーマにウィンドウ配置テーブルがありません。");
     Expect(QueryInteger(database, "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'task_set_items';") == 1, "初期スキーマにセット内タスクテーブルがありません。");
     Expect(QueryInteger(database, "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'application_sessions';") == 1, "初期スキーマにアプリ起動記録テーブルがありません。");
@@ -607,7 +688,7 @@ void RunSchemaVersionTest() {
         Expect(!store.LoadWindowPlacement().has_value(), "スキーマ移行前のDBにウィンドウ配置が存在しています。");
     }
     if (sqlite3_open16(existingDatabasePath.c_str(), &database) != SQLITE_OK) throw std::runtime_error("既存スキーマ移行後のDBを開けません。");
-    Expect(QueryInteger(database, "PRAGMA user_version;") == 12, "既存スキーマがバージョン12へ移行されていません。");
+    Expect(QueryInteger(database, "PRAGMA user_version;") == 13, "既存スキーマがバージョン13へ移行されていません。");
     Expect(QueryText(database, "SELECT snapshot_json FROM app_state WHERE id = 1;") == "{\"retained\":true}", "移行後に既存の状態JSONが変更されました。");
     Expect(QueryText(database, "SELECT name FROM workplaces WHERE id = 7;") == "Office", "スキーマ移行後に既存の作業場所が失われました。");
     Expect(QueryInteger(database, "SELECT marker_color IS NULL FROM workplaces WHERE id = 7;") == 1, "移行前の作業場所色が無印として初期化されていません。");
@@ -644,7 +725,7 @@ void RunSchemaVersionTest() {
         Expect(store.LoadState() == Json{{"v7", true}}, "スキーマv7からの移行でアプリ状態が変更されました。");
     }
     if (sqlite3_open16(version7DatabasePath.c_str(), &database) != SQLITE_OK) throw std::runtime_error("スキーマv7移行後のDBを開けません。");
-    Expect(QueryInteger(database, "PRAGMA user_version;") == 12, "スキーマv7がバージョン12へ移行されていません。");
+    Expect(QueryInteger(database, "PRAGMA user_version;") == 13, "スキーマv7がバージョン13へ移行されていません。");
     Expect(QueryText(database, "SELECT name FROM tasks WHERE id = 101;") == "Legacy task", "スキーマv7移行で既存タスクが失われました。");
     Expect(QueryText(database, "SELECT fixed_start_time FROM tasks WHERE id = 101;") == "09:30", "スキーマv7のタスク固定開始時刻が保持されていません。");
     Expect(QueryText(database, "SELECT fixed_start_time FROM routine_templates WHERE id = 401;") == "11:00", "スキーマv7のルーチン固定開始時刻が保持されていません。");
@@ -667,8 +748,30 @@ void RunSchemaVersionTest() {
     sqlite3_close(database);
     database = nullptr;
 
+    if (sqlite3_open16(version12DatabasePath.c_str(), &database) != SQLITE_OK) throw std::runtime_error("スキーマv12テスト用DBを作成できません。");
+    ExecuteSql(database, "CREATE TABLE app_state(id INTEGER PRIMARY KEY CHECK (id = 1), snapshot_json TEXT NOT NULL, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP); INSERT INTO app_state(id, snapshot_json) VALUES(1, '{\"theme\":\"dark\",\"defaultPlannedEndTime\":\"16:00\",\"defaultTaskEstimateMinutes\":25,\"defaultWorkplace\":\"Snapshot Office\",\"defaultPriorityId\":2,\"retained\":true}'); CREATE TABLE workplaces(id INTEGER PRIMARY KEY, name TEXT NOT NULL, is_deleted INTEGER NOT NULL DEFAULT 0); INSERT INTO workplaces(id, name, is_deleted) VALUES(5, 'Migrated Office', 0); CREATE TABLE app_preferences(id INTEGER PRIMARY KEY CHECK (id = 1), default_planned_end_time TEXT NOT NULL DEFAULT '17:30', default_task_estimate_minutes INTEGER NOT NULL DEFAULT 30, default_workplace_id INTEGER, default_priority_id INTEGER); INSERT INTO app_preferences(id, default_planned_end_time, default_task_estimate_minutes, default_workplace_id, default_priority_id) VALUES(1, '18:30', 50, 5, 3); PRAGMA user_version = 12;");
+    sqlite3_close(database);
+    database = nullptr;
+    {
+        AppStore store(version12DatabasePath);
+        const auto loadedSettings = store.LoadSettings();
+        Expect(loadedSettings.at("defaultPlannedEndTime") == "18:30", "スキーマv12の既定終業時刻が設定ストアへ移行されていません。");
+        Expect(loadedSettings.at("defaultTaskEstimateMinutes") == 50, "スキーマv12の見積時間が設定ストアへ移行されていません。");
+        Expect(loadedSettings.at("defaultWorkplace") == "Migrated Office", "スキーマv12の既定作業場所が設定ストアへ移行されていません。");
+        Expect(loadedSettings.at("defaultPriorityId") == 3, "スキーマv12の既定優先度が設定ストアへ移行されていません。");
+        Expect(loadedSettings.at("theme") == "dark", "スキーマv12のテーマが設定ストアへ移行されていません。");
+        const auto loadedState = store.LoadState();
+        Expect(loadedState.has_value() && (*loadedState)["retained"] == true, "設定移行で既存スナップショットが失われました。");
+    }
+    if (sqlite3_open16(version12DatabasePath.c_str(), &database) != SQLITE_OK) throw std::runtime_error("スキーマv12移行後のDBを開けません。");
+    Expect(QueryInteger(database, "PRAGMA user_version;") == 13, "スキーマv12がバージョン13へ移行されていません。");
+    Expect(QueryInteger(database, "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'app_preferences';") == 0, "設定移行後に旧設定テーブルが残っています。");
+    Expect(QueryInteger(database, "SELECT COUNT(*) FROM app_settings;") == 5, "設定移行後の設定キー数が一致しません。");
+    sqlite3_close(database);
+    database = nullptr;
+
     if (sqlite3_open16(newerDatabasePath.c_str(), &database) != SQLITE_OK) throw std::runtime_error("将来スキーマテスト用DBを作成できません。");
-    ExecuteSql(database, "CREATE TABLE preserved_data(value TEXT NOT NULL); INSERT INTO preserved_data VALUES('preserved'); PRAGMA user_version = 13;");
+    ExecuteSql(database, "CREATE TABLE preserved_data(value TEXT NOT NULL); INSERT INTO preserved_data VALUES('preserved'); PRAGMA user_version = 14;");
     sqlite3_close(database);
     database = nullptr;
     bool newerVersionRejected = false;
@@ -679,7 +782,7 @@ void RunSchemaVersionTest() {
     }
     Expect(newerVersionRejected, "未対応の将来スキーマを拒否していません。");
     if (sqlite3_open16(newerDatabasePath.c_str(), &database) != SQLITE_OK) throw std::runtime_error("将来スキーマのDBを再確認できません。");
-    Expect(QueryInteger(database, "PRAGMA user_version;") == 13, "未対応の将来スキーマのバージョンが書き換わりました。");
+    Expect(QueryInteger(database, "PRAGMA user_version;") == 14, "未対応の将来スキーマのバージョンが書き換わりました。");
     Expect(QueryText(database, "SELECT value FROM preserved_data;") == "preserved", "未対応の将来スキーマのデータが変更されました。");
     sqlite3_close(database);
 
@@ -687,6 +790,7 @@ void RunSchemaVersionTest() {
     std::filesystem::remove(existingDatabasePath, ignored);
     std::filesystem::remove(legacyExecutionDatabasePath, ignored);
     std::filesystem::remove(version7DatabasePath, ignored);
+    std::filesystem::remove(version12DatabasePath, ignored);
     std::filesystem::remove(newerDatabasePath, ignored);
 }
 
@@ -755,6 +859,7 @@ void RunHttpApiTest() {
         Expect(initialResponse.status == 200, "初回の状態取得APIが200を返しません。");
         const Json initialPayload = Json::parse(initialResponse.body);
         Expect(initialPayload.at("state").is_null(), "初回の状態取得APIが空状態を返しません。");
+        Expect(initialPayload.at("settings").is_object() && initialPayload.at("settings").empty(), "初回の状態取得APIが空の設定を返しません。");
         Expect(initialPayload.at("applicationSessions").is_array(), "初回の状態取得APIがアプリ起動記録を返しません。");
         Expect(initialPayload.at("applicationSessions").size() == 1, "状態取得APIがアプリ起動記録を返しません。");
         Expect(initialPayload.at("applicationSessions").at(0).at("endedAt").is_null(), "起動中のアプリ終了時刻が空ではありません。");
@@ -766,6 +871,7 @@ void RunHttpApiTest() {
         Expect(loadedResponse.status == 200, "保存後の状態取得APIが200を返しません。");
         const Json loadedPayload = Json::parse(loadedResponse.body);
         Expect(loadedPayload.at("state") == expected, "状態API経由の保存後に状態が一致しません。");
+        Expect(loadedPayload.at("settings") == expected.at("settings"), "状態API経由の保存後に設定が一致しません。");
         Expect(loadedPayload.at("applicationSessions").size() == 1, "状態保存後にアプリ起動記録が失われました。");
         Expect(loadedResponse.headers.find("Content-Security-Policy:") != std::string::npos, "CSPヘッダーが返されていません。");
         Expect(loadedResponse.headers.find("X-Frame-Options: DENY") != std::string::npos, "X-Frame-Optionsヘッダーが返されていません。");
@@ -819,6 +925,7 @@ void RunHttpApiTest() {
         const auto loadedResponse = SendRequest(port, origin, "GET", "/api/state", newSession);
         Expect(loadedResponse.status == 200, "再起動後の状態取得APIが200を返しません。");
         Expect(Json::parse(loadedResponse.body).at("state") == expectedAfterShutdown, "終了直前に保存した状態を再起動後に読み戻せません。");
+        Expect(Json::parse(loadedResponse.body).at("settings") == expectedAfterShutdown.at("settings"), "終了直前に保存した設定を再起動後に読み戻せません。");
 
         const auto staleSessionResponse = SendRequest(port, origin, "GET", "/api/state", firstSession);
         Expect(staleSessionResponse.status == 403, "古いセッションが再起動後も有効になっています。");
@@ -832,6 +939,10 @@ void RunHttpApiTest() {
 
 TEST(AppStorePersistence, StateRoundTripAndNormalizedTables) {
     RunPersistenceTest();
+}
+
+TEST(AppStorePersistence, SettingsKeyValuePreservesUnknownKeys) {
+    RunSettingsKeyValueTest();
 }
 
 TEST(AppStorePersistence, ApplicationSessionRoundTrip) {
@@ -892,4 +1003,67 @@ TEST(TriggerAction, ValidateUrlAndCommand) {
     EXPECT_FALSE(Validate(Json{{"type", "command"}, {"command", CurrentExecutablePathUtf8()}, {"arguments", Json::array({"a b", "q\"d"})}}).has_value());
     EXPECT_TRUE(Validate(Json{{"type", "unknown"}}).has_value());
     EXPECT_TRUE(Validate(Json::array()).has_value());
+}
+
+TEST(ExternalEditor, Base64Encode) {
+    using external_editor::Base64Encode;
+    EXPECT_EQ(Base64Encode(""), "");
+    EXPECT_EQ(Base64Encode("a"), "YQ==");
+    EXPECT_EQ(Base64Encode("ab"), "YWI=");
+    EXPECT_EQ(Base64Encode("abc"), "YWJj");
+}
+
+TEST(ExternalEditor, ResolveTargetArguments) {
+    using external_editor::ResolveTargetArguments;
+    EXPECT_EQ(
+        ResolveTargetArguments({"--file=$target", "$target", "plain"}, "C:\\Temp\\note.txt"),
+        std::vector<std::string>({"--file=C:\\Temp\\note.txt", "C:\\Temp\\note.txt", "plain"}));
+}
+
+TEST(ExternalEditor, ValidateSettings) {
+    using external_editor::Settings;
+    using external_editor::Validate;
+    EXPECT_TRUE(Validate(Settings{}).has_value());
+    EXPECT_TRUE(Validate(Settings{"relative.exe", {"$target"}}).has_value());
+    EXPECT_TRUE(Validate(Settings{"C:\\__mytasks_missing_editor__.exe", {"$target"}}).has_value());
+    EXPECT_TRUE(Validate(Settings{CurrentExecutablePathUtf8(), {}}).has_value());
+    EXPECT_TRUE(Validate(Settings{CurrentExecutablePathUtf8(), {"--wait"}}).has_value());
+    EXPECT_TRUE(Validate(Settings{CurrentExecutablePathUtf8(), {"a\nb", "$target"}}).has_value());
+    EXPECT_FALSE(Validate(Settings{CurrentExecutablePathUtf8(), {"--wait", "$target"}}).has_value());
+}
+
+TEST(ExternalEditor, BuildResultMessage) {
+    external_editor::Result success;
+    success.success = true;
+    success.contentBase64 = "YWJj";
+    const auto successMessage = Json::parse(external_editor::BuildResultMessage("req-1", success));
+    EXPECT_EQ(successMessage.at("type"), "external-editor-result");
+    EXPECT_EQ(successMessage.at("requestId"), "req-1");
+    EXPECT_EQ(successMessage.at("ok"), true);
+    EXPECT_EQ(successMessage.at("contentBase64"), "YWJj");
+
+    external_editor::Result failure;
+    failure.error = "failed";
+    const auto failureMessage = Json::parse(external_editor::BuildResultMessage("req-2", failure));
+    EXPECT_EQ(failureMessage.at("requestId"), "req-2");
+    EXPECT_EQ(failureMessage.at("ok"), false);
+    EXPECT_EQ(failureMessage.at("error"), "failed");
+}
+
+TEST(ExternalEditor, EditWritesBackViaPowerShell) {
+    external_editor::Settings settings;
+    settings.command = WidePathToUtf8(PowerShellPath());
+    settings.arguments = {"-NoProfile", "-NonInteractive", "-Command", "Set-Content -LiteralPath '$target' -Value updated -NoNewline"};
+    const auto result = external_editor::Edit(settings, "initial");
+    EXPECT_TRUE(result.success) << result.error;
+    EXPECT_EQ(result.contentBase64, "dXBkYXRlZA==");
+}
+
+TEST(ExternalEditor, EditRejectsOversizedNote) {
+    external_editor::Settings settings;
+    settings.command = WidePathToUtf8(PowerShellPath());
+    settings.arguments = {"$target"};
+    const auto result = external_editor::Edit(settings, std::string(external_editor::kMaximumNoteBytes + 1, 'a'));
+    EXPECT_FALSE(result.success);
+    EXPECT_FALSE(result.error.empty());
 }
