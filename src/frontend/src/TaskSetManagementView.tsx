@@ -12,6 +12,7 @@ import { TriggerActionField } from "./TriggerActionField";
 import { TaskDialogTabBar } from "./TaskDialogTabBar";
 import { defaultTaskDialogTabs, type TaskDialogTab } from "./taskDialogTabs";
 import { describeTriggerAction, normalizeTriggerAction, validateTriggerAction, type TriggerAction } from "./triggerAction";
+import { shouldOpenOnDoubleClick } from "./doubleClick";
 import "./taskSets.css";
 
 export type TaskSetTask = {
@@ -180,7 +181,7 @@ export function TaskSetManagementView({ taskSets, setTaskSets, projects, priorit
             const estimateEntry = getEstimateEntry(taskSet, task);
             const canUpdateEstimate = estimateEntry.candidateMinutes !== null && estimateEntry.candidateMinutes !== task.estimate;
             const dropPosition = taskDropIndicator?.taskSetId === taskSet.id && taskDropIndicator.taskId === task.id ? taskDropIndicator.position : null;
-            return <tr key={task.id} className={`${draggedTask?.taskSetId === taskSet.id && draggedTask.taskId === task.id ? "dragging-row" : ""} ${dropPosition ? `drag-drop-${dropPosition}` : ""}`} onDragOver={(event) => handleTaskDragOver(event, taskSet.id, task.id)} onDrop={(event) => handleTaskDrop(event, taskSet.id, task.id)}>
+            return <tr key={task.id} className={`${draggedTask?.taskSetId === taskSet.id && draggedTask.taskId === task.id ? "dragging-row" : ""} ${dropPosition ? `drag-drop-${dropPosition}` : ""}`} onDoubleClick={(event) => { if (shouldOpenOnDoubleClick(event.target)) setEditingTask({ taskSetId: taskSet.id, task }); }} onDragOver={(event) => handleTaskDragOver(event, taskSet.id, task.id)} onDrop={(event) => handleTaskDrop(event, taskSet.id, task.id)}>
               <td className="drag-cell"><button type="button" className="drag-reorder-handle" draggable aria-label={`${task.name}の順序を変更`} title="ドラッグして順序変更" onDragStart={(event) => handleTaskDragStart(event, taskSet.id, task.id)} onDragEnd={clearTaskDrag}>⠿</button></td>
               <td className="task-name-column"><div className="routine-task-name" title={task.name}>{task.name}</div>{task.tags.length > 0 && <div className="routine-task-meta">{task.tags.join("、")}</div>}</td>
                <td className="task-note-column"><TaskNote note={task.note} /></td>

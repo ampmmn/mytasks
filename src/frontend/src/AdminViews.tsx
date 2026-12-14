@@ -9,6 +9,7 @@ import { EstimateUpdateDialog, type EstimateUpdateEntry } from "./EstimateUpdate
 import { useEstimateHistory } from "./estimateHistoryContext";
 import { TriggerActionField } from "./TriggerActionField";
 import { describeTriggerAction, normalizeTriggerAction, validateTriggerAction, type TriggerAction } from "./triggerAction";
+import { shouldOpenOnDoubleClick } from "./doubleClick";
 
 export type Project = {
   id: number;
@@ -469,7 +470,7 @@ export function RoutineManagementView({ routines, setRoutines, workplaces, delet
           const dropPosition = routineDropIndicator?.routineId === routine.id ? routineDropIndicator.position : null;
           const estimateEntry = getEstimateEntry(routine);
           const canUpdateEstimate = estimateEntry.candidateMinutes !== null && estimateEntry.candidateMinutes !== routine.estimate;
-          return <tr key={routine.id} className={`${draggedRoutineId === routine.id ? "dragging-row" : ""} ${dropPosition ? `drag-drop-${dropPosition}` : ""}`} onDragOver={(event) => handleRoutineDragOver(event, routine.id)} onDrop={(event) => handleRoutineDrop(event, routine.id)}>
+          return <tr key={routine.id} className={`${draggedRoutineId === routine.id ? "dragging-row" : ""} ${dropPosition ? `drag-drop-${dropPosition}` : ""}`} onDoubleClick={(event) => { if (shouldOpenOnDoubleClick(event.target)) { setEditingRoutine(routine); setIsCreating(false); } }} onDragOver={(event) => handleRoutineDragOver(event, routine.id)} onDrop={(event) => handleRoutineDrop(event, routine.id)}>
             <td className="drag-cell"><button type="button" className="drag-reorder-handle" draggable={canReorderRoutines} disabled={!canReorderRoutines} aria-label={`${routine.name}の順序を変更`} title={canReorderRoutines ? "ドラッグして順序変更" : "絞り込み中は並べ替えできません"} onDragStart={(event) => handleRoutineDragStart(event, routine.id)} onDragEnd={clearRoutineDrag}>⠿</button></td>
             <td className="task-name-column"><div className="routine-task-name" title={routine.name}>{routine.name}</div><div className="routine-task-meta">{getProjectLabel(projects, routine.projectId)}{routine.tags.length > 0 ? ` ・ ${routine.tags.map((tag) => `${tag}${deletedTags.includes(tag) ? "（削除済み）" : ""}`).join("、")}` : ""}</div></td>
             <td className="task-note-column"><TaskNote note={routine.note} /></td>

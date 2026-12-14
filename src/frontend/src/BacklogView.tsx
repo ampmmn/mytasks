@@ -18,6 +18,7 @@ import {
 } from "./backlog";
 import { TaskNote } from "./TaskNote";
 import { getNextTaskIdAfterDelete } from "./taskSelection";
+import { shouldOpenOnDoubleClick } from "./doubleClick";
 import "./backlog.css";
 
 export type BacklogTask = {
@@ -660,6 +661,7 @@ export function BacklogView({ buckets, setBuckets, tasks, projects, priorities, 
                   className={`backlog-task ${isSelectedTask ? "is-selected" : ""} ${draggingTask?.taskId === task.id ? "is-dragging" : ""} ${isDropBefore ? "drag-drop-before" : ""} ${isDropAfter ? "drag-drop-after" : ""}`}
                   draggable
                   onClick={(event) => { event.stopPropagation(); selectBucket(bucket.id, task.id); }}
+                  onDoubleClick={(event) => { event.stopPropagation(); if (shouldOpenOnDoubleClick(event.target)) onEditTask(task.id); }}
                   onDragStart={(event) => handleTaskDragStart(event, bucket.id, task.id)}
                   onDragEnd={clearDrag}
                   onDragOver={(event) => handleTaskDragOver(event, bucket.id, task.id)}
@@ -694,6 +696,7 @@ export function BacklogView({ buckets, setBuckets, tasks, projects, priorities, 
                 ref={isSelectedTask ? selectedDetailRowRef : undefined}
                 className={isSelectedTask ? "is-selected" : ""}
                 onClick={() => setSelectedTaskId(task.id)}
+                onDoubleClick={(event) => { if (shouldOpenOnDoubleClick(event.target)) { setSelectedTaskId(task.id); onEditTask(task.id); } }}
               >
                 <td className="task-name-column"><div className="backlog-detail-task-name" title={task.name}>{task.name}</div>{task.tags.length > 0 && <div className="backlog-detail-tags">{task.tags.join("、")}</div>}</td>
                 <td className="task-note-column"><TaskNote note={task.note} /></td>
