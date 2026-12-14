@@ -33,6 +33,7 @@ import { TriggerActionField } from "./TriggerActionField";
 import { ReminderField } from "./ReminderField";
 import { TaskDialogTabBar } from "./TaskDialogTabBar";
 import { getTaskDialogFocusForKey, type TaskDialogFocus, type TaskDialogTab } from "./taskDialogTabs";
+import { getTaskLoadNavigationAction } from "./taskLoadNavigation";
 import { cloneTriggerAction, describeTriggerAction, getTriggerActionTypeLabel, normalizeTriggerAction, validateTriggerAction, type TriggerAction } from "./triggerAction";
 import { reduceScreenLockEvent, type ScreenLockCandidate } from "./screenLock";
 import { getReminderNotificationMessage, isReminderDue, normalizeReminder, validateReminder, type Reminder } from "./reminder";
@@ -2390,25 +2391,10 @@ function RoutineLoadDialog({ targetDate, occurrences, taskSets, projects, priori
       if (target?.closest("input:not([type='checkbox']), textarea, select, [contenteditable='true']") || event.ctrlKey || event.metaKey || event.altKey) return;
 
       const key = event.key.toLowerCase();
-      if (activeTab === "taskSets" && (key === "h" || key === "l")) {
-        if (key === "h") {
-          if (focusedTaskSetPane === "tasks") setFocusedTaskSetPane("taskSets");
-          else setActiveTab("routines");
-        } else if (focusedTaskSetPane === "taskSets") {
-          setFocusedTaskSetPane("tasks");
-        }
-        event.preventDefault();
-        return;
-      }
-
-      if (key === "arrowleft" || (activeTab === "routines" && key === "h")) {
-        setActiveTab("routines");
-        event.preventDefault();
-        return;
-      }
-      if (key === "arrowright" || (activeTab === "routines" && key === "l")) {
-        setActiveTab("taskSets");
-        setFocusedTaskSetPane("taskSets");
+      const navigationAction = getTaskLoadNavigationAction(activeTab, focusedTaskSetPane, event.key);
+      if (navigationAction) {
+        if (navigationAction.activeTab) setActiveTab(navigationAction.activeTab);
+        if (navigationAction.focusedTaskSetPane) setFocusedTaskSetPane(navigationAction.focusedTaskSetPane);
         event.preventDefault();
         return;
       }
@@ -2483,7 +2469,7 @@ function RoutineLoadDialog({ targetDate, occurrences, taskSets, projects, priori
               {task.note && <TaskNote note={task.note} variant="preview" />}</div>
           </article>)}</div> : <div className="routine-load-empty"><strong>このセットにタスクがありません</strong><p>タスクセット管理画面でタスクを追加してください。</p></div>}</div> : null}
       </div> : <div className="routine-load-empty"><strong>タスクセットがありません</strong><p>左ペインの「タスクセット」からセットを登録してください。</p></div>}
-      <div className="dialog-footer"><span className="required-note">セット内 {selectedTaskCount}/{selectedTaskSet?.tasks.length ?? 0}件 ・ H/L 前後移動 ・ ←/→ タブ ・ J/K 項目 ・ Space 切替 ・ A/U 全/解除 ・ Enter 追加</span><div><button type="button" className="cancel-button" onClick={onClose}>キャンセル</button><button type="button" className="primary-button" onClick={() => selectedTaskSet && onConfirmTaskSet(selectedTaskSet.id, selectedTaskIds)} disabled={selectedTaskCount === 0}>追加する</button></div></div>
+      <div className="dialog-footer"><span className="required-note">セット内 {selectedTaskCount}/{selectedTaskSet?.tasks.length ?? 0}件 ・ ←/H・→/L 前後移動 ・ J/K 項目 ・ Space 切替 ・ A/U 全/解除 ・ Enter 追加</span><div><button type="button" className="cancel-button" onClick={onClose}>キャンセル</button><button type="button" className="primary-button" onClick={() => selectedTaskSet && onConfirmTaskSet(selectedTaskSet.id, selectedTaskIds)} disabled={selectedTaskCount === 0}>追加する</button></div></div>
     </>}
   </section></div>;
 }
