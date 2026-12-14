@@ -27,6 +27,7 @@ import { shouldHideCompletedTasks } from "./taskFilters";
 import { getNextTaskIdAfterDelete } from "./taskSelection";
 import { canChangeDateWithShortcut, getInsertPositionForShortcut, getMenuViewForShortcut, isHideCompletedToggleShortcut, primaryNavigationItems, shouldDelegateBacklogShortcut, shouldMoveReportToToday, shouldResetDateToToday, type MenuView } from "./viewShortcuts";
 import { getEstimateHistoryCandidates, type EstimateHistoryCandidate } from "./estimateHistory";
+import { getTaskProgressRatio, getTaskProgressState } from "./taskProgress";
 import { EstimateHistoryProvider } from "./estimateHistoryContext";
 import { TriggerActionField } from "./TriggerActionField";
 import { ReminderField } from "./ReminderField";
@@ -882,22 +883,27 @@ function App() {
     .filter((task) => getTaskWorkedMilliseconds(task.id, taskExecutions, currentTime, breakPeriods) >= Math.max(1, task.estimate) * 60_000)
     .map((task) => task.id)), [taskEntities, taskExecutions, currentTime, breakPeriods]);
 
+  const activeTaskProgress = useMemo(() => {
+    if (!activeTask || activeTask.isDeleted) return null;
+    const workedMilliseconds = getTaskWorkedMilliseconds(activeTask.id, taskExecutions, currentTime, breakPeriods);
+    return {
+      accumulatedMinutes: Math.floor(workedMilliseconds / 60_000),
+      estimateMinutes: activeTask.estimate,
+      ratio: getTaskProgressRatio(activeTask.estimate, workedMilliseconds),
+      state: getTaskProgressState(activeTask.estimate, workedMilliseconds),
+    };
+  }, [activeTask, breakPeriods, currentTime, taskExecutions]);
+
   const executionStatusIndicator = useMemo(() => {
-    if (!activeTask || activeTask.isDeleted) {
+    if (!activeTask || !activeTaskProgress) {
       return { state: "idle" as const, label: "作業中のタスクなし" };
     }
+    const labels = { over: "見積超過", near: "見積残り少", safe: "余裕あり" } as const;
+    return { state: activeTaskProgress.state, label: `作業中・${labels[activeTaskProgress.state]}：${activeTask.name}` };
+  }, [activeTask, activeTaskProgress]);
 
-    const estimateMilliseconds = Math.max(1, activeTask.estimate) * 60_000;
-    const workedMilliseconds = getTaskWorkedMilliseconds(activeTask.id, taskExecutions, currentTime, breakPeriods);
-    const remainingMilliseconds = estimateMilliseconds - workedMilliseconds;
-    if (workedMilliseconds >= estimateMilliseconds) {
-      return { state: "over" as const, label: `作業中・見積超過：${activeTask.name}` };
-    }
-    if (remainingMilliseconds <= Math.max(60_000, estimateMilliseconds * 0.2)) {
-      return { state: "near" as const, label: `作業中・見積残り少：${activeTask.name}` };
-    }
-    return { state: "safe" as const, label: `作業中・余裕あり：${activeTask.name}` };
-  }, [activeTask, breakPeriods, currentTime, taskExecutions]);
+  const activeTaskProgressPercent = activeTaskProgress ? Math.round(activeTaskProgress.ratio * 100) : 0;
+  const activeTaskProgressGaugeWidth = activeTaskProgress ? Math.min(100, Math.max(0, activeTaskProgress.ratio * 100)) : 0;
 
   const warningState = useMemo(() => ({
     idle: persistenceReady && hasPendingTasksForToday && (!activeTask || activeTask.isDeleted === true),
@@ -1995,13 +2001,18 @@ function App() {
             <div className="date-controls"><button className="subtle-icon-button" onClick={() => changeDate(-1)} aria-label="前の日">‹</button><button className="subtle-icon-button" onClick={() => changeDate(1)} aria-label="次の日">›</button><label className="date-picker"><span className="calendar-icon">▦</span><span>{dateLabel}</span><input aria-label="日付を選択" type="date" value={selectedDate} onChange={(event) => setSelectedDate(event.target.value)} /></label><button className="today-button" onClick={() => setSelectedDate(localDate(today))}>今日</button></div>
             <div className="date-toolbar-time-group">
               <label className="planned-end-time"><span>予定終業時刻</span><input ref={plannedEndTimeInputRef} type="text" inputMode="numeric" maxLength={5} aria-label="予定終業時刻（HH:MM）" title="HH:MMまたはHHMMで入力" value={plannedEndTimeDraft} disabled={isReadOnly} onChange={(event) => updatePlannedEndTime(event.target.value)} onBlur={(event) => commitPlannedEndTime(event.currentTarget.value)} /></label>
-              {selectedDate === localDate(currentTime) && <div className="workday-time-status" aria-label="現在時刻、予定終業時刻までの時間、全タスク完了見込、今回の作業時間">
+              {selectedDate === localDate(currentTime) && <div className="workday-time-status" aria-label="現在時刻、予定終業時刻までの時間、全タスク完了見込、今回の作業時間、累積作業時間と見積に対する割合">
                 <span className="workday-time-item"><span>現在</span><strong>{currentClockLabel}</strong></span>
                 <span className={`workday-time-difference ${clockTimeUntilPlannedEnd < 0 ? "is-overtime" : ""}`}>
                   {clockTimeUntilPlannedEnd === 0 ? "予定時刻です" : `${clockTimeUntilPlannedEnd > 0 ? "残り" : "超過"} ${formatDuration(timeDifferenceMinutes)}`}
                 </span>
                 <span className="workday-time-item"><span>全タスク完了見込</span><strong>{forecastCompletionTime ? forecastTimeLabel(forecastCompletionTime, currentTime) : "—"}</strong></span>
                 <span className="workday-time-item active-task-elapsed"><span>今回の作業時間</span><strong>{activeExecutionElapsedMinutes}</strong></span>
+                {activeTaskProgress && <span className="workday-time-item active-task-progress" aria-label={`累積 ${formatDuration(activeTaskProgress.accumulatedMinutes)}、見積 ${formatDuration(activeTaskProgress.estimateMinutes)}、割合 ${activeTaskProgressPercent}%`} title={`累積 ${formatDuration(activeTaskProgress.accumulatedMinutes)}、見積 ${formatDuration(activeTaskProgress.estimateMinutes)}、割合 ${activeTaskProgressPercent}%`}>
+                  <span>累積</span><strong>{formatDuration(activeTaskProgress.accumulatedMinutes)}</strong>
+                  <span className="active-task-estimate">/ 見積 {formatDuration(activeTaskProgress.estimateMinutes)}</span>
+                  <span className={`active-task-gauge is-${activeTaskProgress.state}`} role="img" aria-label={`見積に対する累積の割合 ${activeTaskProgressPercent}%`}><span style={{ width: `${activeTaskProgressGaugeWidth}%` }} /></span>
+                </span>}
               </div>}
             </div>
             {isReadOnly && <span className="readonly-note"><span>◉</span> 過去の日付は閲覧のみ（固定時刻タスクを除く未完了タスクはPで今日に移動できます）</span>}

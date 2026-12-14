@@ -47,6 +47,70 @@
   text-align: right;
 }
 
+.active-task-progress {
+  gap: 6px;
+}
+
+.active-task-progress strong {
+  min-width: 5em;
+  text-align: right;
+}
+
+.active-task-estimate {
+  color: #8d8e9b;
+  font-size: 10px;
+  white-space: nowrap;
+}
+
+.active-task-gauge {
+  display: inline-block;
+  width: 64px;
+  height: 6px;
+  flex: 0 0 64px;
+  border-radius: 4px;
+  background: #f0f0f4;
+  overflow: hidden;
+}
+
+.active-task-gauge>span {
+  display: block;
+  height: 100%;
+  border-radius: 4px;
+  transition: width .2s;
+}
+
+.active-task-gauge.is-safe>span {
+  background: #2f9560;
+}
+
+.active-task-gauge.is-near>span {
+  background: #d39216;
+}
+
+.active-task-gauge.is-over>span {
+  background: #c65d50;
+}
+
+.app-shell[data-theme="dark"] .active-task-gauge,
+.app-shell[data-theme="zenburn"] .active-task-gauge {
+  background: color-mix(in srgb, var(--theme-muted) 24%, transparent);
+}
+
+.app-shell[data-theme="dark"] .active-task-gauge.is-safe>span,
+.app-shell[data-theme="zenburn"] .active-task-gauge.is-safe>span {
+  background: var(--theme-success);
+}
+
+.app-shell[data-theme="dark"] .active-task-gauge.is-near>span,
+.app-shell[data-theme="zenburn"] .active-task-gauge.is-near>span {
+  background: #e2bd68;
+}
+
+.app-shell[data-theme="dark"] .active-task-gauge.is-over>span,
+.app-shell[data-theme="zenburn"] .active-task-gauge.is-over>span {
+  background: var(--theme-danger);
+}
+
 .workday-time-difference {
   border-radius: 6px;
   background: #f1effb;
@@ -83,5 +147,14 @@
   .workday-time-difference {
     padding: 4px 6px;
     font-size: 10px;
+  }
+
+  .active-task-gauge {
+    width: 48px;
+    flex: 0 0 48px;
+  }
+
+  .active-task-progress strong {
+    min-width: 4em;
   }
 }

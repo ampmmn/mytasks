@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { applyFixedTaskSchedule, findFixedTimeConflict, getFixedTaskEndMinute, getTaskForecasts, normalizeFixedStartTimeForToday } from "../.test-build/fixedSchedule.js";
+import { applyFixedTaskSchedule, findFixedTimeConflict, getFixedTaskEndMinute, getTaskForecasts, getTaskWorkedMilliseconds, normalizeFixedStartTimeForToday } from "../.test-build/fixedSchedule.js";
 
 const makeTask = (id, name, fixedStartTime, estimate = 30, status = "未着手") => ({ id, name, projectId: 1, estimate, fixedStartTime, status });
 const localTimestamp = (hours, minutes) => new Date(2026, 6, 17, hours, minutes).toISOString();
@@ -147,3 +147,24 @@ test("固定時間帯の途中から予測を始める場合は終了後に通�
   assert.equal(forecasts.get(1).start.getTime(), new Date(2026, 6, 17, 9, 0).getTime());
   assert.equal(forecasts.get(1).end.getTime(), new Date(2026, 6, 17, 9, 30).getTime());
 });
+
+test("中断と再開の実行記録を合算して累積作業時間を返す", () => {
+  const now = new Date(2026, 6, 17, 10, 15);
+  const workedMilliseconds = getTaskWorkedMilliseconds(1, [
+    makeExecution(1, 1, localTimestamp(9, 0), localTimestamp(9, 20), "中断"),
+    makeExecution(2, 1, localTimestamp(9, 40), localTimestamp(10, 10), "完了"),
+    makeExecution(3, 2, localTimestamp(9, 0), localTimestamp(9, 30), "中断"),
+  ], now, []);
+
+  assert.equal(workedMilliseconds, 50 * 60_000);
+});
+
+test("作業中の実行記録は現在時刻までを累積に含め、休憩時間は除外する", () => {
+  const now = new Date(2026, 6, 17, 12, 10);
+  const workedMilliseconds = getTaskWorkedMilliseconds(1, [
+    makeExecution(1, 1, localTimestamp(11, 50), null, "作業中"),
+  ], now, [{ id: 1, name: "昼休憩", startTime: "12:00", endTime: "13:00" }]);
+
+  assert.equal(workedMilliseconds, 10 * 60_000);
+});
+
