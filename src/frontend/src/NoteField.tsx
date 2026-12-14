@@ -13,13 +13,14 @@ type NoteFieldProps = {
   externalEditorAvailable?: boolean;
   externalEditorError?: string;
   flashNonce?: number;
+  onBlur?: () => void;
 };
 
 function hasFileTransfer(event: DragEvent<HTMLElement>) {
   return Array.from(event.dataTransfer.types).includes("Files");
 }
 
-export function NoteField({ label, value, onChange, placeholder, rows = 2, readOnly = false, textareaRef, onExternalEdit, externalEditorAvailable = false, externalEditorError = "", flashNonce = 0 }: NoteFieldProps) {
+export function NoteField({ label, value, onChange, placeholder, rows = 2, readOnly = false, textareaRef, onExternalEdit, externalEditorAvailable = false, externalEditorError = "", flashNonce = 0, onBlur }: NoteFieldProps) {
   const internalRef = useRef<HTMLTextAreaElement>(null);
   const targetRef = textareaRef ?? internalRef;
   const [isDragActive, setIsDragActive] = useState(false);
@@ -134,6 +135,7 @@ export function NoteField({ label, value, onChange, placeholder, rows = 2, readO
       value={value}
       onChange={(event) => handleChange(event.target.value)}
       onKeyDown={handleExternalEditorShortcut}
+      onBlur={onBlur}
       placeholder={placeholder}
       aria-invalid={importError || externalEditorError ? true : undefined}
       aria-describedby={importError ? errorId : undefined}

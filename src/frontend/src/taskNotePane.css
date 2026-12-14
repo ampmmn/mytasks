@@ -1,0 +1,58 @@
+.task-list-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: start;
+}
+
+.task-list-layout.has-note-pane {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 14px;
+}
+
+.task-note-pane {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.task-note-pane-heading {
+  gap: 12px;
+  padding: 0 16px;
+}
+
+.task-note-pane-heading .task-panel-title {
+  min-width: 0;
+}
+
+.task-note-pane-heading .dialog-close {
+  flex: none;
+}
+
+.task-note-pane-name {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.task-note-pane-body {
+  flex: 1;
+  min-height: 0;
+  padding: 14px 16px 16px;
+}
+
+.task-note-pane-body .note-field {
+  margin-bottom: 0;
+}
+
+.task-note-pane-body .note-field textarea {
+  min-height: 50vh;
+  resize: vertical;
+  line-height: 1.6;
+}
+
+@media (max-width: 1100px) {
+  .task-note-pane-body .note-field textarea {
+    min-height: 30vh;
+  }
+}

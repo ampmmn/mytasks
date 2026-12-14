@@ -1,10 +1,13 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent as ReactDragEvent, type FormEvent } from "react";
-import { createPortal } from "react-dom";
 import { CalendarAdminView, RoutineManagementView, defaultWorkplace as initialDefaultWorkplace, initialProjects, initialRoutineTemplates, initialWorkplaces, type Project, type RoutineTemplate } from "./AdminViews";
 import { appSettings, defaultDatabasePath, defaultProjectColor, initialBreakPeriods, initialDefaultPriorityId, initialPriorityEntries, isAppTheme, isProjectColor, isWorkplaceMarkerColor, nextProjectColor, type AppTheme, type BreakPeriod, type PriorityEntry, type ProjectColor, type SettingsEntry, type WorkplaceMarkerColor, type WorkplaceSettingsEntry } from "./appSettings";
 import { AppSettingsView } from "./AppSettingsView";
 import { BackendUnavailableError, loadApplicationState, saveApplicationState, triggerTask, type PersistedAppSettings, type PersistedAppState } from "./api";
-import { buildExternalEditorRequest, createExternalEditorRequestId, decodeExternalEditorResult, defaultExternalEditorSettings, isExternalEditorConfigured, isExternalEditorResult, normalizeExternalEditorSettings, type ExternalEditorSettings } from "./externalEditor";
+import { defaultExternalEditorSettings, isExternalEditorConfigured, normalizeExternalEditorSettings, type ExternalEditorSettings } from "./externalEditor";
+import { ExternalEditorBlocker } from "./ExternalEditorBlocker";
+import { useExternalNoteEditor } from "./useExternalNoteEditor";
+import { canShowNotePane, isNotePaneToggleKey, shouldCommitNotePane } from "./notePane";
+import { TaskNotePane } from "./TaskNotePane";
 import "./appSettings.css";
 import { getWorkingTimeDifference } from "./breakSchedule";
 import "./dragReorder.css";
@@ -289,6 +292,12 @@ function App() {
   const [draggedTaskId, setDraggedTaskId] = useState<number | null>(null);
   const [taskDropIndicator, setTaskDropIndicator] = useState<{ taskId: number; position: DropPosition } | null>(null);
   const [triggerFlash, setTriggerFlash] = useState<{ taskId: number; nonce: number } | null>(null);
+  const [isNotePaneOpen, setIsNotePaneOpen] = useState(false);
+  const [notePaneDraft, setNotePaneDraft] = useState("");
+  const notePaneDraftRef = useRef("");
+  const notePaneTaskIdRef = useRef<number | null>(null);
+  const notePaneCommittedRef = useRef("");
+  const notePaneTextareaRef = useRef<HTMLTextAreaElement>(null);
   const remindedReminderKeysRef = useRef<Set<string>>(new Set());
   const searchInputRef = useRef<HTMLInputElement>(null);
   const firstFixedScheduleRunRef = useRef(true);
@@ -689,6 +698,86 @@ function App() {
   };
 
   const selectedTask = visibleTasks.find((task) => task.id === selectedTaskId) ?? visibleTasks[0] ?? null;
+  const notePaneTaskId = selectedTask?.id ?? null;
+  const notePaneTaskIsBacklogMoved = Boolean(selectedTask?.isBacklogMoved);
+
+  const commitNotePaneDraft = (taskId: number, text: string) => {
+    if (!shouldCommitNotePane(text, notePaneCommittedRef.current)) return;
+    const task = taskEntitiesRef.current[taskId];
+    if (!task || task.isDeleted) return;
+    setTaskEntities((current) => current[taskId] ? { ...current, [taskId]: { ...current[taskId], note: text } } : current);
+    notePaneCommittedRef.current = text;
+  };
+
+  const commitNotePane = () => {
+    const taskId = notePaneTaskIdRef.current;
+    if (taskId === null) return;
+    commitNotePaneDraft(taskId, notePaneDraftRef.current);
+  };
+
+  const openNotePane = () => {
+    if (!canShowNotePane(selectedTask)) return;
+    const note = taskEntities[selectedTask.id]?.note ?? "";
+    notePaneTaskIdRef.current = selectedTask.id;
+    notePaneCommittedRef.current = note;
+    notePaneDraftRef.current = note;
+    setNotePaneDraft(note);
+    setIsNotePaneOpen(true);
+  };
+
+  const closeNotePane = () => {
+    commitNotePane();
+    notePaneTaskIdRef.current = null;
+    setIsNotePaneOpen(false);
+    requestAnimationFrame(() => taskPanelRef.current?.focus());
+  };
+
+  const toggleNotePane = () => {
+    if (isNotePaneOpen) closeNotePane();
+    else openNotePane();
+  };
+
+  const changeNotePaneDraft = (text: string) => {
+    notePaneDraftRef.current = text;
+    setNotePaneDraft(text);
+  };
+
+  const applyExternalNotePaneText = (text: string) => {
+    changeNotePaneDraft(text);
+    const taskId = notePaneTaskIdRef.current;
+    if (taskId !== null) commitNotePaneDraft(taskId, text);
+  };
+
+  useEffect(() => {
+    if (!isNotePaneOpen) return;
+    requestAnimationFrame(() => notePaneTextareaRef.current?.focus());
+  }, [isNotePaneOpen]);
+
+  useEffect(() => {
+    if (!isNotePaneOpen) return;
+    if (notePaneTaskId === null || notePaneTaskIsBacklogMoved) {
+      notePaneTaskIdRef.current = null;
+      setIsNotePaneOpen(false);
+      return;
+    }
+    if (notePaneTaskId === notePaneTaskIdRef.current) return;
+
+    // 選択が変わったら、切替前の編集内容を確定してから新しいタスクのメモを読み込む。
+    const previousTaskId = notePaneTaskIdRef.current;
+    if (previousTaskId !== null) commitNotePaneDraft(previousTaskId, notePaneDraftRef.current);
+    const note = taskEntities[notePaneTaskId]?.note ?? "";
+    notePaneTaskIdRef.current = notePaneTaskId;
+    notePaneCommittedRef.current = note;
+    notePaneDraftRef.current = note;
+    setNotePaneDraft(note);
+  }, [isNotePaneOpen, notePaneTaskId, notePaneTaskIsBacklogMoved, taskEntities]);
+
+  useEffect(() => {
+    if (!isNotePaneOpen || activeView === "今日のタスク") return;
+    commitNotePane();
+    notePaneTaskIdRef.current = null;
+    setIsNotePaneOpen(false);
+  }, [activeView, isNotePaneOpen]);
 
   const routineLoadOccurrences = useMemo(() => {
     const alreadyLoaded = new Set(Object.values(taskEntities)
@@ -996,6 +1085,11 @@ function App() {
     }
     taskToSave = { ...taskToSave, reminder: normalizeReminder(taskToSave.reminder) };
     setTaskEntities((current) => ({ ...current, [taskToSave.id]: taskToSave }));
+    if (notePaneTaskIdRef.current === taskToSave.id) {
+      notePaneCommittedRef.current = taskToSave.note;
+      notePaneDraftRef.current = taskToSave.note;
+      setNotePaneDraft(taskToSave.note);
+    }
     registerTags(taskToSave.tags);
     if (isCreating) {
       setTaskIdsByDate((current) => {
@@ -1018,6 +1112,11 @@ function App() {
   const saveBacklogTask = (task: Task) => {
     const taskToSave = { ...task, fixedStartTime: null, reminder: undefined };
     setTaskEntities((current) => ({ ...current, [taskToSave.id]: taskToSave }));
+    if (notePaneTaskIdRef.current === taskToSave.id) {
+      notePaneCommittedRef.current = taskToSave.note;
+      notePaneDraftRef.current = taskToSave.note;
+      setNotePaneDraft(taskToSave.note);
+    }
     registerTags(taskToSave.tags);
     setEditingTask(null);
     setTaskEditContext("daily");
@@ -1026,6 +1125,10 @@ function App() {
   };
 
   const removeTaskEntity = (taskId: number) => {
+    if (notePaneTaskIdRef.current === taskId) {
+      notePaneTaskIdRef.current = null;
+      setIsNotePaneOpen(false);
+    }
     setTaskEntities((current) => ({ ...current, [taskId]: { ...current[taskId], isDeleted: true } }));
     setBacklogBuckets((current) => removeTaskFromBacklogBuckets(current, taskId));
     setTaskBacklogMoves((current) => current.filter((move) => move.taskId !== taskId));
@@ -1381,6 +1484,9 @@ function App() {
         } else if (editingTask || isCreating) {
           closeDialog();
           event.preventDefault();
+        } else if (isNotePaneOpen) {
+          closeNotePane();
+          event.preventDefault();
         } else if (target === plannedEndTimeInputRef.current) {
           plannedEndTimeInputRef.current?.blur();
           event.preventDefault();
@@ -1668,6 +1774,12 @@ function App() {
         return;
       }
 
+      if (isNotePaneToggleKey(key, event.shiftKey) && canShowNotePane(selectedTask)) {
+        toggleNotePane();
+        event.preventDefault();
+        return;
+      }
+
       if (key === "e" && selectedTask && !selectedTask.isBacklogMoved) {
         openTaskEditor(selectedTask);
         event.preventDefault();
@@ -1678,7 +1790,7 @@ function App() {
 
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [activeView, canLoadTaskTemplates, canReorderTaskList, changeDate, currentTime, deferTaskToTomorrow, deleteTask, editingTask, isCreating, isDateJumpOpen, isHelpOpen, isPersistentApplication, isProjectManagerOpen, isReadOnly, isRoutineLoadOpen, isTagManagerOpen, movePastTaskToToday, moveTaskToBacklog, openNewTask, openRoutineLoad, openTaskAtPosition, openTaskEditor, pauseTask, selectedDate, selectedTask, selectedTaskId, startTask, visibleTasks]);
+  }, [activeView, canLoadTaskTemplates, canReorderTaskList, changeDate, closeNotePane, currentTime, deferTaskToTomorrow, deleteTask, editingTask, isCreating, isDateJumpOpen, isHelpOpen, isNotePaneOpen, isPersistentApplication, isProjectManagerOpen, isReadOnly, isRoutineLoadOpen, isTagManagerOpen, movePastTaskToToday, moveTaskToBacklog, openNewTask, openRoutineLoad, openTaskAtPosition, openTaskEditor, pauseTask, selectedDate, selectedTask, selectedTaskId, startTask, toggleNotePane, visibleTasks]);
 
   const allTags = Array.from(new Set([
     ...Object.values(taskEntities).filter((task) => !task.isDeleted).flatMap((task) => task.tags),
@@ -1901,6 +2013,7 @@ function App() {
             {dailyTimeline && <DailyTimeline date={selectedDate} start={dailyTimeline.start} end={dailyTimeline.end} currentTime={currentTime} tasks={Object.values(taskEntities)} executions={taskExecutions} projects={projects} overEstimateTaskIds={overEstimateTaskIds} />}
           </section>
 
+          <div className={`task-list-layout${isNotePaneOpen && canShowNotePane(selectedTask) ? " has-note-pane" : ""}`}>
           <section ref={taskPanelRef} className="task-panel" aria-label="タスク一覧" tabIndex={-1}>
             <div className="task-panel-heading compact-task-header">
               <div className="task-panel-title"><h2>タスク一覧</h2><span className="task-total">{visibleTasks.length} 件</span></div>
@@ -1930,6 +2043,8 @@ function App() {
             {!isReadOnly && <button className="add-task-row" onClick={openNewTask} disabled={isNonWorkingDate || activeProjects.length === 0}><span>＋</span>タスクを追加</button>}
              <div className="task-panel-footer"><span><span className="footer-dot" /> 固定タスクの時間帯を確保し、休憩を除いて見積作業時間を加算</span><span>{isPersistentApplication ? "変更はSQLiteデータベースに保存" : "変更はブラウザー内の仮データに反映"}</span></div>
           </section>
+          {isNotePaneOpen && selectedTask && canShowNotePane(selectedTask) && <TaskNotePane taskName={selectedTask.name} value={notePaneDraft} readOnly={isReadOnly} externalEditor={externalEditor} textareaRef={notePaneTextareaRef} onChange={changeNotePaneDraft} onCommit={commitNotePane} onApplyExternal={applyExternalNotePaneText} onClose={closeNotePane} />}
+          </div>
         </> : activeView === "検索" ? <SearchView isPersistentApplication={isPersistentApplication} tasks={Object.values(taskEntities).filter((task) => !task.isDeleted)} assignedDateByTaskId={assignedDateByTaskId} executions={taskExecutions} breakPeriods={breakPeriods} projects={projects} tags={activeTags} currentTime={currentTime} onOpenTask={openSearchResultTask} /> : activeView === "カレンダー" ? <CalendarAdminView year={calendarYear} currentYear={currentTime.getFullYear()} onYearChange={setCalendarYear} selectedDate={calendarSelectedDate} onSelectedDateChange={setCalendarSelectedDate} nonWorkingDates={nonWorkingDates} setNonWorkingDates={setNonWorkingDates} workplaceByDate={workplaceByDate} workplaceMarkerColors={workplaceMarkerColors} setWorkplaceByDate={setWorkplaceByDate} workplaces={activeWorkplaces} deletedWorkplaces={deletedWorkplaceNames} defaultPlace={defaultWorkplace} /> : activeView === "ルーチンタスク" ? <RoutineManagementView routines={routines} setRoutines={setRoutines} workplaces={activeWorkplaces} deletedWorkplaces={deletedWorkplaceNames} deletedTags={deletedTagNames} projects={projects} priorities={priorityEntries} defaultPriorityId={defaultPriorityId} onTagsChanged={registerTags} defaultTaskEstimateMinutes={defaultTaskEstimateMinutes} /> : activeView === "タスクセット" ? <TaskSetManagementView taskSets={taskSets} setTaskSets={setTaskSets} projects={projects} priorities={priorityEntries} defaultPriorityId={defaultPriorityId} defaultTaskEstimateMinutes={defaultTaskEstimateMinutes} onTagsChanged={registerTags} /> : activeView === "バックログ" ? <BacklogView buckets={backlogBuckets} setBuckets={setBacklogBuckets} tasks={Object.values(taskEntities).filter((task) => !task.isDeleted)} projects={projects} priorities={priorityEntries} onEditTask={openBacklogTaskEditor} onDeleteTask={deleteBacklogTask} onReturnToToday={returnBacklogTaskToToday} helpRequest={backlogHelpRequest} /> : activeView === "アプリ設定" ? <AppSettingsView theme={theme} onThemeChange={setTheme} projects={projects} onProjectColorChange={updateProjectColor} onReorderProjects={reorderProjects} defaultPlannedEndTime={defaultPlannedEndTime} onDefaultPlannedEndTimeChange={setDefaultPlannedEndTime} defaultTaskEstimateMinutes={defaultTaskEstimateMinutes} onDefaultTaskEstimateMinutesChange={setDefaultTaskEstimateMinutes} priorities={priorityEntries} defaultPriorityId={defaultPriorityId} onDefaultPriorityChange={setDefaultPriorityId} onAddPriority={addPriority} onUpdatePriority={updatePriority} onDeletePriority={deletePriority} onRestorePriority={restorePriority} onMovePriority={movePriority} breakPeriods={breakPeriods} onAddBreakPeriod={addBreakPeriod} onUpdateBreakPeriod={updateBreakPeriod} onDeleteBreakPeriod={deleteBreakPeriod} workplaces={sortedWorkplaceSettings} defaultWorkplace={defaultWorkplace} onDefaultWorkplaceChange={setDefaultWorkplace} onAddWorkplace={addWorkplace} onRenameWorkplace={renameWorkplace} onDeleteWorkplace={deleteWorkplace} onRestoreWorkplace={restoreWorkplace} tags={tagSettings} onAddTag={addTag} onRenameTag={renameTag} onDeleteTag={deleteTag} onRestoreTag={restoreTag} databasePath={databasePath} onDatabasePathChange={setDatabasePath} externalEditor={externalEditor} onExternalEditorChange={setExternalEditor} /> : <ReportView date={selectedDate} now={currentTime} timelineRange={dailyTimeline} tasks={Object.values(taskEntities)} taskIdsByDate={taskIdsByDate} executions={taskExecutions} deferrals={taskDeferrals} backlogMoves={taskBacklogMoves} projects={projects} breakPeriods={breakPeriods} deletedTagNames={deletedTagNames} isNonWorkingDate={isNonWorkingDate} onDateChange={setSelectedDate} onToday={() => setSelectedDate(localDate(today))} onChangeDateByDays={changeDate} />}
       </main>
 
@@ -2081,9 +2196,6 @@ function TaskDialog({ task, status, executions, isCreating, isReadOnlyView, isBa
   const [triggerActionError, setTriggerActionError] = useState("");
   const [reminderError, setReminderError] = useState("");
   const [activeTab, setActiveTab] = useState<TaskDialogTab>(initialFocus === "trigger" ? "trigger" : "basic");
-  const [pendingExternalEditorId, setPendingExternalEditorId] = useState<string | null>(null);
-  const [externalEditorError, setExternalEditorError] = useState("");
-  const [noteFlashNonce, setNoteFlashNonce] = useState(0);
   const dialogTabs: TaskDialogTab[] = isBacklogMode ? ["basic", "trigger"] : ["basic", "trigger", "reminder"];
   const nameInputRef = useRef<HTMLInputElement>(null);
   const tagInputRef = useRef<HTMLInputElement>(null);
@@ -2092,9 +2204,14 @@ function TaskDialog({ task, status, executions, isCreating, isReadOnlyView, isBa
   const noteInputRef = useRef<HTMLTextAreaElement>(null);
   const triggerSelectRef = useRef<HTMLSelectElement>(null);
   const closeButtonRef = useRef<HTMLButtonElement>(null);
-  const externalEditorBlockerRef = useRef<HTMLDivElement>(null);
-  const pendingExternalEditorIdRef = useRef<string | null>(null);
-  const isExternalEditorOpen = pendingExternalEditorId !== null;
+  const externalNoteEditor = useExternalNoteEditor({
+    note: draft.note,
+    settings: externalEditor,
+    enabled: !isReadOnlyView,
+    focusRef: noteInputRef,
+    onApply: (text) => setDraft((current) => ({ ...current, note: text })),
+  });
+  const isExternalEditorOpen = externalNoteEditor.isOpen;
   const availableProjects = projects.filter((project) => !project.isEnded || project.id === task.projectId);
   const availablePriorities = [...priorities].filter((priority) => !priority.isDeleted || priority.id === task.priorityId).sort((left, right) => left.sortOrder - right.sortOrder);
   const executionHistory = [...executions].sort((left, right) => (left.startedAt ?? left.endedAt ?? "").localeCompare(right.startedAt ?? right.endedAt ?? ""));
@@ -2109,90 +2226,6 @@ function TaskDialog({ task, status, executions, isCreating, isReadOnlyView, isBa
     else if (initialFocus === "trigger") triggerSelectRef.current?.focus();
     else nameInputRef.current?.focus();
   }, [initialFocus, isReadOnlyView]);
-
-  useEffect(() => {
-    const webview = getWebViewHost();
-    if (!webview?.addEventListener) return;
-
-    const handleExternalEditorMessage = (event: MessageEvent) => {
-      const pending = pendingExternalEditorIdRef.current;
-      if (!pending) return;
-      const data = event.data as { type?: unknown; requestId?: unknown } | null;
-      if (!data || data.type !== "external-editor-result" || typeof data.requestId !== "string" || data.requestId !== pending) return;
-      if (!isExternalEditorResult(data)) {
-        // 応答形式が不正でも待機モーダルが残らないようにする。
-        pendingExternalEditorIdRef.current = null;
-        setPendingExternalEditorId(null);
-        setExternalEditorError("外部エディタの編集結果を読み込めませんでした。");
-        requestAnimationFrame(() => noteInputRef.current?.focus());
-        return;
-      }
-      const outcome = decodeExternalEditorResult(data, pending);
-      if (outcome.kind === "ignored") return;
-      pendingExternalEditorIdRef.current = null;
-      setPendingExternalEditorId(null);
-      if (outcome.kind === "text") {
-        setDraft((current) => ({ ...current, note: outcome.text }));
-        setExternalEditorError("");
-        setNoteFlashNonce((current) => current + 1);
-        requestAnimationFrame(() => {
-          const textarea = noteInputRef.current;
-          if (!textarea) return;
-          textarea.focus();
-          textarea.setSelectionRange(outcome.text.length, outcome.text.length);
-        });
-      } else {
-        setExternalEditorError(outcome.error);
-        requestAnimationFrame(() => noteInputRef.current?.focus());
-      }
-    };
-
-    webview.addEventListener("message", handleExternalEditorMessage);
-    return () => webview.removeEventListener?.("message", handleExternalEditorMessage);
-  }, []);
-
-  useEffect(() => {
-    if (!isExternalEditorOpen) return;
-    externalEditorBlockerRef.current?.focus();
-    // 待機中はEscapeによるダイアログ終了やTab移動も含め、すべてのキー入力を遮断する。
-    const blockKeyboard = (event: KeyboardEvent) => {
-      event.preventDefault();
-      event.stopPropagation();
-      event.stopImmediatePropagation();
-    };
-    window.addEventListener("keydown", blockKeyboard, true);
-    window.addEventListener("keyup", blockKeyboard, true);
-    return () => {
-      window.removeEventListener("keydown", blockKeyboard, true);
-      window.removeEventListener("keyup", blockKeyboard, true);
-    };
-  }, [isExternalEditorOpen]);
-
-  const launchExternalEditor = () => {
-    if (isReadOnlyView || pendingExternalEditorIdRef.current) return;
-    const webview = getWebViewHost();
-    if (!webview) {
-      setExternalEditorError("Mock画面では外部エディタを起動できません。");
-      return;
-    }
-    const requestId = createExternalEditorRequestId();
-    const request = buildExternalEditorRequest(requestId, draft.note, externalEditor);
-    if (!request.message) {
-      setExternalEditorError(request.error ?? "外部エディタを起動できません。");
-      return;
-    }
-
-    setExternalEditorError("");
-    pendingExternalEditorIdRef.current = requestId;
-    setPendingExternalEditorId(requestId);
-    try {
-      webview.postMessage(JSON.stringify(request.message));
-    } catch {
-      pendingExternalEditorIdRef.current = null;
-      setPendingExternalEditorId(null);
-      setExternalEditorError("外部エディタを起動できませんでした。");
-    }
-  };
 
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -2260,7 +2293,7 @@ function TaskDialog({ task, status, executions, isCreating, isReadOnlyView, isBa
       {!isBacklogMode && <label className="task-option-toggle"><input type="checkbox" checked={Boolean(draft.noScreenLockInterrupt)} disabled={isReadOnlyView} onChange={(event) => setDraft({ ...draft, noScreenLockInterrupt: event.target.checked })} /><span>スクリーンロック中も中断しない</span></label>}
       {fixedTimeError && <p className="task-form-error" role="alert">{fixedTimeError}</p>}
       <label className="form-field"><span>タグ <small>カンマ区切り</small></span><input ref={tagInputRef} readOnly={isReadOnlyView} value={tagInput} onChange={(event) => setTagInput(event.target.value)} placeholder="設計, 集中" /></label>
-      <NoteField label="備考（メモ）" textareaRef={noteInputRef} value={draft.note} onChange={(note) => { setDraft((current) => ({ ...current, note })); setExternalEditorError(""); }} readOnly={isReadOnlyView} placeholder="タスクの補足情報" onExternalEdit={launchExternalEditor} externalEditorAvailable={!isReadOnlyView && isExternalEditorConfigured(externalEditor)} externalEditorError={externalEditorError} flashNonce={noteFlashNonce} />
+      <NoteField label="備考（メモ）" textareaRef={noteInputRef} value={draft.note} onChange={(note) => { setDraft((current) => ({ ...current, note })); externalNoteEditor.setError(""); }} readOnly={isReadOnlyView} placeholder="タスクの補足情報" onExternalEdit={externalNoteEditor.launch} externalEditorAvailable={!isReadOnlyView && isExternalEditorConfigured(externalEditor)} externalEditorError={externalNoteEditor.error} flashNonce={externalNoteEditor.flashNonce} />
       {!isCreating && !isBacklogMode && <section className="task-execution-history" aria-label="実行履歴">
         <h3>実行履歴</h3>
         {executionHistory.length > 0 ? <ol className="task-execution-list">{executionHistory.map((execution) => <li className="task-execution-row" key={execution.id}>
@@ -2279,16 +2312,7 @@ function TaskDialog({ task, status, executions, isCreating, isReadOnlyView, isBa
     </div>}
     <div className="dialog-footer">{!isReadOnlyView && onDelete && <button type="button" className="delete-button" onClick={() => { onDelete(task); onClose(); }}>削除</button>}<span className="required-note">{isReadOnlyView ? readOnlyNote ?? "過去日のタスク情報を表示しています" : <>{onDelete ? null : <><i>*</i> 必須項目 ・ </>}メモ：Enterで改行／Ctrl+Enterで確定（その他はEnterで確定）</>}</span><div>{isReadOnlyView ? <button type="button" className="cancel-button" onClick={onClose}>閉じる</button> : <><button type="button" className="cancel-button" onClick={onClose}>キャンセル</button><button type="submit" className="primary-button">{isCreating ? "追加する" : "変更を保存"}</button></>}</div></div>
   </form>
-  {isExternalEditorOpen && createPortal(
-    <div className="external-editor-blocker" role="dialog" aria-modal="true" aria-busy="true" aria-labelledby="external-editor-blocker-title" aria-describedby="external-editor-blocker-description" tabIndex={-1} ref={externalEditorBlockerRef} onMouseDown={(event) => event.stopPropagation()} onKeyDown={(event) => { event.preventDefault(); event.stopPropagation(); }} onKeyUp={(event) => { event.preventDefault(); event.stopPropagation(); }}>
-      <div className="external-editor-blocker-card">
-        <span className="external-editor-spinner" aria-hidden="true" />
-        <h2 id="external-editor-blocker-title">外部エディタで編集中です</h2>
-        <p id="external-editor-blocker-description">編集を終了すると自動的にメモへ反映されます。終了するまでこの画面は操作できません。</p>
-      </div>
-    </div>,
-    document.body,
-  )}
+  <ExternalEditorBlocker open={isExternalEditorOpen} />
 </div>;
 }
 
@@ -2525,6 +2549,7 @@ function ShortcutHelpDialog({ routineLoadShortcut, onClose }: { routineLoadShort
     ["d", "選択中の作業中タスクを即時完了"],
     ["dd", "現在行のタスクを削除（作業中を除く）"],
     ["e", "タスクの詳細を編集"],
+    ["y", "選択タスクのメモ欄を右側に表示／非表示"],
     ["Shift+, (<)", "前日に移動（タスク一覧・レポート）"],
     ["Shift+. (>)", "翌日に移動（タスク一覧・レポート）"],
     ["zh", "完了・延期・バックログ移動分を非表示を切り替える"],
