@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { estimateSourceKey, type EstimateHistoryCandidate } from "./estimateHistory";
+import { useEscapeToClose } from "./useEscapeToClose";
 import "./estimateUpdate.css";
 
 export type EstimateUpdateEntry = EstimateHistoryCandidate & {
@@ -17,6 +18,7 @@ const canUpdate = (entry: EstimateUpdateEntry) => entry.candidateMinutes !== nul
 
 export function EstimateUpdateDialog({ title, entries, onApply, onClose }: EstimateUpdateDialogProps) {
   const [selectedKeys, setSelectedKeys] = useState(() => new Set(entries.filter(canUpdate).map((entry) => estimateSourceKey(entry.type, entry.id))));
+  useEscapeToClose(onClose);
   const updatableEntries = entries.filter(canUpdate);
   const selectedEntries = updatableEntries.filter((entry) => selectedKeys.has(estimateSourceKey(entry.type, entry.id)));
   const allSelected = updatableEntries.length > 0 && selectedEntries.length === updatableEntries.length;

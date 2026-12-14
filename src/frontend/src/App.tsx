@@ -1361,6 +1361,8 @@ function App() {
 
       if (event.key === "Escape") {
         clearPendingShortcut();
+        // IME変換中のEscは変換取消を優先し、ダイアログを閉じない。
+        if (event.isComposing || event.keyCode === 229) return;
         if (isHelpOpen) {
           setIsHelpOpen(false);
           event.preventDefault();

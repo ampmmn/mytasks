@@ -15,6 +15,7 @@ import { TaskDialogTabBar } from "./TaskDialogTabBar";
 import { defaultTaskDialogTabs, type TaskDialogTab } from "./taskDialogTabs";
 import { describeTriggerAction, normalizeTriggerAction, validateTriggerAction, type TriggerAction } from "./triggerAction";
 import { shouldOpenOnDoubleClick } from "./doubleClick";
+import { useEscapeToClose } from "./useEscapeToClose";
 import "./taskSets.css";
 
 export type TaskSetTask = {
@@ -309,6 +310,7 @@ function TaskSetNameDialog({ taskSet, isCreating, taskSets, onChange, onSave, on
   onClose: () => void;
 }) {
   const duplicate = taskSet.name.trim() !== "" && taskSets.some((item) => item.id !== taskSet.id && item.name.toLocaleLowerCase("ja") === taskSet.name.trim().toLocaleLowerCase("ja"));
+  useEscapeToClose(onClose);
   return <div className="modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}><form className="task-dialog task-set-name-dialog" onSubmit={onSave}>
     <div className="dialog-heading"><div><span className="dialog-kicker">TASK SET</span><h2>{isCreating ? "タスクセットを追加" : "タスクセット名を変更"}</h2></div><button type="button" className="dialog-close" onClick={onClose} aria-label="閉じる">×</button></div>
     <label className="form-field"><span>セット名 <i>*</i></span><input required autoFocus value={taskSet.name} onChange={(event) => onChange({ ...taskSet, name: event.target.value })} placeholder="例：クレーム対応" /></label>
@@ -329,6 +331,7 @@ function TaskSetTaskDialog({ task, projects, priorities, onSave, onClose }: {
   const [error, setError] = useState<{ message: string; tab: TaskDialogTab } | null>(null);
   const [activeTab, setActiveTab] = useState<TaskDialogTab>("basic");
   const nameInputRef = useRef<HTMLInputElement>(null);
+  useEscapeToClose(onClose);
   const availableProjects = projects.filter((project) => !project.isEnded || project.id === task.projectId);
   const availablePriorities = [...priorities].filter((priority) => !priority.isDeleted || priority.id === task.priorityId).sort((left, right) => left.sortOrder - right.sortOrder);
   const updateDraft = (updates: Partial<TaskSetTask>) => {

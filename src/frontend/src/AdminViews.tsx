@@ -12,6 +12,7 @@ import { useEstimateHistory } from "./estimateHistoryContext";
 import { TriggerActionField } from "./TriggerActionField";
 import { describeTriggerAction, normalizeTriggerAction, validateTriggerAction, type TriggerAction } from "./triggerAction";
 import { shouldOpenOnDoubleClick } from "./doubleClick";
+import { useEscapeToClose } from "./useEscapeToClose";
 
 export type Project = {
   id: number;
@@ -297,6 +298,7 @@ type BulkDateDialogProps = {
 function BulkDateDialog({ year, workplaces, defaultPlace, onApply, onClose }: BulkDateDialogProps) {
   const [mode, setMode] = useState<"nonworking" | "workplace">("nonworking");
   const [workplace, setWorkplace] = useState(defaultPlace);
+  useEscapeToClose(onClose);
   const [input, setInput] = useState("");
   const [error, setError] = useState("");
 
@@ -617,6 +619,7 @@ function RoutineDialog({ routine, isCreating, projects, priorities, workplaces, 
   const [draft, setDraft] = useState(routine);
   const [tagInput, setTagInput] = useState(routine.tags.join(", "));
   const [error, setError] = useState("");
+  useEscapeToClose(onClose);
   const availableProjects = projects.filter((project) => !project.isEnded || project.id === routine.projectId);
   const availablePriorities = [...priorities].filter((priority) => !priority.isDeleted || priority.id === routine.priorityId).sort((left, right) => left.sortOrder - right.sortOrder);
 
