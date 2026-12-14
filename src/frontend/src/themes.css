@@ -326,8 +326,8 @@
   color: var(--theme-text);
 }
 
-.app-shell[data-theme="dark"] :is(.nav-item.active, .project-nav-item.selected, .tag-nav-item.selected, .task-table tbody tr.is-selected td, .weekday-chip.selected span, .routine-shift-note, .routine-loaded-badge, .priority-order, .workday-time-difference, .tag),
-.app-shell[data-theme="zenburn"] :is(.nav-item.active, .project-nav-item.selected, .tag-nav-item.selected, .task-table tbody tr.is-selected td, .weekday-chip.selected span, .routine-shift-note, .routine-loaded-badge, .priority-order, .workday-time-difference, .tag) {
+.app-shell[data-theme="dark"] :is(.nav-item.active, .project-nav-item.selected, .tag-nav-item.selected, .task-table tbody tr.is-selected td, .routine-table tbody tr.is-selected td, .weekday-chip.selected span, .routine-shift-note, .routine-loaded-badge, .priority-order, .workday-time-difference, .tag),
+.app-shell[data-theme="zenburn"] :is(.nav-item.active, .project-nav-item.selected, .tag-nav-item.selected, .task-table tbody tr.is-selected td, .routine-table tbody tr.is-selected td, .weekday-chip.selected span, .routine-shift-note, .routine-loaded-badge, .priority-order, .workday-time-difference, .tag) {
   background-color: var(--theme-accent-background);
   color: var(--theme-accent);
 }

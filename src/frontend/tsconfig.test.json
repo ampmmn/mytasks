@@ -8,5 +8,5 @@
     "incremental": false,
     "allowImportingTsExtensions": false
   },
-  "include": ["src/routineSchedule.ts", "src/fixedSchedule.ts", "src/estimateHistory.ts", "src/taskFilters.ts", "src/taskSelection.ts", "src/viewShortcuts.ts", "src/triggerAction.ts", "src/taskDialogTabs.ts", "src/backlog.ts", "src/screenLock.ts", "src/reminder.ts", "src/report.ts", "src/dateJump.ts", "src/noteImport.ts", "src/externalEditor.ts", "src/noteSearch.ts", "src/projectOrder.ts", "src/reorder.ts", "src/doubleClick.ts"]
+  "include": ["src/routineSchedule.ts", "src/fixedSchedule.ts", "src/estimateHistory.ts", "src/taskFilters.ts", "src/taskSelection.ts", "src/viewShortcuts.ts", "src/triggerAction.ts", "src/taskDialogTabs.ts", "src/backlog.ts", "src/screenLock.ts", "src/reminder.ts", "src/report.ts", "src/dateJump.ts", "src/noteImport.ts", "src/externalEditor.ts", "src/noteSearch.ts", "src/projectOrder.ts", "src/reorder.ts", "src/doubleClick.ts", "src/rowCursor.ts"]
 }

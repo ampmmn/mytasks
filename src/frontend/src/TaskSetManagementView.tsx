@@ -1,7 +1,9 @@
-import { useRef, useState, type Dispatch, type DragEvent as ReactDragEvent, type FormEvent, type SetStateAction } from "react";
+import { useEffect, useMemo, useRef, useState, type Dispatch, type DragEvent as ReactDragEvent, type FormEvent, type SetStateAction } from "react";
 import type { PriorityEntry } from "./appSettings";
 import type { Project } from "./AdminViews";
-import { moveItemRelative, type DropPosition } from "./reorder";
+import { moveItemByOffset, moveItemRelative, type DropPosition } from "./reorder";
+import { flattenTaskSetTasks, getBoundaryCursorId, moveCursorId, normalizeCursorId } from "./rowCursor";
+import { getNextTaskIdAfterDelete } from "./taskSelection";
 import { TaskNote } from "./TaskNote";
 import { NoteField } from "./NoteField";
 import { FixedStartTimeField } from "./FixedStartTimeField";
@@ -65,6 +67,11 @@ export function TaskSetManagementView({ taskSets, setTaskSets, projects, priorit
   const [estimateDialogTitle, setEstimateDialogTitle] = useState("実績から見積時間を更新");
   const [draggedTask, setDraggedTask] = useState<{ taskSetId: number; taskId: number } | null>(null);
   const [taskDropIndicator, setTaskDropIndicator] = useState<{ taskSetId: number; taskId: number; position: DropPosition } | null>(null);
+  const flattenedTasks = useMemo(() => flattenTaskSetTasks(taskSets), [taskSets]);
+  const [selectedTaskId, setSelectedTaskId] = useState<number | null>(flattenedTasks[0]?.task.id ?? null);
+  const selectedEntry = flattenedTasks.find((entry) => entry.task.id === selectedTaskId) ?? null;
+  const selectedRowRef = useRef<HTMLTableRowElement | null>(null);
+  const gPendingTimeoutRef = useRef<number | null>(null);
   const estimateCandidateById = new Map(estimateHistoryCandidates.filter((candidate) => candidate.type === "taskSetItem").map((candidate) => [candidate.id, candidate]));
   const getEstimateEntry = (taskSet: TaskSet, task: TaskSetTask): EstimateUpdateEntry => ({
     ...(estimateCandidateById.get(task.id) ?? { type: "taskSetItem" as const, id: task.id, estimateMinutes: task.estimate, sampleCount: 0, candidateMinutes: null }),
@@ -106,6 +113,7 @@ export function TaskSetManagementView({ taskSets, setTaskSets, projects, priorit
   const saveTask = (task: TaskSetTask) => {
     if (!editingTask) return;
     onTagsChanged(task.tags);
+    setSelectedTaskId(task.id);
     setTaskSets((current) => current.map((taskSet) => taskSet.id === editingTask.taskSetId
       ? { ...taskSet, tasks: taskSet.tasks.some((item) => item.id === task.id)
         ? taskSet.tasks.map((item) => item.id === task.id ? task : item)
@@ -119,6 +127,9 @@ export function TaskSetManagementView({ taskSets, setTaskSets, projects, priorit
   };
 
   const deleteTask = (taskSetId: number, taskId: number) => {
+    setSelectedTaskId((current) => current === taskId
+      ? getNextTaskIdAfterDelete(flattenedTasks.map((entry) => entry.task.id), taskId)
+      : current);
     setTaskSets((current) => current.map((taskSet) => taskSet.id === taskSetId
       ? { ...taskSet, tasks: taskSet.tasks.filter((item) => item.id !== taskId) }
       : taskSet));
@@ -159,6 +170,88 @@ export function TaskSetManagementView({ taskSets, setTaskSets, projects, priorit
     setTaskDropIndicator(null);
   };
 
+  useEffect(() => {
+    setSelectedTaskId((current) => normalizeCursorId(flattenedTasks.map((entry) => entry.task.id), current));
+  }, [flattenedTasks]);
+
+  useEffect(() => {
+    selectedRowRef.current?.scrollIntoView({ block: "nearest" });
+  }, [selectedTaskId]);
+
+  useEffect(() => {
+    const clearGPending = () => {
+      if (gPendingTimeoutRef.current === null) return;
+      window.clearTimeout(gPendingTimeoutRef.current);
+      gPendingTimeoutRef.current = null;
+    };
+
+    const handleKeyDown = (event: KeyboardEvent) => {
+      const target = event.target as HTMLElement | null;
+      if (event.isComposing || event.ctrlKey || event.metaKey || event.altKey) return;
+      if (target && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName))) return;
+      if (document.querySelector(".modal-backdrop")) return;
+
+      const key = event.key;
+      const lowerKey = key.toLowerCase();
+      if (!(lowerKey === "g" && !event.shiftKey)) clearGPending();
+
+      const visibleIds = flattenedTasks.map((entry) => entry.task.id);
+
+      if (lowerKey === "g") {
+        if (event.shiftKey) {
+          setSelectedTaskId(getBoundaryCursorId(visibleIds, "last"));
+          event.preventDefault();
+          return;
+        }
+        if (gPendingTimeoutRef.current !== null) {
+          clearGPending();
+          setSelectedTaskId(getBoundaryCursorId(visibleIds, "first"));
+        } else {
+          gPendingTimeoutRef.current = window.setTimeout(() => { gPendingTimeoutRef.current = null; }, 800);
+        }
+        event.preventDefault();
+        return;
+      }
+
+      const isMoveDown = lowerKey === "j" || key === "ArrowDown";
+      const isMoveUp = lowerKey === "k" || key === "ArrowUp";
+      if (isMoveDown || isMoveUp) {
+        const delta = isMoveDown ? 1 : -1;
+        if (event.shiftKey) {
+          if (selectedEntry) {
+            setTaskSets((current) => current.map((taskSet) => taskSet.id === selectedEntry.taskSetId
+              ? { ...taskSet, tasks: moveItemByOffset(taskSet.tasks, selectedEntry.task.id, delta, (task) => task.id) }
+              : taskSet));
+          }
+        } else {
+          setSelectedTaskId(moveCursorId(visibleIds, selectedTaskId, delta));
+        }
+        event.preventDefault();
+        return;
+      }
+
+      if (lowerKey === "e") {
+        if (selectedEntry) {
+          setEditingTask({ taskSetId: selectedEntry.taskSetId, task: selectedEntry.task });
+          event.preventDefault();
+        }
+        return;
+      }
+
+      if (key === "Delete") {
+        if (selectedEntry) deleteTask(selectedEntry.taskSetId, selectedEntry.task.id);
+        event.preventDefault();
+        return;
+      }
+    };
+
+    window.addEventListener("keydown", handleKeyDown);
+    return () => {
+      window.removeEventListener("keydown", handleKeyDown);
+      clearGPending();
+    };
+  }, [deleteTask, flattenedTasks, selectedEntry, selectedTaskId, setTaskSets]);
+
   return <section className="admin-page task-set-page">
     <div className="page-heading admin-page-heading">
       <div className="heading-copy"><h1>タスクセット</h1><p>不定期に発生する一連の作業をセットとして登録し、必要なときにまとめて追加します。</p></div>
@@ -181,7 +274,7 @@ export function TaskSetManagementView({ taskSets, setTaskSets, projects, priorit
             const estimateEntry = getEstimateEntry(taskSet, task);
             const canUpdateEstimate = estimateEntry.candidateMinutes !== null && estimateEntry.candidateMinutes !== task.estimate;
             const dropPosition = taskDropIndicator?.taskSetId === taskSet.id && taskDropIndicator.taskId === task.id ? taskDropIndicator.position : null;
-            return <tr key={task.id} className={`${draggedTask?.taskSetId === taskSet.id && draggedTask.taskId === task.id ? "dragging-row" : ""} ${dropPosition ? `drag-drop-${dropPosition}` : ""}`} onDoubleClick={(event) => { if (shouldOpenOnDoubleClick(event.target)) setEditingTask({ taskSetId: taskSet.id, task }); }} onDragOver={(event) => handleTaskDragOver(event, taskSet.id, task.id)} onDrop={(event) => handleTaskDrop(event, taskSet.id, task.id)}>
+            return <tr key={task.id} ref={selectedTaskId === task.id ? selectedRowRef : undefined} aria-selected={selectedTaskId === task.id} className={`${selectedTaskId === task.id ? "is-selected" : ""} ${draggedTask?.taskSetId === taskSet.id && draggedTask.taskId === task.id ? "dragging-row" : ""} ${dropPosition ? `drag-drop-${dropPosition}` : ""}`} onClick={() => setSelectedTaskId(task.id)} onDoubleClick={(event) => { if (shouldOpenOnDoubleClick(event.target)) setEditingTask({ taskSetId: taskSet.id, task }); }} onDragOver={(event) => handleTaskDragOver(event, taskSet.id, task.id)} onDrop={(event) => handleTaskDrop(event, taskSet.id, task.id)}>
               <td className="drag-cell"><button type="button" className="drag-reorder-handle" draggable aria-label={`${task.name}の順序を変更`} title="ドラッグして順序変更" onDragStart={(event) => handleTaskDragStart(event, taskSet.id, task.id)} onDragEnd={clearTaskDrag}>⠿</button></td>
               <td className="task-name-column"><div className="routine-task-name" title={task.name}>{task.name}</div>{task.tags.length > 0 && <div className="routine-task-meta">{task.tags.join("、")}</div>}</td>
                <td className="task-note-column"><TaskNote note={task.note} /></td>

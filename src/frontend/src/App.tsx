@@ -2533,6 +2533,7 @@ function ShortcutHelpDialog({ routineLoadShortcut, onClose }: { routineLoadShort
   return <div className="modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}><section className="task-dialog shortcut-dialog" role="dialog" aria-modal="true" aria-labelledby="shortcut-dialog-title">
     <div className="dialog-heading"><div><span className="dialog-kicker">KEYBOARD SHORTCUTS</span><h2 id="shortcut-dialog-title">キーボードショートカット</h2></div><button type="button" className="dialog-close" onClick={onClose} aria-label="閉じる">×</button></div>
     <div className="shortcut-list">{shortcuts.map(([key, description]) => <div className="shortcut-row" key={key}><kbd>{key}</kbd><span>{description}</span></div>)}</div>
+    <p className="dialog-description">ルーチンタスク画面とタスクセット画面では、j / k ・ ↑ / ↓ でカーソル移動、Shift+J / Shift+K ・ Shift+↑ / Shift+↓ で並べ替え、e で編集、Delete で削除、gg / Shift+G で先頭・末尾へ移動できます。</p>
     <div className="dialog-footer"><span className="required-note">Escで閉じる</span><div><button type="button" className="primary-button" onClick={onClose}>閉じる</button></div></div>
   </section></div>;
 }

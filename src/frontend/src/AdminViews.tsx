@@ -1,6 +1,8 @@
-import { useEffect, useMemo, useState, type Dispatch, type DragEvent as ReactDragEvent, type FormEvent, type SetStateAction } from "react";
+import { useEffect, useMemo, useRef, useState, type Dispatch, type DragEvent as ReactDragEvent, type FormEvent, type SetStateAction } from "react";
 import { defaultProjectColor, type PriorityEntry, type ProjectColor, type WorkplaceMarkerColor } from "./appSettings";
-import { moveItemRelative, type DropPosition } from "./reorder";
+import { moveItemByOffset, moveItemRelative, type DropPosition } from "./reorder";
+import { getBoundaryCursorId, moveCursorId, normalizeCursorId } from "./rowCursor";
+import { getNextTaskIdAfterDelete } from "./taskSelection";
 import { TaskNote } from "./TaskNote";
 import { NoteField } from "./NoteField";
 import { FixedStartTimeField } from "./FixedStartTimeField";
@@ -375,6 +377,10 @@ export function RoutineManagementView({ routines, setRoutines, workplaces, delet
     return matchesQuery && matchesDate && matchesWorkplace;
   }), [routines, query, dateFilter, workplaceFilter, projects]);
   const canReorderRoutines = query.trim().length === 0 && dateFilter === "all" && workplaceFilter === "all";
+  const [selectedRoutineId, setSelectedRoutineId] = useState<number | null>(filteredRoutines[0]?.id ?? null);
+  const selectedRoutine = filteredRoutines.find((routine) => routine.id === selectedRoutineId) ?? null;
+  const selectedRowRef = useRef<HTMLTableRowElement | null>(null);
+  const gPendingTimeoutRef = useRef<number | null>(null);
   const activePriorities = [...priorities].filter((priority) => !priority.isDeleted).sort((left, right) => left.sortOrder - right.sortOrder);
   const priorityById = new Map(priorities.map((priority) => [priority.id, priority]));
   const priorityRankClass = (priorityId: number) => {
@@ -400,6 +406,7 @@ export function RoutineManagementView({ routines, setRoutines, workplaces, delet
 
   const saveRoutine = (routine: RoutineTemplate) => {
     onTagsChanged(routine.tags);
+    setSelectedRoutineId(routine.id);
     setRoutines((current) => isCreating || !current.some((item) => item.id === routine.id)
       ? [...current, routine]
       : current.map((item) => item.id === routine.id ? routine : item));
@@ -445,10 +452,94 @@ export function RoutineManagementView({ routines, setRoutines, workplaces, delet
   };
 
   const deleteRoutine = (routine: RoutineTemplate) => {
+    setSelectedRoutineId((current) => current === routine.id
+      ? getNextTaskIdAfterDelete(filteredRoutines.map((item) => item.id), routine.id)
+      : current);
     setRoutines((current) => current.filter((item) => item.id !== routine.id));
     setEditingRoutine(null);
     setIsCreating(false);
   };
+
+  useEffect(() => {
+    setSelectedRoutineId((current) => normalizeCursorId(filteredRoutines.map((routine) => routine.id), current));
+  }, [filteredRoutines]);
+
+  useEffect(() => {
+    selectedRowRef.current?.scrollIntoView({ block: "nearest" });
+  }, [selectedRoutineId]);
+
+  useEffect(() => {
+    const clearGPending = () => {
+      if (gPendingTimeoutRef.current === null) return;
+      window.clearTimeout(gPendingTimeoutRef.current);
+      gPendingTimeoutRef.current = null;
+    };
+
+    const handleKeyDown = (event: KeyboardEvent) => {
+      const target = event.target as HTMLElement | null;
+      if (event.isComposing || event.ctrlKey || event.metaKey || event.altKey) return;
+      if (target && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName))) return;
+      if (document.querySelector(".modal-backdrop")) return;
+
+      const key = event.key;
+      const lowerKey = key.toLowerCase();
+      if (!(lowerKey === "g" && !event.shiftKey)) clearGPending();
+
+      const visibleIds = filteredRoutines.map((routine) => routine.id);
+
+      if (lowerKey === "g") {
+        if (event.shiftKey) {
+          setSelectedRoutineId(getBoundaryCursorId(visibleIds, "last"));
+          event.preventDefault();
+          return;
+        }
+        if (gPendingTimeoutRef.current !== null) {
+          clearGPending();
+          setSelectedRoutineId(getBoundaryCursorId(visibleIds, "first"));
+        } else {
+          gPendingTimeoutRef.current = window.setTimeout(() => { gPendingTimeoutRef.current = null; }, 800);
+        }
+        event.preventDefault();
+        return;
+      }
+
+      const isMoveDown = lowerKey === "j" || key === "ArrowDown";
+      const isMoveUp = lowerKey === "k" || key === "ArrowUp";
+      if (isMoveDown || isMoveUp) {
+        const delta = isMoveDown ? 1 : -1;
+        if (event.shiftKey) {
+          if (canReorderRoutines && selectedRoutine) {
+            setRoutines((current) => moveItemByOffset(current, selectedRoutine.id, delta, (item) => item.id));
+          }
+        } else {
+          setSelectedRoutineId(moveCursorId(visibleIds, selectedRoutineId, delta));
+        }
+        event.preventDefault();
+        return;
+      }
+
+      if (lowerKey === "e") {
+        if (selectedRoutine) {
+          setEditingRoutine(selectedRoutine);
+          setIsCreating(false);
+          event.preventDefault();
+        }
+        return;
+      }
+
+      if (key === "Delete") {
+        if (selectedRoutine) deleteRoutine(selectedRoutine);
+        event.preventDefault();
+        return;
+      }
+    };
+
+    window.addEventListener("keydown", handleKeyDown);
+    return () => {
+      window.removeEventListener("keydown", handleKeyDown);
+      clearGPending();
+    };
+  }, [canReorderRoutines, deleteRoutine, filteredRoutines, selectedRoutine, selectedRoutineId, setRoutines]);
 
   return <section className="admin-page routine-page">
     <div className="page-heading admin-page-heading">
@@ -470,7 +561,7 @@ export function RoutineManagementView({ routines, setRoutines, workplaces, delet
           const dropPosition = routineDropIndicator?.routineId === routine.id ? routineDropIndicator.position : null;
           const estimateEntry = getEstimateEntry(routine);
           const canUpdateEstimate = estimateEntry.candidateMinutes !== null && estimateEntry.candidateMinutes !== routine.estimate;
-          return <tr key={routine.id} className={`${draggedRoutineId === routine.id ? "dragging-row" : ""} ${dropPosition ? `drag-drop-${dropPosition}` : ""}`} onDoubleClick={(event) => { if (shouldOpenOnDoubleClick(event.target)) { setEditingRoutine(routine); setIsCreating(false); } }} onDragOver={(event) => handleRoutineDragOver(event, routine.id)} onDrop={(event) => handleRoutineDrop(event, routine.id)}>
+          return <tr key={routine.id} ref={selectedRoutineId === routine.id ? selectedRowRef : undefined} aria-selected={selectedRoutineId === routine.id} className={`${selectedRoutineId === routine.id ? "is-selected" : ""} ${draggedRoutineId === routine.id ? "dragging-row" : ""} ${dropPosition ? `drag-drop-${dropPosition}` : ""}`} onClick={() => setSelectedRoutineId(routine.id)} onDoubleClick={(event) => { if (shouldOpenOnDoubleClick(event.target)) { setEditingRoutine(routine); setIsCreating(false); } }} onDragOver={(event) => handleRoutineDragOver(event, routine.id)} onDrop={(event) => handleRoutineDrop(event, routine.id)}>
             <td className="drag-cell"><button type="button" className="drag-reorder-handle" draggable={canReorderRoutines} disabled={!canReorderRoutines} aria-label={`${routine.name}の順序を変更`} title={canReorderRoutines ? "ドラッグして順序変更" : "絞り込み中は並べ替えできません"} onDragStart={(event) => handleRoutineDragStart(event, routine.id)} onDragEnd={clearRoutineDrag}>⠿</button></td>
             <td className="task-name-column"><div className="routine-task-name" title={routine.name}>{routine.name}</div><div className="routine-task-meta">{getProjectLabel(projects, routine.projectId)}{routine.tags.length > 0 ? ` ・ ${routine.tags.map((tag) => `${tag}${deletedTags.includes(tag) ? "（削除済み）" : ""}`).join("、")}` : ""}</div></td>
             <td className="task-note-column"><TaskNote note={routine.note} /></td>

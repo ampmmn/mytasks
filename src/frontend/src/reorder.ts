@@ -29,6 +29,18 @@ export function moveItemRelative<T>(
   return next;
 }
 
+// 指定した項目を前後へ1つ移動する。一覧の端では何もしない。
+export function moveItemByOffset<T>(items: T[], itemId: number, offset: number, getId: (item: T) => number): T[] {
+  if (offset === 0) return items;
+  const index = items.findIndex((item) => getId(item) === itemId);
+  if (index < 0) return items;
+  const targetIndex = index + offset;
+  if (targetIndex < 0 || targetIndex >= items.length) return items;
+  const next = [...items];
+  [next[index], next[targetIndex]] = [next[targetIndex], next[index]];
+  return next;
+}
+
 export function moveItemRelativeAmongVisible<T>(
   items: T[],
   sourceId: number,
