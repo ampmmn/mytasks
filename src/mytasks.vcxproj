@@ -101,6 +101,7 @@
     <ClInclude Include="trigger_action.h" />
     <ClInclude Include="external_editor.h" />
     <ClInclude Include="note_search.h" />
+    <ClInclude Include="ime_focus.h" />
     <ClInclude Include="generated\frontend_resources.h" />
     <ClInclude Include="third_party\sqlite\sqlite3.h" />
     <ClInclude Include="third_party\nlohmann\json.hpp" />

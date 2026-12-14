@@ -1,6 +1,7 @@
 import React from "react";
 import ReactDOM from "react-dom/client";
 import App from "./App";
+import { installImeFocusBridge } from "./imeFocus";
 import "./styles.css";
 import "./taskDialog.css";
 import "./mainAreaLayout.css";
@@ -17,6 +18,9 @@ import "./workplaceMarkers.css";
 import "./taskExecutionStatus.css";
 import "./dailyTimeline.css";
 import "./report.css";
+
+const webviewHost = (window as Window & { chrome?: { webview?: { postMessage: (message: string) => void } } }).chrome?.webview;
+installImeFocusBridge(webviewHost);
 
 ReactDOM.createRoot(document.getElementById("root")!).render(
   <React.StrictMode>

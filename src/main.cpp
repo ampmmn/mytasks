@@ -28,6 +28,7 @@
 #include "app_store.h"
 #include "external_editor.h"
 #include "http_server.h"
+#include "ime_focus.h"
 
 namespace {
 
@@ -285,8 +286,18 @@ private:
     void DisableImeForFocusedWindow() {
         if (!window_ || GetForegroundWindow() != window_) return;
 
-        HWND contextWindow = GetFocus();
-        if (!contextWindow) contextWindow = window_;
+        const HWND targetWindow = MyTasks::ImeFocus::SelectImeTargetWindow(GetFocus(), window_);
+
+        // WebView2のIMEは別プロセスで動作するため、HIMCではなくIMEウィンドウへ直接送る。
+        HWND imeWindow = ImmGetDefaultIMEWnd(targetWindow);
+        if (!imeWindow && targetWindow != window_) imeWindow = ImmGetDefaultIMEWnd(window_);
+        if (imeWindow) {
+            SendMessageW(imeWindow, WM_IME_CONTROL, MyTasks::ImeFocus::kImeControlSetOpenStatus, MyTasks::ImeFocus::kImeOpenStatusClosed);
+            return;
+        }
+
+        // IMEウィンドウを取得できない場合は従来のHIMC経路にフォールバックする。
+        HWND contextWindow = targetWindow;
         HIMC inputContext = ImmGetContext(contextWindow);
         if (!inputContext && contextWindow != window_) {
             contextWindow = window_;
@@ -412,6 +423,10 @@ private:
         const auto type = message.find("type");
         if (type == message.end() || !type->is_string()) return;
         const auto messageType = type->get<std::string>();
+        if (MyTasks::ImeFocus::IsDisableRequestMessage(messageType)) {
+            PostMessageW(window_, kDisableImeMessage, 0, 0);
+            return;
+        }
         if (messageType == "open-external-url") {
             const auto url = message.find("url");
             if (url != message.end() && url->is_string()) OpenExternalHttpUrl(window_, url->get<std::string>());

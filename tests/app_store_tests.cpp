@@ -1,6 +1,7 @@
 #include "app_store.h"
 #include "external_editor.h"
 #include "http_server.h"
+#include "ime_focus.h"
 #include "note_search.h"
 #include "trigger_action.h"
 
@@ -1156,4 +1157,17 @@ TEST(ExternalEditor, EditRejectsOversizedNote) {
     const auto result = external_editor::Edit(settings, std::string(external_editor::kMaximumNoteBytes + 1, 'a'));
     EXPECT_FALSE(result.success);
     EXPECT_FALSE(result.error.empty());
+}
+
+TEST(ImeFocus, DisableRequestMessage) {
+    EXPECT_TRUE(MyTasks::ImeFocus::IsDisableRequestMessage("ime-disable"));
+    EXPECT_FALSE(MyTasks::ImeFocus::IsDisableRequestMessage("warning-state"));
+    EXPECT_FALSE(MyTasks::ImeFocus::IsDisableRequestMessage(""));
+}
+
+TEST(ImeFocus, SelectTargetWindow) {
+    const HWND focusedWindow = reinterpret_cast<HWND>(0x1);
+    const HWND mainWindow = reinterpret_cast<HWND>(0x2);
+    EXPECT_EQ(MyTasks::ImeFocus::SelectImeTargetWindow(focusedWindow, mainWindow), focusedWindow);
+    EXPECT_EQ(MyTasks::ImeFocus::SelectImeTargetWindow(nullptr, mainWindow), mainWindow);
 }
