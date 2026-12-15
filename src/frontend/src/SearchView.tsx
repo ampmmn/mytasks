@@ -16,6 +16,9 @@ import {
   type NoteSearchResult,
   type NoteSearchTaskLike,
 } from "./noteSearch";
+import { getBoundaryCursorId, moveCursorId, normalizeCursorId } from "./rowCursor";
+import { SearchTaskInfoPane } from "./SearchTaskInfoPane";
+import { getSearchEscapeAction, getSearchResultAction } from "./searchTaskInfo";
 
 import "./search.css";
 
@@ -66,7 +69,13 @@ export function SearchView({
   const [candidates, setCandidates] = useState<NoteSearchResult[] | null>(null);
   const [isSearching, setIsSearching] = useState(false);
   const [searchError, setSearchError] = useState("");
+  const [selectedTaskId, setSelectedTaskId] = useState<number | null>(null);
+  const [isTaskInfoPaneOpen, setIsTaskInfoPaneOpen] = useState(false);
   const keywordInputRef = useRef<HTMLInputElement>(null);
+  const resultsRef = useRef<HTMLElement>(null);
+  const selectedRowRef = useRef<HTMLButtonElement>(null);
+  const taskInfoPaneRef = useRef<HTMLElement>(null);
+  const pendingGRef = useRef<number | null>(null);
 
   useEffect(() => {
     keywordInputRef.current?.focus();
@@ -76,6 +85,148 @@ export function SearchView({
     () => candidates === null ? null : filterNoteSearchResults(candidates, filters),
     [candidates, filters],
   );
+
+  const visibleResultIds = useMemo(
+    () => visibleResults?.map((candidate) => candidate.task.id) ?? [],
+    [visibleResults],
+  );
+
+  const selectedResult = useMemo(
+    () => visibleResults?.find((candidate) => candidate.task.id === selectedTaskId) ?? null,
+    [selectedTaskId, visibleResults],
+  );
+
+  useEffect(() => {
+    if (visibleResults === null) {
+      setSelectedTaskId(null);
+      setIsTaskInfoPaneOpen(false);
+      return;
+    }
+    setSelectedTaskId((current) => normalizeCursorId(visibleResultIds, current));
+    const frame = window.requestAnimationFrame(() => resultsRef.current?.focus());
+    return () => window.cancelAnimationFrame(frame);
+  }, [visibleResultIds, visibleResults]);
+
+  useEffect(() => {
+    if (!selectedResult && isTaskInfoPaneOpen) setIsTaskInfoPaneOpen(false);
+  }, [isTaskInfoPaneOpen, selectedResult]);
+
+  useEffect(() => {
+    if (selectedTaskId === null) return;
+    selectedRowRef.current?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }, [selectedTaskId]);
+
+  useEffect(() => () => {
+    if (pendingGRef.current !== null) window.clearTimeout(pendingGRef.current);
+  }, []);
+
+  useEffect(() => {
+    const clearPendingG = () => {
+      if (pendingGRef.current !== null) {
+        window.clearTimeout(pendingGRef.current);
+        pendingGRef.current = null;
+      }
+    };
+
+    const handleKeyDown = (event: KeyboardEvent) => {
+      const target = event.target as HTMLElement | null;
+      const isKeywordFocused = keywordInputRef.current === target;
+      const isPaneFocused = taskInfoPaneRef.current?.contains(document.activeElement) ?? false;
+      const isTextEntry = Boolean(target?.closest("input, textarea, select, [contenteditable='true']"));
+      const isModalOpen = Boolean(document.querySelector(".modal-backdrop"));
+
+      if (event.key === "Escape") {
+        if (!shouldBlurNoteSearchKeywordOnEscape(event.key, event.isComposing || event.keyCode === 229)) return;
+        clearPendingG();
+        if (isModalOpen) return;
+        const escapeAction = getSearchEscapeAction(isTaskInfoPaneOpen, isKeywordFocused, isPaneFocused);
+        if (escapeAction === "focus-results") {
+          event.preventDefault();
+          resultsRef.current?.focus();
+          return;
+        }
+        if (escapeAction === "close-pane" && !isTextEntry) {
+          event.preventDefault();
+          setIsTaskInfoPaneOpen(false);
+          resultsRef.current?.focus();
+          return;
+        }
+        return;
+      }
+
+      if (isTextEntry || isModalOpen) {
+        clearPendingG();
+        return;
+      }
+
+      if (event.ctrlKey || event.metaKey || event.altKey) {
+        clearPendingG();
+        return;
+      }
+
+      const key = event.key.toLowerCase();
+
+      if (pendingGRef.current !== null) {
+        clearPendingG();
+        if (key === "g" && !event.shiftKey) {
+          const firstTaskId = getBoundaryCursorId(visibleResultIds, "first");
+          if (firstTaskId !== null) {
+            setSelectedTaskId(firstTaskId);
+            event.preventDefault();
+          }
+          return;
+        }
+      }
+
+      if (key === "g" && !event.shiftKey) {
+        pendingGRef.current = window.setTimeout(() => { pendingGRef.current = null; }, 800);
+        event.preventDefault();
+        return;
+      }
+
+      const action = getSearchResultAction(event.key, event.shiftKey);
+      if (!action) return;
+
+      if (action.type === "move") {
+        if (visibleResultIds.length === 0) return;
+        const nextTaskId = moveCursorId(visibleResultIds, selectedTaskId, action.delta);
+        if (nextTaskId !== null) setSelectedTaskId(nextTaskId);
+        event.preventDefault();
+        return;
+      }
+      if (action.type === "last") {
+        const lastTaskId = getBoundaryCursorId(visibleResultIds, "last");
+        if (lastTaskId !== null) setSelectedTaskId(lastTaskId);
+        event.preventDefault();
+        return;
+      }
+      if (action.type === "focus-keyword") {
+        keywordInputRef.current?.focus();
+        event.preventDefault();
+        return;
+      }
+      if (action.type === "toggle-pane") {
+        if (!selectedResult) return;
+        if (isTaskInfoPaneOpen) {
+          setIsTaskInfoPaneOpen(false);
+          resultsRef.current?.focus();
+        } else {
+          setIsTaskInfoPaneOpen(true);
+          window.requestAnimationFrame(() => taskInfoPaneRef.current?.focus());
+        }
+        event.preventDefault();
+        return;
+      }
+      if (action.type === "open-task") {
+        if (!selectedResult) return;
+        onOpenTask(selectedResult.task.id);
+        event.preventDefault();
+      }
+    };
+
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [isTaskInfoPaneOpen, onOpenTask, selectedResult, selectedTaskId, visibleResultIds]);
 
   const updateFilters = (next: Partial<NoteSearchFilters>) => {
     setFilters((current) => ({ ...current, ...next }));
@@ -146,7 +297,7 @@ export function SearchView({
     <div className="page-heading note-search-heading">
       <div className="heading-copy">
         <h1>検索</h1>
-        <p>タスクのメモを全文検索します。検索結果を選択すると、タスク情報を読み取り専用で表示します。</p>
+        <p>タスクのメモを全文検索します。検索結果は j / k で選択でき、yキーで右側にタスク情報を表示します。ダブルクリックまたは e キーで読み取り専用の詳細を表示します。</p>
       </div>
     </div>
 
@@ -157,11 +308,6 @@ export function SearchView({
           ref={keywordInputRef}
           value={filters.keyword}
           onChange={(event) => updateFilters({ keyword: event.target.value })}
-          onKeyDown={(event) => {
-            if (shouldBlurNoteSearchKeywordOnEscape(event.key, event.nativeEvent.isComposing || event.keyCode === 229)) {
-              event.currentTarget.blur();
-            }
-          }}
           placeholder="メモに含まれる言葉を入力"
           maxLength={500}
           autoComplete="off"
@@ -206,21 +352,46 @@ export function SearchView({
       {searchError && <p className="note-search-error" role="alert">{searchError}</p>}
     </form>
 
-    {visibleResults !== null && <section className="note-search-results" aria-label="検索結果">
-      <div className="note-search-results-heading">
-        <h2>検索結果</h2>
-        <span>{visibleResults.length} 件</span>
-      </div>
-      {visibleResults.length === 0
-        ? <div className="note-search-empty"><strong>メモに一致するタスクはありません</strong><p>キーワードや検索条件を変更してください。</p></div>
-        : <ul className="note-search-result-list">
-          {visibleResults.map((candidate) => <li key={candidate.task.id}>
-            <button type="button" className="note-search-result" onClick={() => onOpenTask(candidate.task.id)}>
-              <span className="note-search-result-preview">{getNotePreview(candidate.task.note) || "（メモなし）"}</span>
-              {renderResultDetails(candidate)}
-            </button>
-          </li>)}
-        </ul>}
-    </section>}
+    {visibleResults !== null && <div className={`note-search-layout${isTaskInfoPaneOpen && selectedResult ? " has-task-info-pane" : ""}`}>
+      <section ref={resultsRef} className="note-search-results" aria-label="検索結果" tabIndex={-1}>
+        <div className="note-search-results-heading">
+          <h2>検索結果</h2>
+          <span>{visibleResults.length} 件</span>
+        </div>
+        {visibleResults.length === 0
+          ? <div className="note-search-empty"><strong>メモに一致するタスクはありません</strong><p>キーワードや検索条件を変更してください。</p></div>
+          : <ul className="note-search-result-list">
+            {visibleResults.map((candidate) => {
+              const isSelected = candidate.task.id === selectedTaskId;
+              return <li key={candidate.task.id}>
+                <button
+                  type="button"
+                  ref={isSelected ? selectedRowRef : null}
+                  className={`note-search-result${isSelected ? " is-selected" : ""}`}
+                  aria-current={isSelected ? "true" : undefined}
+                  onClick={() => {
+                    setSelectedTaskId(candidate.task.id);
+                    resultsRef.current?.focus();
+                  }}
+                  onDoubleClick={() => onOpenTask(candidate.task.id)}
+                >
+                  <span className="note-search-result-preview">{getNotePreview(candidate.task.note) || "（メモなし）"}</span>
+                  {renderResultDetails(candidate)}
+                </button>
+              </li>;
+            })}
+          </ul>}
+      </section>
+      {isTaskInfoPaneOpen && selectedResult && <SearchTaskInfoPane
+        task={selectedResult.task}
+        assignedDate={selectedResult.assignedDate}
+        executions={executions}
+        paneRef={taskInfoPaneRef}
+        onClose={() => {
+          setIsTaskInfoPaneOpen(false);
+          resultsRef.current?.focus();
+        }}
+      />}
+    </div>}
   </section>;
 }
