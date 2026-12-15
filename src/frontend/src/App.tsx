@@ -40,6 +40,7 @@ import { reduceScreenLockEvent, type ScreenLockCandidate } from "./screenLock";
 import { getReminderNotificationMessage, isReminderDue, normalizeReminder, validateReminder, type Reminder } from "./reminder";
 import { parseJumpDate } from "./dateJump";
 import { shouldOpenOnDoubleClick } from "./doubleClick";
+import { completeTaskExecution } from "./taskExecution";
 
 type Status = "未着手" | "作業中" | "中断" | "完了";
 type Task = {
@@ -1021,25 +1022,7 @@ function App() {
   const finishTask = (task: TaskEntry) => {
     if (!canChangeTaskStatus || task.isDeferred || (activeTask?.fixedStartTime && activeTask.id !== task.id)) return;
     const now = new Date().toISOString();
-    setTaskExecutions((current) => {
-      const activeIndex = current.findIndex((execution) => execution.taskId === task.id && execution.status === "作業中" && execution.endedAt === null);
-      if (activeIndex >= 0) {
-        return current.map((execution, index) => index === activeIndex
-          ? { ...execution, status: "完了", endedAt: now }
-          : execution);
-      }
-
-      const nextId = current.reduce((maximum, execution) => Math.max(maximum, execution.id), 0) + 1;
-      return [...current, {
-        id: nextId,
-        taskId: task.id,
-        projectId: task.projectId,
-        workDate: selectedDate,
-        startedAt: null,
-        endedAt: now,
-        status: "完了",
-      }];
-    });
+    setTaskExecutions((current) => completeTaskExecution(current, task, selectedDate, now));
   };
 
   const registerTags = (names: string[]) => {

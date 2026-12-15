@@ -123,6 +123,31 @@ test("作業中の実行記録は現在時刻までを実績に含める", () =>
   assert.equal(report.timeline.lanes[0].segments[0].endLabel, "現在");
 });
 
+test("開始時刻と終了時刻が同じ完了記録はレポートのタイムラインに点として表示する", () => {
+  const task = { id: 30, name: "直接完了", projectId: 1, tags: ["設計"], estimate: 30 };
+  const completedAt = at(date, "10:15");
+  const report = buildDailyReport({
+    date,
+    now: new Date(`${date}T11:00:00`),
+    timelineRange,
+    tasks: [task],
+    taskIdsByDate: { [date]: [30] },
+    executions: [{ id: 1, taskId: 30, projectId: 1, workDate: date, startedAt: completedAt, endedAt: completedAt, status: "完了" }],
+    deferrals: [],
+    backlogMoves: [],
+    projects,
+    breakPeriods: [],
+  });
+  assert.equal(report.summary.actualMilliseconds, 0);
+  assert.ok(report.timeline);
+  const segment = report.timeline.lanes[0].segments[0];
+  assert.equal(segment.isPoint, true);
+  assert.equal(segment.width, 0);
+  assert.equal(segment.durationMilliseconds, 0);
+  assert.equal(segment.startLabel, "");
+  assert.equal(segment.endLabel, "10:15");
+});
+
 test("選択日をまたぐ実行記録は選択日部分だけを実績に含める", () => {
   const task = { id: 20, name: "日跨ぎ", projectId: 1, tags: [], estimate: 60 };
   const report = buildDailyReport({

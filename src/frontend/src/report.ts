@@ -391,7 +391,8 @@ const buildTimeline = (
       const startedAt = execution.startedAt ? Date.parse(execution.startedAt) : Number.NaN;
       const end = getExecutionEnd(execution, date, now, range);
       const endMilliseconds = end?.getTime() ?? Number.NaN;
-      if (!Number.isFinite(startedAt) && Number.isFinite(endMilliseconds)) {
+      // 開始時刻がない記録と開始・終了が同時刻の記録は終了時刻上の点として表示する
+      if (Number.isFinite(endMilliseconds) && (!Number.isFinite(startedAt) || endMilliseconds === startedAt)) {
         if (endMilliseconds < range.start.getTime() || endMilliseconds > range.end.getTime()) return;
         lane.segments.push({
           id: execution.id,
