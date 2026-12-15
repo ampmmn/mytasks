@@ -232,8 +232,8 @@
   color: var(--theme-accent);
 }
 
-.app-shell[data-theme="dark"] .empty-state button:hover,
-.app-shell[data-theme="zenburn"] .empty-state button:hover {
+.app-shell[data-theme="dark"] .empty-state button:hover:not(:disabled),
+.app-shell[data-theme="zenburn"] .empty-state button:hover:not(:disabled) {
   background-color: var(--theme-surface-hover);
 }
 
