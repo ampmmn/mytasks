@@ -10,6 +10,7 @@ type TaskNotePaneProps = {
   value: string;
   readOnly: boolean;
   externalEditor: ExternalEditorSettings;
+  paneRef: RefObject<HTMLElement | null>;
   textareaRef: RefObject<HTMLTextAreaElement | null>;
   onChange: (value: string) => void;
   onCommit: () => void;
@@ -17,7 +18,7 @@ type TaskNotePaneProps = {
   onClose: () => void;
 };
 
-export function TaskNotePane({ taskName, value, readOnly, externalEditor, textareaRef, onChange, onCommit, onApplyExternal, onClose }: TaskNotePaneProps) {
+export function TaskNotePane({ taskName, value, readOnly, externalEditor, paneRef, textareaRef, onChange, onCommit, onApplyExternal, onClose }: TaskNotePaneProps) {
   const externalNoteEditor = useExternalNoteEditor({
     note: value,
     settings: externalEditor,
@@ -26,7 +27,7 @@ export function TaskNotePane({ taskName, value, readOnly, externalEditor, textar
     onApply: onApplyExternal,
   });
 
-  return <aside className="task-panel task-note-pane" aria-label="タスクメモ">
+  return <aside ref={paneRef} className="task-panel task-note-pane" aria-label="タスクメモ">
     <div className="task-panel-heading task-note-pane-heading">
       <div className="task-panel-title"><h2>メモ</h2><span className="task-total task-note-pane-name" title={taskName}>{taskName}</span></div>
       <button type="button" className="dialog-close" onClick={onClose} aria-label="メモ欄を閉じる" title="メモ欄を閉じる（Esc）">×</button>

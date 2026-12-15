@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { canShowNotePane, isNotePaneToggleKey, shouldCommitNotePane } from "../.test-build/notePane.js";
+import { canShowNotePane, getNotePaneEscapeAction, isNotePaneToggleKey, shouldCommitNotePane } from "../.test-build/notePane.js";
 
 test("バックログ移動済みのタスク以外はメモ欄を表示できる", () => {
   assert.equal(canShowNotePane({}), true);
@@ -17,6 +17,11 @@ test("yキーだけがメモ欄の表示切替になる", () => {
   assert.equal(isNotePaneToggleKey("y", true), false);
   assert.equal(isNotePaneToggleKey("e", false), false);
   assert.equal(isNotePaneToggleKey("Enter", false), false);
+});
+
+test("メモ欄にフォーカスがあるEscはタスク一覧へ移動し、外にあるEscは閉じる", () => {
+  assert.equal(getNotePaneEscapeAction(true), "focus-task-list");
+  assert.equal(getNotePaneEscapeAction(false), "close-pane");
 });
 
 test("未確定の編集内容がある場合だけタスクへ反映する", () => {

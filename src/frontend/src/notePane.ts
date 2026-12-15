@@ -14,6 +14,11 @@ export function isNotePaneToggleKey(key: string, shiftKey: boolean): boolean {
   return key.toLowerCase() === "y" && !shiftKey;
 }
 
+// メモ欄表示中のEscキーで実行する操作を返す。
+export function getNotePaneEscapeAction(isNotePaneFocused: boolean): "focus-task-list" | "close-pane" {
+  return isNotePaneFocused ? "focus-task-list" : "close-pane";
+}
+
 // フォーカスを外したときにタスクへ反映する必要があるかどうか。
 export function shouldCommitNotePane(draft: string, committed: string): boolean {
   return draft !== committed;
