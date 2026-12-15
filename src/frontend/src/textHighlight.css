@@ -1,0 +1,17 @@
+.text-match-highlight {
+  border-radius: 2px;
+  background: #ffe58a;
+  color: #4a3b00;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+}
+
+.app-shell[data-theme="dark"] .text-match-highlight {
+  background: #6b5520;
+  color: #fff1bd;
+}
+
+.app-shell[data-theme="zenburn"] .text-match-highlight {
+  background: #6b5a2b;
+  color: #f4e7b8;
+}

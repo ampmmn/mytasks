@@ -3,6 +3,8 @@ import { defaultProjectColor, type PriorityEntry, type ProjectColor, type Workpl
 import { moveItemByOffset, moveItemRelative, type DropPosition } from "./reorder";
 import { getBoundaryCursorId, moveCursorId, normalizeCursorId } from "./rowCursor";
 import { getNextTaskIdAfterDelete } from "./taskSelection";
+import { HighlightedText } from "./HighlightedText";
+import { matchesLiteralQuery } from "./textHighlight";
 import { TaskNote } from "./TaskNote";
 import { NoteField } from "./NoteField";
 import { FixedStartTimeField } from "./FixedStartTimeField";
@@ -373,7 +375,7 @@ export function RoutineManagementView({ routines, setRoutines, workplaces, delet
   const filteredRoutines = useMemo(() => routines.filter((routine) => {
     const project = projects.find((item) => item.id === routine.projectId);
     const projectLabel = project ? `${project.name}${project.isEnded ? "（終了）" : ""}` : "不明なプロジェクト";
-    const matchesQuery = `${routine.name} ${projectLabel} ${routine.tags.join(" ")}`.toLowerCase().includes(query.toLowerCase());
+    const matchesQuery = matchesLiteralQuery(`${routine.name} ${projectLabel} ${routine.tags.join(" ")}`, query);
     const matchesDate = dateFilter === "all" || JSON.stringify(routine.dateRule) === dateFilter;
     const matchesWorkplace = workplaceFilter === "all" || (workplaceFilter === "any" ? routine.workplaceId === null : routine.workplaceId === workplaceFilter);
     return matchesQuery && matchesDate && matchesWorkplace;
@@ -565,7 +567,7 @@ export function RoutineManagementView({ routines, setRoutines, workplaces, delet
           const canUpdateEstimate = estimateEntry.candidateMinutes !== null && estimateEntry.candidateMinutes !== routine.estimate;
           return <tr key={routine.id} ref={selectedRoutineId === routine.id ? selectedRowRef : undefined} aria-selected={selectedRoutineId === routine.id} className={`${selectedRoutineId === routine.id ? "is-selected" : ""} ${draggedRoutineId === routine.id ? "dragging-row" : ""} ${dropPosition ? `drag-drop-${dropPosition}` : ""}`} onClick={() => setSelectedRoutineId(routine.id)} onDoubleClick={(event) => { if (shouldOpenOnDoubleClick(event.target)) { setEditingRoutine(routine); setIsCreating(false); } }} onDragOver={(event) => handleRoutineDragOver(event, routine.id)} onDrop={(event) => handleRoutineDrop(event, routine.id)}>
             <td className="drag-cell"><button type="button" className="drag-reorder-handle" draggable={canReorderRoutines} disabled={!canReorderRoutines} aria-label={`${routine.name}の順序を変更`} title={canReorderRoutines ? "ドラッグして順序変更" : "絞り込み中は並べ替えできません"} onDragStart={(event) => handleRoutineDragStart(event, routine.id)} onDragEnd={clearRoutineDrag}>⠿</button></td>
-            <td className="task-name-column"><div className="routine-task-name" title={routine.name}>{routine.name}</div><div className="routine-task-meta">{getProjectLabel(projects, routine.projectId)}{routine.tags.length > 0 ? ` ・ ${routine.tags.map((tag) => `${tag}${deletedTags.includes(tag) ? "（削除済み）" : ""}`).join("、")}` : ""}</div></td>
+            <td className="task-name-column"><div className="routine-task-name" title={routine.name}><HighlightedText text={routine.name} query={query} mode="literal" /></div><div className="routine-task-meta"><HighlightedText text={getProjectLabel(projects, routine.projectId)} query={query} mode="literal" />{routine.tags.length > 0 && <>{" ・ "}{routine.tags.map((tag, index) => <span key={tag}>{index > 0 ? "、" : ""}<HighlightedText text={`${tag}${deletedTags.includes(tag) ? "（削除済み）" : ""}`} query={query} mode="literal" /></span>)}</>}</div></td>
             <td className="task-note-column"><TaskNote note={routine.note} /></td>
             <td className="routine-estimate-cell"><strong>{routine.estimate}分</strong><small>{estimateEntry.sampleCount}件の実績</small><button type="button" disabled={!canUpdateEstimate} aria-label={`${routine.name}の見積時間を実績から更新`} title={canUpdateEstimate ? "直近20件の作業実績を反映します" : estimateEntry.candidateMinutes === null ? `${estimateEntry.sampleCount}/10件の実績が必要です` : "更新後の見積時間が現在値と同じです"} onClick={() => openEstimateUpdate([estimateEntry], `${routine.name}の見積時間を更新`)}>実績から更新</button></td>
             <td>{routine.fixedStartTime ?? <span className="muted-text">未設定</span>}</td>

@@ -4,10 +4,11 @@ import type { Project } from "./AdminViews";
 import { searchTaskNotes } from "./api";
 import type { BreakPeriod } from "./appSettings";
 import { getTaskWorkedMilliseconds, type FixedScheduleExecution } from "./fixedSchedule";
+import { HighlightedText } from "./HighlightedText";
 import {
   emptyNoteSearchFilters,
   filterNoteSearchResults,
-  getNotePreview,
+  getNoteSearchPreview,
   localKeywordMatches,
   shouldBlurNoteSearchKeywordOnEscape,
   validateNoteSearchFilters,
@@ -67,6 +68,7 @@ export function SearchView({
 }: SearchViewProps) {
   const [filters, setFilters] = useState<NoteSearchFilters>(emptyNoteSearchFilters);
   const [candidates, setCandidates] = useState<NoteSearchResult[] | null>(null);
+  const [searchedKeyword, setSearchedKeyword] = useState("");
   const [isSearching, setIsSearching] = useState(false);
   const [searchError, setSearchError] = useState("");
   const [selectedTaskId, setSelectedTaskId] = useState<number | null>(null);
@@ -84,6 +86,11 @@ export function SearchView({
   const visibleResults = useMemo(
     () => candidates === null ? null : filterNoteSearchResults(candidates, filters),
     [candidates, filters],
+  );
+
+  const visiblePreviews = useMemo(
+    () => visibleResults?.map((candidate) => getNoteSearchPreview(candidate.task.note, searchedKeyword)) ?? null,
+    [searchedKeyword, visibleResults],
   );
 
   const visibleResultIds = useMemo(
@@ -230,7 +237,10 @@ export function SearchView({
 
   const updateFilters = (next: Partial<NoteSearchFilters>) => {
     setFilters((current) => ({ ...current, ...next }));
-    if (next.keyword !== undefined) setCandidates(null);
+    if (next.keyword !== undefined) {
+      setCandidates(null);
+      setSearchedKeyword("");
+    }
     setSearchError("");
   };
 
@@ -240,18 +250,20 @@ export function SearchView({
     if (validationError) {
       setSearchError(validationError);
       setCandidates(null);
+      setSearchedKeyword("");
       return;
     }
 
+    const keyword = filters.keyword;
     setIsSearching(true);
     setSearchError("");
     try {
       const taskById = new Map(tasks.map((task) => [task.id, task]));
       let taskIds: number[];
       if (isPersistentApplication) {
-        taskIds = (await searchTaskNotes(filters.keyword)).taskIds;
+        taskIds = (await searchTaskNotes(keyword)).taskIds;
       } else {
-        taskIds = tasks.filter((task) => localKeywordMatches(task.note, filters.keyword)).map((task) => task.id);
+        taskIds = tasks.filter((task) => localKeywordMatches(task.note, keyword)).map((task) => task.id);
       }
 
       const next: NoteSearchResult[] = [];
@@ -266,10 +278,12 @@ export function SearchView({
           rank,
         });
       });
+      setSearchedKeyword(keyword);
       setCandidates(next);
     } catch (error) {
       setSearchError(error instanceof Error ? error.message : "メモを検索できませんでした。");
       setCandidates(null);
+      setSearchedKeyword("");
     } finally {
       setIsSearching(false);
     }
@@ -361,8 +375,9 @@ export function SearchView({
         {visibleResults.length === 0
           ? <div className="note-search-empty"><strong>メモに一致するタスクはありません</strong><p>キーワードや検索条件を変更してください。</p></div>
           : <ul className="note-search-result-list">
-            {visibleResults.map((candidate) => {
+            {visibleResults.map((candidate, index) => {
               const isSelected = candidate.task.id === selectedTaskId;
+              const preview = visiblePreviews?.[index] ?? "";
               return <li key={candidate.task.id}>
                 <button
                   type="button"
@@ -375,7 +390,9 @@ export function SearchView({
                   }}
                   onDoubleClick={() => onOpenTask(candidate.task.id)}
                 >
-                  <span className="note-search-result-preview">{getNotePreview(candidate.task.note) || "（メモなし）"}</span>
+                  <span className="note-search-result-preview">
+                    {preview ? <HighlightedText text={preview} query={searchedKeyword} /> : "（メモなし）"}
+                  </span>
                   {renderResultDetails(candidate)}
                 </button>
               </li>;
@@ -386,6 +403,7 @@ export function SearchView({
         task={selectedResult.task}
         assignedDate={selectedResult.assignedDate}
         executions={executions}
+        keyword={searchedKeyword}
         paneRef={taskInfoPaneRef}
         onClose={() => {
           setIsTaskInfoPaneOpen(false);

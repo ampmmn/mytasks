@@ -4,7 +4,10 @@ import test from "node:test";
 import {
   emptyNoteSearchFilters,
   filterNoteSearchResults,
+  getNoteHighlightRanges,
+  getNoteHighlightSegments,
   getNotePreview,
+  getNoteSearchPreview,
   localKeywordMatches,
   matchesNoteSearchFilters,
   shouldBlurNoteSearchKeywordOnEscape,
@@ -36,6 +39,77 @@ test("メモの冒頭3行を空行を除いて表示する", () => {
   assert.equal(getNotePreview("1行目\r\n\r\n2行目  \n3行目\n4行目"), "1行目\n2行目\n3行目");
   assert.equal(getNotePreview(""), "");
   assert.equal(getNotePreview("あいうえお", 3, 3), "あいう…");
+});
+
+test("ハイライト範囲は大文字小文字を無視して全出現箇所を返す", () => {
+  assert.deepEqual(getNoteHighlightRanges("abc ABC abcd", "abc"), [
+    { start: 0, end: 3 },
+    { start: 4, end: 7 },
+    { start: 8, end: 11 },
+  ]);
+  assert.deepEqual(getNoteHighlightRanges("SQLiteの設計メモ", "sqlite　設計"), [
+    { start: 0, end: 6 },
+    { start: 7, end: 9 },
+  ]);
+});
+
+test("ハイライト範囲は重なり・隣接する語を結合し、正規表現の特殊文字を文字として扱う", () => {
+  assert.deepEqual(getNoteHighlightRanges("abcd", "ab bc cd"), [{ start: 0, end: 4 }]);
+  assert.deepEqual(getNoteHighlightRanges("abcd", "ab cd"), [{ start: 0, end: 4 }]);
+  assert.deepEqual(getNoteHighlightRanges("a+b (x)", "a+b (x)"), [
+    { start: 0, end: 3 },
+    { start: 4, end: 7 },
+  ]);
+  assert.deepEqual(getNoteHighlightRanges("a+b", "a.+b"), []);
+});
+
+test("ハイライト範囲は絵文字の途中を分割しない", () => {
+  assert.deepEqual(getNoteHighlightRanges("😀設計😀メモ", "メモ"), [{ start: 6, end: 8 }]);
+  assert.deepEqual(getNoteHighlightRanges("😀ヒット😀", "ヒット"), [{ start: 2, end: 5 }]);
+});
+
+test("ハイライトセグメントは一致部分と通常テキストに分割する", () => {
+  assert.deepEqual(getNoteHighlightSegments("会議のメモ会議", "会議"), [
+    { text: "会議", highlighted: true },
+    { text: "のメモ", highlighted: false },
+    { text: "会議", highlighted: true },
+  ]);
+  assert.deepEqual(getNoteHighlightSegments("本文", ""), [{ text: "本文", highlighted: false }]);
+  assert.deepEqual(getNoteHighlightSegments("", "キーワード"), []);
+});
+
+test("検索結果の抜粋は一致箇所が冒頭にあれば冒頭3行を表示する", () => {
+  assert.equal(
+    getNoteSearchPreview("会議のメモ\n2行目\n3行目\n4行目", "メモ"),
+    "会議のメモ\n2行目\n3行目",
+  );
+});
+
+test("検索結果の抜粋は一致箇所が後半にあれば一致行を中心に切り出す", () => {
+  const lines = ["1行目", "2行目", "3行目", "4行目 ヒット", "5行目", "6行目", "7行目"];
+  assert.equal(
+    getNoteSearchPreview(lines.join("\n"), "ヒット"),
+    "…\n3行目\n4行目 ヒット\n5行目\n…",
+  );
+});
+
+test("検索結果の抜粋は長い行でも一致箇所を含めて文字数を制限する", () => {
+  const preview = getNoteSearchPreview(`${"あ".repeat(20)}ヒット${"い".repeat(20)}`, "ヒット", 1, 10);
+  assert.equal(preview, "…あああヒットいいいい…");
+  assert.equal(Array.from(preview).length, 12);
+
+  const longPreview = getNoteSearchPreview(`${"あ".repeat(320)}ヒット`, "ヒット");
+  assert.match(longPreview, /^…/);
+  assert.match(longPreview, /ヒット$/);
+  assert.equal(Array.from(longPreview).length, 301);
+});
+
+test("検索結果の抜粋はリテラル一致しない場合に冒頭の抜粋を返す", () => {
+  assert.equal(
+    getNoteSearchPreview("設計、メモ\n2行目", "設計メモ"),
+    "設計、メモ\n2行目",
+  );
+  assert.equal(getNoteSearchPreview("", "メモ"), "");
 });
 
 test("ローカル検索は空白区切りの複数語をANDで大文字小文字を無視して検索する", () => {

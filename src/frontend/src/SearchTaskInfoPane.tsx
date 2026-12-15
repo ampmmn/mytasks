@@ -1,5 +1,5 @@
-import type { RefObject } from "react";
-import { NoteField } from "./NoteField";
+import { useId, type RefObject } from "react";
+import { HighlightedText } from "./HighlightedText";
 import { getSearchTaskStatusInfo, type SearchTaskExecutionLike } from "./searchTaskInfo";
 
 type SearchTaskInfoPaneProps = {
@@ -11,6 +11,7 @@ type SearchTaskInfoPaneProps = {
   };
   assignedDate: string | null;
   executions: readonly SearchTaskExecutionLike[];
+  keyword: string;
   paneRef: RefObject<HTMLElement | null>;
   onClose: () => void;
 };
@@ -24,16 +25,16 @@ const formatEstimate = (totalMinutes: number) => {
   return `${hours}時間${remainingMinutes}分`;
 };
 
-const handleReadOnlyNoteChange = () => {};
-
 export function SearchTaskInfoPane({
   task,
   assignedDate,
   executions,
+  keyword,
   paneRef,
   onClose,
 }: SearchTaskInfoPaneProps) {
   const { status, completedDate } = getSearchTaskStatusInfo(task.id, assignedDate, executions);
+  const noteLabelId = useId();
 
   return <aside ref={paneRef} className="task-panel search-task-info-pane" aria-label="タスク情報" tabIndex={-1}>
     <div className="task-panel-heading search-task-info-heading">
@@ -60,14 +61,19 @@ export function SearchTaskInfoPane({
         </div>}
       </dl>
       <div className="search-task-info-note">
-        <NoteField
-          label="メモ（読み取り専用）"
-          value={task.note}
-          onChange={handleReadOnlyNoteChange}
-          readOnly
-          rows={24}
-          placeholder="（メモなし）"
-        />
+        <span id={noteLabelId} className="search-task-info-note-label">メモ（読み取り専用）</span>
+        <div
+          className="search-task-info-note-content"
+          role="textbox"
+          aria-readonly="true"
+          aria-multiline="true"
+          aria-labelledby={noteLabelId}
+          tabIndex={0}
+        >
+          {task.note
+            ? <HighlightedText text={task.note} query={keyword} />
+            : <span className="search-task-info-note-placeholder" aria-hidden="true">（メモなし）</span>}
+        </div>
       </div>
     </div>
   </aside>;
