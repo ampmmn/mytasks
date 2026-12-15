@@ -36,7 +36,7 @@ import { TriggerActionField } from "./TriggerActionField";
 import { ReminderField } from "./ReminderField";
 import { TaskDialogTabBar } from "./TaskDialogTabBar";
 import { getTaskDialogFocusForKey, type TaskDialogFocus, type TaskDialogTab } from "./taskDialogTabs";
-import { getTaskLoadNavigationAction } from "./taskLoadNavigation";
+import { getTaskLoadNavigationAction, shouldConfirmTaskLoadOnEnter } from "./taskLoadNavigation";
 import { cloneTriggerAction, describeTriggerAction, getTriggerActionTypeLabel, normalizeTriggerAction, validateTriggerAction, type TriggerAction } from "./triggerAction";
 import { reduceScreenLockEvent, type ScreenLockCandidate } from "./screenLock";
 import { getReminderNotificationMessage, isReminderDue, normalizeReminder, validateReminder, type Reminder } from "./reminder";
@@ -2370,7 +2370,8 @@ function RoutineLoadDialog({ targetDate, occurrences, taskSets, projects, priori
       const isButtonOrLink = Boolean(target?.closest("button, a[href]"));
 
       if (event.key === "Enter" && !event.shiftKey && !event.ctrlKey && !event.altKey && !event.metaKey && !event.isComposing) {
-        if (isButtonOrLink) return;
+        const isTaskSetOption = Boolean(target?.closest("[data-task-set-option]"));
+        if (!shouldConfirmTaskLoadOnEnter(activeTab, focusedTaskSetPane, isButtonOrLink, isTaskSetOption)) return;
         event.preventDefault();
         if (activeTab === "routines") {
           if (availableCount > 0) onConfirm();
@@ -2452,7 +2453,7 @@ function RoutineLoadDialog({ targetDate, occurrences, taskSets, projects, priori
       <div className="dialog-footer"><span className="required-note">新規追加 {availableCount} 件 / ロード済み {loadedCount} 件 ・ Enterで追加 ・ ←/H・→/Lで切替 ・ Escでキャンセル</span><div><button type="button" className="cancel-button" onClick={onClose}>キャンセル</button><button type="button" className="primary-button" onClick={onConfirm} disabled={availableCount === 0}>追加する</button></div></div>
     </> : <>
       {taskSets.length > 0 ? <div className="task-set-load-layout">
-        <div className="task-set-load-options" aria-label="タスクセット一覧">{taskSets.map((taskSet) => <button type="button" aria-pressed={selectedTaskSetId === taskSet.id} key={taskSet.id} ref={(element) => { if (element) taskSetOptionRefs.current.set(taskSet.id, element); else taskSetOptionRefs.current.delete(taskSet.id); }} className={selectedTaskSetId === taskSet.id ? "selected" : ""} onFocus={() => setFocusedTaskSetPane("taskSets")} onClick={() => { if (selectedTaskSetId !== taskSet.id) { setSelectedTaskSetId(taskSet.id); setSelectedTaskIds(taskSet.tasks.map((task) => task.id)); setFocusedTaskIndex(0); } }}><strong>{taskSet.name}</strong><span>{taskSet.tasks.length} 件</span></button>)}</div>
+        <div className="task-set-load-options" aria-label="タスクセット一覧">{taskSets.map((taskSet) => <button type="button" data-task-set-option="true" aria-pressed={selectedTaskSetId === taskSet.id} key={taskSet.id} ref={(element) => { if (element) taskSetOptionRefs.current.set(taskSet.id, element); else taskSetOptionRefs.current.delete(taskSet.id); }} className={selectedTaskSetId === taskSet.id ? "selected" : ""} onFocus={() => setFocusedTaskSetPane("taskSets")} onClick={() => { if (selectedTaskSetId !== taskSet.id) { setSelectedTaskSetId(taskSet.id); setSelectedTaskIds(taskSet.tasks.map((task) => task.id)); setFocusedTaskIndex(0); } }}><strong>{taskSet.name}</strong><span>{taskSet.tasks.length} 件</span></button>)}</div>
         {selectedTaskSet ? <div ref={taskListRef} className="task-set-load-preview" role="group" aria-label={`${selectedTaskSet.name}のタスク`} tabIndex={-1} onFocus={() => setFocusedTaskSetPane("tasks")}><div className="task-set-load-preview-heading"><strong className="task-set-load-name">{selectedTaskSet.name}</strong><div className="task-set-load-selection"><button type="button" onFocus={() => setFocusedTaskSetPane("tasks")} onClick={() => setSelectedTaskIds(selectedTaskSet.tasks.map((task) => task.id))} disabled={allTasksSelected || selectedTaskSet.tasks.length === 0}>全選択</button><button type="button" onFocus={() => setFocusedTaskSetPane("tasks")} onClick={() => setSelectedTaskIds([])} disabled={selectedTaskCount === 0}>全選択解除</button></div></div>{selectedTaskSet.tasks.length > 0 ? <div className="routine-load-list">
           {selectedTaskSet.tasks.map((task, index) => <article className="routine-load-item task-set-load-item" key={task.id}>
             <label className="task-set-load-checkbox"><input type="checkbox" aria-label={`${task.name}をロード`} checked={selectedTaskIds.includes(task.id)} ref={(element) => { if (element) taskCheckboxRefs.current.set(task.id, element); else taskCheckboxRefs.current.delete(task.id); }} onFocus={() => { setFocusedTaskSetPane("tasks"); setFocusedTaskIndex(index); }} onChange={(event) => setSelectedTaskIds((current) => event.target.checked ? [...current, task.id] : current.filter((id) => id !== task.id))} /></label>

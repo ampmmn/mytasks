@@ -34,3 +34,15 @@ export function getTaskLoadNavigationAction(
   }
   return null;
 }
+
+// Enterキーでタスクロードを確定するか判定する。
+// ボタン上のEnterは通常ネイティブ動作に任せるが、タスクセット選択ボタンだけは確定操作として扱う。
+export function shouldConfirmTaskLoadOnEnter(
+  activeTab: TaskLoadTab,
+  focusedTaskSetPane: TaskLoadPane,
+  targetIsButtonOrLink: boolean,
+  targetIsTaskSetOption: boolean,
+): boolean {
+  if (!targetIsButtonOrLink) return true;
+  return activeTab === "taskSets" && focusedTaskSetPane === "taskSets" && targetIsTaskSetOption;
+}
