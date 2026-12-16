@@ -43,7 +43,7 @@ import { reduceScreenLockEvent, type ScreenLockCandidate } from "./screenLock";
 import { getReminderNotificationMessage, isReminderDue, normalizeReminder, validateReminder, type Reminder } from "./reminder";
 import { parseJumpDate } from "./dateJump";
 import { shouldOpenOnDoubleClick } from "./doubleClick";
-import { completeTaskExecution } from "./taskExecution";
+import { completeTaskExecution, resetTaskExecutionHistory } from "./taskExecution";
 
 type Status = "未着手" | "作業中" | "中断" | "完了";
 type Task = {
@@ -1158,6 +1158,10 @@ function App() {
     removeTaskEntity(task.id);
   };
 
+  const resetTaskExecutionHistoryForTask = (taskId: number) => {
+    setTaskExecutions((current) => resetTaskExecutionHistory(current, taskId));
+  };
+
   const moveTaskToBacklog = (task: TaskEntry) => {
     if (task.isDeferred || task.isBacklogMoved) return;
     if (task.fixedStartTime) {
@@ -2078,7 +2082,7 @@ function App() {
         </> : activeView === "検索" ? <SearchView isPersistentApplication={isPersistentApplication} tasks={Object.values(taskEntities).filter((task) => !task.isDeleted)} assignedDateByTaskId={assignedDateByTaskId} executions={taskExecutions} breakPeriods={breakPeriods} projects={projects} tags={activeTags} currentTime={currentTime} onOpenTask={openSearchResultTask} /> : activeView === "カレンダー" ? <CalendarAdminView year={calendarYear} currentYear={currentTime.getFullYear()} onYearChange={setCalendarYear} selectedDate={calendarSelectedDate} onSelectedDateChange={setCalendarSelectedDate} nonWorkingDates={nonWorkingDates} setNonWorkingDates={setNonWorkingDates} workplaceByDate={workplaceByDate} workplaceMarkerColors={workplaceMarkerColors} setWorkplaceByDate={setWorkplaceByDate} workplaces={activeWorkplaces} deletedWorkplaces={deletedWorkplaceNames} defaultPlace={defaultWorkplace} /> : activeView === "ルーチンタスク" ? <RoutineManagementView routines={routines} setRoutines={setRoutines} workplaces={activeWorkplaces} deletedWorkplaces={deletedWorkplaceNames} deletedTags={deletedTagNames} projects={projects} priorities={priorityEntries} defaultPriorityId={defaultPriorityId} onTagsChanged={registerTags} defaultTaskEstimateMinutes={defaultTaskEstimateMinutes} /> : activeView === "タスクセット" ? <TaskSetManagementView taskSets={taskSets} setTaskSets={setTaskSets} projects={projects} priorities={priorityEntries} defaultPriorityId={defaultPriorityId} defaultTaskEstimateMinutes={defaultTaskEstimateMinutes} onTagsChanged={registerTags} /> : activeView === "バックログ" ? <BacklogView buckets={backlogBuckets} setBuckets={setBacklogBuckets} tasks={Object.values(taskEntities).filter((task) => !task.isDeleted)} projects={projects} priorities={priorityEntries} onEditTask={openBacklogTaskEditor} onDeleteTask={deleteBacklogTask} onReturnToToday={returnBacklogTaskToToday} helpRequest={backlogHelpRequest} /> : activeView === "アプリ設定" ? <AppSettingsView theme={theme} onThemeChange={setTheme} projects={projects} onProjectColorChange={updateProjectColor} onReorderProjects={reorderProjects} defaultPlannedEndTime={defaultPlannedEndTime} onDefaultPlannedEndTimeChange={setDefaultPlannedEndTime} defaultTaskEstimateMinutes={defaultTaskEstimateMinutes} onDefaultTaskEstimateMinutesChange={setDefaultTaskEstimateMinutes} priorities={priorityEntries} defaultPriorityId={defaultPriorityId} onDefaultPriorityChange={setDefaultPriorityId} onAddPriority={addPriority} onUpdatePriority={updatePriority} onDeletePriority={deletePriority} onRestorePriority={restorePriority} onMovePriority={movePriority} breakPeriods={breakPeriods} onAddBreakPeriod={addBreakPeriod} onUpdateBreakPeriod={updateBreakPeriod} onDeleteBreakPeriod={deleteBreakPeriod} workplaces={sortedWorkplaceSettings} defaultWorkplace={defaultWorkplace} onDefaultWorkplaceChange={setDefaultWorkplace} onAddWorkplace={addWorkplace} onRenameWorkplace={renameWorkplace} onDeleteWorkplace={deleteWorkplace} onRestoreWorkplace={restoreWorkplace} tags={tagSettings} onAddTag={addTag} onRenameTag={renameTag} onDeleteTag={deleteTag} onRestoreTag={restoreTag} databasePath={databasePath} onDatabasePathChange={setDatabasePath} externalEditor={externalEditor} onExternalEditorChange={setExternalEditor} /> : <ReportView date={selectedDate} now={currentTime} timelineRange={dailyTimeline} tasks={Object.values(taskEntities)} taskIdsByDate={taskIdsByDate} executions={taskExecutions} deferrals={taskDeferrals} backlogMoves={taskBacklogMoves} projects={projects} breakPeriods={breakPeriods} deletedTagNames={deletedTagNames} isNonWorkingDate={isNonWorkingDate} onDateChange={setSelectedDate} onToday={() => setSelectedDate(localDate(today))} onChangeDateByDays={changeDate} />}
       </main>
 
-      {(editingTask || isCreating) && editingTask && <TaskDialog key={`${taskEditContext}:${editingTask.id}`} task={editingTask} status={taskEditContext === "backlog" ? "未着手" : getTaskEntry(editingTask, taskEditContext === "search" ? searchTaskDate ?? selectedDate : selectedDate, taskExecutions).status} executions={taskEditContext === "backlog" ? [] : taskExecutions.filter((execution) => execution.taskId === editingTask.id)} isCreating={isCreating} isReadOnlyView={taskEditContext === "search" || (taskEditContext === "daily" && isReadOnly && !isCreating)} isBacklogMode={taskEditContext === "backlog"} initialFocus={dialogFocus} selectedDate={taskEditContext === "search" ? searchTaskDate ?? selectedDate : selectedDate} projects={projects} priorities={priorityEntries} externalEditor={externalEditor} readOnlyNote={taskEditContext === "search" ? "検索結果のタスク情報を表示しています" : undefined} onSave={taskEditContext === "backlog" ? saveBacklogTask : saveTask} onDelete={isCreating || taskEditContext === "search" ? undefined : taskEditContext === "backlog" ? deleteBacklogTask : isReadOnly ? undefined : deleteTask} onClose={() => { setEditingTask(null); setTaskEditContext("daily"); setSearchTaskDate(null); setIsCreating(false); setInsertPosition(null); }} />}
+      {(editingTask || isCreating) && editingTask && <TaskDialog key={`${taskEditContext}:${editingTask.id}`} task={editingTask} status={taskEditContext === "backlog" ? "未着手" : getTaskEntry(editingTask, taskEditContext === "search" ? searchTaskDate ?? selectedDate : selectedDate, taskExecutions).status} executions={taskEditContext === "backlog" ? [] : taskExecutions.filter((execution) => execution.taskId === editingTask.id)} isCreating={isCreating} isReadOnlyView={taskEditContext === "search" || (taskEditContext === "daily" && isReadOnly && !isCreating)} isBacklogMode={taskEditContext === "backlog"} initialFocus={dialogFocus} selectedDate={taskEditContext === "search" ? searchTaskDate ?? selectedDate : selectedDate} projects={projects} priorities={priorityEntries} externalEditor={externalEditor} readOnlyNote={taskEditContext === "search" ? "検索結果のタスク情報を表示しています" : undefined} onSave={taskEditContext === "backlog" ? saveBacklogTask : saveTask} onDelete={isCreating || taskEditContext === "search" ? undefined : taskEditContext === "backlog" ? deleteBacklogTask : isReadOnly ? undefined : deleteTask} onResetHistory={resetTaskExecutionHistoryForTask} onClose={() => { setEditingTask(null); setTaskEditContext("daily"); setSearchTaskDate(null); setIsCreating(false); setInsertPosition(null); }} />}
       {isHelpOpen && <ShortcutHelpDialog routineLoadShortcut={isPersistentApplication ? "Ctrl+L" : "Alt+L"} onClose={() => setIsHelpOpen(false)} />}
       {isTagManagerOpen && <TagVisibilityDialog tags={activeTags} visibleTags={sidebarTags} onToggle={toggleSidebarTag} onClose={() => setIsTagManagerOpen(false)} />}
       {isProjectManagerOpen && <ProjectManagerDialog projects={projects} onAdd={addProject} onUpdate={updateProject} onEnd={endProject} onRestore={restoreProject} onClose={() => setIsProjectManagerOpen(false)} />}
@@ -2216,10 +2220,11 @@ type TaskDialogProps = {
   readOnlyNote?: string;
   onSave: (task: Task) => void;
   onDelete?: (task: Task) => void;
+  onResetHistory: (taskId: number) => void;
   onClose: () => void;
 };
 
-function TaskDialog({ task, status, executions, isCreating, isReadOnlyView, isBacklogMode, initialFocus, selectedDate, projects, priorities, externalEditor, readOnlyNote, onSave, onDelete, onClose }: TaskDialogProps) {
+function TaskDialog({ task, status, executions, isCreating, isReadOnlyView, isBacklogMode, initialFocus, selectedDate, projects, priorities, externalEditor, readOnlyNote, onSave, onDelete, onResetHistory, onClose }: TaskDialogProps) {
   const [draft, setDraft] = useState(task);
   const [tagInput, setTagInput] = useState(task.tags.join(", "));
   const [fixedTimeError, setFixedTimeError] = useState("");
@@ -2336,7 +2341,7 @@ function TaskDialog({ task, status, executions, isCreating, isReadOnlyView, isBa
       <label className="form-field"><span>タグ <small>カンマ区切り</small></span><input ref={tagInputRef} readOnly={isReadOnlyView} value={tagInput} onChange={(event) => setTagInput(event.target.value)} placeholder="設計, 集中" /></label>
       <NoteField label="備考（メモ）" textareaRef={noteInputRef} value={draft.note} onChange={(note) => { setDraft((current) => ({ ...current, note })); externalNoteEditor.setError(""); }} readOnly={isReadOnlyView} placeholder="タスクの補足情報" onExternalEdit={externalNoteEditor.launch} externalEditorAvailable={!isReadOnlyView && isExternalEditorConfigured(externalEditor)} externalEditorError={externalNoteEditor.error} flashNonce={externalNoteEditor.flashNonce} />
       {!isCreating && !isBacklogMode && <section className="task-execution-history" aria-label="実行履歴">
-        <h3>実行履歴</h3>
+        <div className="task-execution-history-header"><h3>実行履歴</h3>{!isReadOnlyView && executionHistory.length > 0 && <button type="button" className="task-execution-reset-button" onClick={() => { if (!window.confirm("このタスクの実行履歴をすべて削除して状態を未着手に戻します。よろしいですか？")) return; onResetHistory(task.id); }}>履歴をリセット</button>}</div>
         {executionHistory.length > 0 ? <ol className="task-execution-list">{executionHistory.map((execution) => <li className="task-execution-row" key={execution.id}>
           <strong>{executionDateLabel(execution.workDate)} ・ {execution.status}</strong>
           <span>開始 {formatExecutionClock(execution.startedAt) || "—"}</span>

@@ -1,5 +1,9 @@
 export type TaskExecutionStatus = "作業中" | "中断" | "完了";
 
+export function resetTaskExecutionHistory<T extends { taskId: number }>(current: T[], taskId: number): T[] {
+  return current.filter((execution) => execution.taskId !== taskId);
+}
+
 export type CompletableTaskExecution = {
   id: number;
   taskId: number;

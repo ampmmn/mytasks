@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { completeTaskExecution } from "../.test-build/taskExecution.js";
+import { completeTaskExecution, resetTaskExecutionHistory } from "../.test-build/taskExecution.js";
 
 const task = { id: 1, projectId: 10 };
 const now = "2026-12-07T10:00:00.000Z";
@@ -41,4 +41,16 @@ test("作業中から完了すると既存の開始時刻を保持して終了�
   assert.equal(completed[0].startedAt, active.startedAt);
   assert.equal(completed[0].endedAt, now);
   assert.equal(completed[0].status, "完了");
+});
+
+test("実行履歴をリセットすると対象タスクの全期間の履歴だけを削除する", () => {
+  const executions = [
+    { id: 1, taskId: 1, workDate: "2026-12-06", startedAt: "2026-12-06T09:00:00.000Z", endedAt: "2026-12-06T09:30:00.000Z", status: "中断" },
+    { id: 2, taskId: 1, workDate: "2026-12-07", startedAt: "2026-12-07T09:00:00.000Z", endedAt: null, status: "作業中" },
+    { id: 3, taskId: 2, workDate: "2026-12-07", startedAt: "2026-12-07T10:00:00.000Z", endedAt: "2026-12-07T10:20:00.000Z", status: "完了" },
+  ];
+  const reset = resetTaskExecutionHistory(executions, 1);
+  assert.deepEqual(reset, [executions[2]]);
+  assert.equal(executions.length, 3);
+  assert.deepEqual(resetTaskExecutionHistory([], 1), []);
 });

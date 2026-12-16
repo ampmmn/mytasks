@@ -28,10 +28,33 @@
   padding-top: 12px;
 }
 
+.task-execution-history-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
 .task-execution-history h3 {
-  margin: 0 0 8px;
+  margin: 0;
   color: #45465a;
   font-size: 12px;
+}
+
+.task-execution-reset-button {
+  border: 1px solid #d9dbe8;
+  border-radius: 6px;
+  background: #fff;
+  padding: 3px 8px;
+  color: #b23b3b;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.task-execution-reset-button:hover {
+  background: #fff5f5;
+  border-color: #e5b4b4;
 }
 
 .task-execution-list {

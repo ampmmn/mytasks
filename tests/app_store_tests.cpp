@@ -1050,6 +1050,62 @@ void RunNoteSearchTest() {
     std::filesystem::remove(databasePath, ignored);
 }
 
+void RunResetTaskExecutionHistoryTest() {
+    const auto uniqueSuffix = std::chrono::steady_clock::now().time_since_epoch().count();
+    const auto databasePath = std::filesystem::temp_directory_path() / (L"mytasks-reset-execution-test-" + std::to_wstring(uniqueSuffix) + L".sqlite3");
+    std::error_code ignored;
+    std::filesystem::remove(databasePath, ignored);
+
+    Json initialState = CreateState();
+    initialState["taskExecutions"] = Json::array({
+        Json{{"id", 1}, {"taskId", 101}, {"projectId", 1}, {"workDate", "2026-12-06"}, {"startedAt", "2026-12-06T09:00:00.000Z"}, {"endedAt", "2026-12-06T09:30:00.000Z"}, {"status", "中断"}},
+        Json{{"id", 2}, {"taskId", 101}, {"projectId", 1}, {"workDate", "2026-12-07"}, {"startedAt", "2026-12-07T09:00:00.000Z"}, {"endedAt", nullptr}, {"status", "作業中"}},
+        Json{{"id", 3}, {"taskId", 102}, {"projectId", 1}, {"workDate", "2026-12-07"}, {"startedAt", "2026-12-07T10:00:00.000Z"}, {"endedAt", "2026-12-07T10:20:00.000Z"}, {"status", "完了"}},
+    });
+
+    {
+        AppStore store(databasePath);
+        store.SaveState(initialState);
+    }
+
+    {
+        AppStore store(databasePath);
+        const auto loaded = store.LoadState();
+        Expect(loaded.has_value(), "リセット前の状態が読み込めません。");
+        Json resetState = *loaded;
+        resetState["taskExecutions"] = Json::array({
+            Json{{"id", 3}, {"taskId", 102}, {"projectId", 1}, {"workDate", "2026-12-07"}, {"startedAt", "2026-12-07T10:00:00.000Z"}, {"endedAt", "2026-12-07T10:20:00.000Z"}, {"status", "完了"}},
+        });
+        store.SaveState(resetState);
+    }
+
+    {
+        AppStore store(databasePath);
+        const auto loaded = store.LoadState();
+        Expect(loaded.has_value(), "リセット後の状態が読み込めません。");
+        const auto& executions = (*loaded)["taskExecutions"];
+        Expect(executions.size() == 1, "リセット後の実行履歴が保存されていません。");
+        Expect(executions.at(0).at("taskId").get<int>() == 102, "リセット対象外の実行履歴が失われました。");
+
+        sqlite3* database = nullptr;
+        if (sqlite3_open16(databasePath.c_str(), &database) != SQLITE_OK) {
+            const std::string message = database ? sqlite3_errmsg(database) : "リセット後のDBを開けませんでした。";
+            if (database) sqlite3_close(database);
+            throw std::runtime_error(message);
+        }
+        try {
+            Expect(QueryInteger(database, "SELECT COUNT(*) FROM task_executions WHERE task_id = 101;") == 0, "リセット対象タスクの実行履歴が残っています。");
+            Expect(QueryInteger(database, "SELECT COUNT(*) FROM task_executions WHERE task_id = 102;") == 1, "リセット対象外タスクの実行履歴がDBから削除されました。");
+        } catch (...) {
+            sqlite3_close(database);
+            throw;
+        }
+        sqlite3_close(database);
+    }
+
+    std::filesystem::remove(databasePath, ignored);
+}
+
 }
 
 TEST(NoteSearch, BuildMatchQuery) {
@@ -1065,6 +1121,10 @@ TEST(AppStorePersistence, TaskNoteSearch) {
 
 TEST(AppStorePersistence, StateRoundTripAndNormalizedTables) {
     RunPersistenceTest();
+}
+
+TEST(AppStorePersistence, ResetTaskExecutionHistory) {
+    RunResetTaskExecutionHistoryTest();
 }
 
 TEST(AppStorePersistence, SettingsKeyValuePreservesUnknownKeys) {
