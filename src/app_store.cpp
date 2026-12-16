@@ -283,7 +283,7 @@ void AppStore::InitializeSchema() {
     }
     const int schemaVersion = sqlite3_column_int(versionStatement, 0);
     sqlite3_finalize(versionStatement);
-    if (schemaVersion > 17) {
+    if (schemaVersion > 19) {
         throw std::runtime_error("このデータベースのスキーマバージョンには対応していません。");
     }
 
@@ -365,6 +365,13 @@ void AppStore::InitializeSchema() {
             from_date TEXT NOT NULL,
             to_date TEXT NOT NULL,
             deferred_at TEXT NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS task_comments (
+            task_id INTEGER NOT NULL REFERENCES tasks(id),
+            id INTEGER NOT NULL CHECK (id > 0),
+            text TEXT NOT NULL,
+            created_at TEXT NOT NULL,
+            PRIMARY KEY (task_id, id)
         );
         CREATE TABLE IF NOT EXISTS backlog_buckets (
             id INTEGER PRIMARY KEY,
@@ -511,7 +518,13 @@ void AppStore::InitializeSchema() {
             Execute("ALTER TABLE tasks ADD COLUMN task_number INTEGER CHECK (task_number IS NULL OR task_number > 0);");
             Execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_tasks_task_number ON tasks(task_number) WHERE task_number IS NOT NULL;");
         }
-        Execute("PRAGMA user_version = 17;");
+        if (schemaVersion < 18) {
+            Execute("CREATE TABLE IF NOT EXISTS task_comments (task_id INTEGER NOT NULL REFERENCES tasks(id), id INTEGER NOT NULL CHECK (id > 0), text TEXT NOT NULL, created_at TEXT NOT NULL, PRIMARY KEY (task_id, id));");
+        }
+        if (schemaVersion < 19) {
+            Execute("INSERT INTO task_notes_fts(task_notes_fts) VALUES('rebuild');");
+        }
+        Execute("PRAGMA user_version = 19;");
         Execute("COMMIT;");
     } catch (...) {
         try { Execute("ROLLBACK;"); } catch (...) {}
@@ -825,7 +838,9 @@ void AppStore::SynchronizeNormalizedTables(const nlohmann::json& state) {
     Execute("UPDATE tasks SET is_deleted = 1;");
     Statement taskStatement(database_, "INSERT INTO tasks(id, name, project_id, priority_id, estimate_minutes, note, is_deleted, routine_id, routine_scheduled_date, fixed_start_time, task_set_item_id, trigger_action_json, no_screen_lock_interrupt, reminder_json, url, task_number) VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16) ON CONFLICT(id) DO UPDATE SET name = excluded.name, project_id = excluded.project_id, priority_id = excluded.priority_id, estimate_minutes = excluded.estimate_minutes, note = excluded.note, is_deleted = excluded.is_deleted, routine_id = excluded.routine_id, routine_scheduled_date = excluded.routine_scheduled_date, fixed_start_time = excluded.fixed_start_time, task_set_item_id = excluded.task_set_item_id, trigger_action_json = excluded.trigger_action_json, no_screen_lock_interrupt = excluded.no_screen_lock_interrupt, reminder_json = excluded.reminder_json, url = excluded.url, task_number = excluded.task_number;");
     Execute("DELETE FROM task_tags;");
+    Execute("DELETE FROM task_comments;");
     Statement taskTagStatement(database_, "INSERT OR IGNORE INTO task_tags(task_id, tag_id) VALUES(?1, ?2);");
+    Statement taskCommentStatement(database_, "INSERT INTO task_comments(task_id, id, text, created_at) VALUES(?1, ?2, ?3, ?4);");
     for (const auto& [key, task] : taskEntities.items()) {
         const auto id = IntegerValue(task, "id", std::stoll(key));
         taskStatement.BindInteger(1, id);
@@ -851,6 +866,19 @@ void AppStore::SynchronizeNormalizedTables(const nlohmann::json& state) {
         taskStatement.BindOptionalText(15, task.value("url", Json()));
         taskStatement.BindOptionalPositiveInteger(16, task.value("taskNumber", Json()));
         taskStatement.Run();
+        const auto taskComments = task.find("comments");
+        if (taskComments != task.end() && taskComments->is_array()) {
+            for (const auto& comment : *taskComments) {
+                if (!comment.is_object()) continue;
+                const auto commentId = IntegerValue(comment, "id");
+                if (commentId <= 0) continue;
+                taskCommentStatement.BindInteger(1, id);
+                taskCommentStatement.BindInteger(2, commentId);
+                taskCommentStatement.BindText(3, TextValue(comment, "text"));
+                taskCommentStatement.BindText(4, TextValue(comment, "createdAt"));
+                taskCommentStatement.Run();
+            }
+        }
         const auto taskTags = task.find("tags");
         if (taskTags != task.end() && taskTags->is_array()) {
             for (const auto& tag : *taskTags) {

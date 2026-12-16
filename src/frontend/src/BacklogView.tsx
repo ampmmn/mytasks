@@ -17,6 +17,10 @@ import {
   type BacklogBucket,
 } from "./backlog";
 import { TaskNote } from "./TaskNote";
+import { TaskNotePane } from "./TaskNotePane";
+import { isTaskCommentShortcut, type TaskComment } from "./comments";
+import { canShowNotePane, getNotePaneEscapeAction, isNotePaneToggleKey, shouldCommitNotePane } from "./notePane";
+import type { ExternalEditorSettings } from "./externalEditor";
 import { getNextTaskIdAfterDelete } from "./taskSelection";
 import { shouldOpenOnDoubleClick } from "./doubleClick";
 import "./backlog.css";
@@ -30,6 +34,8 @@ export type BacklogTask = {
   priorityId: number;
   estimate: number;
   note: string;
+  comments?: TaskComment[];
+  isBacklogMoved?: boolean;
 };
 
 type BacklogViewProps = {
@@ -38,9 +44,15 @@ type BacklogViewProps = {
   tasks: BacklogTask[];
   projects: Project[];
   priorities: PriorityEntry[];
+  readOnly: boolean;
+  externalEditor: ExternalEditorSettings;
   onEditTask: (taskId: number) => void;
   onDeleteTask: (task: BacklogTask) => void;
   onReturnToToday: (taskId: number) => void;
+  onUpdateTaskNote: (taskId: number, note: string) => void;
+  onOpenCommentDialog: (taskId: number) => void;
+  onUpdateTaskComment: (taskId: number, commentId: number, text: string) => void;
+  onDeleteTaskComment: (taskId: number, commentId: number) => void;
   helpRequest: number;
 };
 
@@ -67,7 +79,7 @@ const getPriorityLabel = (priorities: PriorityEntry[], priorityId: number) => {
   return priority ? `${priority.name}${priority.isDeleted ? "（削除済み）" : ""}` : "不明";
 };
 
-export function BacklogView({ buckets, setBuckets, tasks, projects, priorities, onEditTask, onDeleteTask, onReturnToToday, helpRequest }: BacklogViewProps) {
+export function BacklogView({ buckets, setBuckets, tasks, projects, priorities, readOnly, externalEditor, onEditTask, onDeleteTask, onReturnToToday, onUpdateTaskNote, onOpenCommentDialog, onUpdateTaskComment, onDeleteTaskComment, helpRequest }: BacklogViewProps) {
   const activeBuckets = useMemo(() => getActiveBacklogBuckets(buckets), [buckets]);
   const initialBucket = getDefaultBacklogBucket(buckets) ?? activeBuckets[0] ?? null;
   const initialTaskId = initialBucket?.taskIds.find((taskId) => tasks.some((task) => task.id === taskId)) ?? null;
@@ -81,6 +93,15 @@ export function BacklogView({ buckets, setBuckets, tasks, projects, priorities, 
   const [moveDialogTaskId, setMoveDialogTaskId] = useState<number | null>(null);
   const [draggingTask, setDraggingTask] = useState<{ bucketId: number; taskId: number } | null>(null);
   const [dropTarget, setDropTarget] = useState<DropTarget | null>(null);
+  const [isNotePaneOpen, setIsNotePaneOpen] = useState(false);
+  const [notePaneDraft, setNotePaneDraft] = useState("");
+  const notePaneDraftRef = useRef("");
+  const notePaneTaskIdRef = useRef<number | null>(null);
+  const notePaneCommittedRef = useRef("");
+  const notePaneRef = useRef<HTMLElement | null>(null);
+  const notePaneTextareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const onUpdateTaskNoteRef = useRef(onUpdateTaskNote);
+  onUpdateTaskNoteRef.current = onUpdateTaskNote;
   const pendingPrefixRef = useRef<{ key: "g" | "t"; timeout: number } | null>(null);
   const selectedListTaskRef = useRef<HTMLElement | null>(null);
   const selectedDetailRowRef = useRef<HTMLTableRowElement | null>(null);
@@ -102,6 +123,86 @@ export function BacklogView({ buckets, setBuckets, tasks, projects, priorities, 
   const selectedTaskIndex = selectedTask ? selectedBucketTasks.findIndex((task) => task.id === selectedTask.id) : -1;
   const moveDialogTask = moveDialogTaskId === null ? null : taskById.get(moveDialogTaskId) ?? null;
   const moveDialogTargets = activeBuckets.filter((bucket) => bucket.id !== selectedBucketId);
+
+  const commitNotePaneDraft = (taskId: number, text: string) => {
+    if (!shouldCommitNotePane(text, notePaneCommittedRef.current)) return;
+    onUpdateTaskNote(taskId, text);
+    notePaneCommittedRef.current = text;
+  };
+
+  const commitNotePane = () => {
+    const taskId = notePaneTaskIdRef.current;
+    if (taskId === null) return;
+    commitNotePaneDraft(taskId, notePaneDraftRef.current);
+  };
+
+  const openNotePane = () => {
+    if (!selectedTask || !canShowNotePane(selectedTask)) return;
+    const note = selectedTask.note ?? "";
+    notePaneTaskIdRef.current = selectedTask.id;
+    notePaneCommittedRef.current = note;
+    notePaneDraftRef.current = note;
+    setNotePaneDraft(note);
+    setIsNotePaneOpen(true);
+  };
+
+  const closeNotePane = () => {
+    commitNotePane();
+    notePaneTaskIdRef.current = null;
+    setIsNotePaneOpen(false);
+  };
+
+  const toggleNotePane = () => {
+    if (isNotePaneOpen) closeNotePane();
+    else openNotePane();
+  };
+
+  const changeNotePaneDraft = (text: string) => {
+    notePaneDraftRef.current = text;
+    setNotePaneDraft(text);
+  };
+
+  const applyExternalNotePaneText = (text: string) => {
+    changeNotePaneDraft(text);
+    const taskId = notePaneTaskIdRef.current;
+    if (taskId !== null) commitNotePaneDraft(taskId, text);
+  };
+
+  const focusSelectedTask = () => {
+    if (screen === "list") selectedListTaskRef.current?.focus();
+    else selectedDetailRowRef.current?.focus();
+  };
+
+  useEffect(() => {
+    if (!isNotePaneOpen) return;
+    requestAnimationFrame(() => notePaneTextareaRef.current?.focus());
+  }, [isNotePaneOpen]);
+
+  useEffect(() => {
+    if (!isNotePaneOpen) return;
+    if (!selectedTask) {
+      notePaneTaskIdRef.current = null;
+      setIsNotePaneOpen(false);
+      return;
+    }
+    if (selectedTask.id === notePaneTaskIdRef.current) return;
+
+    // 選択が変わったら、切替前の編集内容を確定してから新しいタスクのメモを読み込む。
+    const previousTaskId = notePaneTaskIdRef.current;
+    if (previousTaskId !== null) commitNotePaneDraft(previousTaskId, notePaneDraftRef.current);
+    const note = selectedTask.note ?? "";
+    notePaneTaskIdRef.current = selectedTask.id;
+    notePaneCommittedRef.current = note;
+    notePaneDraftRef.current = note;
+    setNotePaneDraft(note);
+  }, [isNotePaneOpen, selectedTask]);
+
+  useEffect(() => () => {
+    const taskId = notePaneTaskIdRef.current;
+    if (taskId !== null && shouldCommitNotePane(notePaneDraftRef.current, notePaneCommittedRef.current)) {
+      onUpdateTaskNoteRef.current(taskId, notePaneDraftRef.current);
+    }
+  }, []);
 
   const clearPendingPrefix = () => {
     if (!pendingPrefixRef.current) return;
@@ -411,6 +512,8 @@ export function BacklogView({ buckets, setBuckets, tasks, projects, priorities, 
       const isTextEntry = Boolean(target?.closest("input, textarea, select, [contenteditable='true']"));
 
       if (event.key === "Escape") {
+        const hasLocalDialog = isHelpOpen || Boolean(bucketDialog) || isReorderOpen || moveDialogTaskId !== null;
+        if (!hasLocalDialog && document.querySelector(".modal-backdrop")) return;
         if (isHelpOpen) {
           setIsHelpOpen(false);
           event.preventDefault();
@@ -422,6 +525,14 @@ export function BacklogView({ buckets, setBuckets, tasks, projects, priorities, 
           event.preventDefault();
         } else if (moveDialogTaskId !== null) {
           setMoveDialogTaskId(null);
+          event.preventDefault();
+        } else if (isNotePaneOpen) {
+          const isNotePaneFocused = notePaneRef.current?.contains(document.activeElement) ?? false;
+          if (getNotePaneEscapeAction(isNotePaneFocused) === "focus-task-list") {
+            focusSelectedTask();
+          } else {
+            closeNotePane();
+          }
           event.preventDefault();
         }
         return;
@@ -466,13 +577,22 @@ export function BacklogView({ buckets, setBuckets, tasks, projects, priorities, 
           }
           return;
         }
-        if (pending.key === "t" && screen === "detail") {
-          if (key === "h") {
-            moveSelectedTaskToAdjacentBucket(-1);
-            event.preventDefault();
-          } else if (key === "l") {
-            moveSelectedTaskToAdjacentBucket(1);
-            event.preventDefault();
+        if (pending.key === "t") {
+          if (isTaskCommentShortcut(pending.key, key, event.shiftKey)) {
+            if (selectedTask && !readOnly) {
+              onOpenCommentDialog(selectedTask.id);
+              event.preventDefault();
+            }
+            return;
+          }
+          if (screen === "detail") {
+            if (key === "h") {
+              moveSelectedTaskToAdjacentBucket(-1);
+              event.preventDefault();
+            } else if (key === "l") {
+              moveSelectedTaskToAdjacentBucket(1);
+              event.preventDefault();
+            }
           }
           return;
         }
@@ -495,6 +615,11 @@ export function BacklogView({ buckets, setBuckets, tasks, projects, priorities, 
 
       if (screen === "list") {
         if (key === "t" && !event.shiftKey) {
+          pendingPrefixRef.current = {
+            key: "t",
+            timeout: window.setTimeout(() => { pendingPrefixRef.current = null; }, 800),
+          };
+          event.preventDefault();
           return;
         }
         if (key === "j" || key === "k" || key === "h" || key === "l") {
@@ -524,6 +649,11 @@ export function BacklogView({ buckets, setBuckets, tasks, projects, priorities, 
         }
         if (key === "i") {
           returnSelectedTaskToToday();
+          event.preventDefault();
+          return;
+        }
+        if (isNotePaneToggleKey(key, event.shiftKey) && selectedTask) {
+          toggleNotePane();
           event.preventDefault();
         }
         return;
@@ -575,6 +705,12 @@ export function BacklogView({ buckets, setBuckets, tasks, projects, priorities, 
         return;
       }
 
+      if (isNotePaneToggleKey(key, event.shiftKey) && selectedTask) {
+        toggleNotePane();
+        event.preventDefault();
+        return;
+      }
+
       if (key === "m") {
         if (selectedTask) setMoveDialogTaskId(selectedTask.id);
         event.preventDefault();
@@ -583,7 +719,7 @@ export function BacklogView({ buckets, setBuckets, tasks, projects, priorities, 
 
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [activeBuckets, bucketDialog, buckets, columns, isHelpOpen, isReorderOpen, moveDialogTaskId, screen, selectedBucket, selectedBucketId, selectedBucketTasks, selectedTask, selectedTaskId, selectedTaskIndex, setBuckets]);
+  }, [activeBuckets, bucketDialog, buckets, columns, isHelpOpen, isNotePaneOpen, isReorderOpen, moveDialogTaskId, onOpenCommentDialog, readOnly, screen, selectedBucket, selectedBucketId, selectedBucketTasks, selectedTask, selectedTaskId, selectedTaskIndex, setBuckets]);
 
   const renderBucketActions = (bucket: BacklogBucket) => <div className="backlog-bucket-actions">
     <button type="button" onClick={(event) => { event.stopPropagation(); openRenameBucketDialog(bucket); }}>名前変更</button>
@@ -601,6 +737,8 @@ export function BacklogView({ buckets, setBuckets, tasks, projects, priorities, 
     ["e", "選択タスクを編集"],
     ["Del", "選択タスクを削除"],
     ["i", "選択タスクを今日へ移動"],
+    ["tc", "選択タスクにコメントを追加"],
+    ["y", "選択タスクのメモとコメントを表示／非表示"],
     ["?", "このヘルプを表示"],
   ];
   const detailShortcuts = [
@@ -614,8 +752,29 @@ export function BacklogView({ buckets, setBuckets, tasks, projects, priorities, 
     ["i", "タスクを今日へ移動"],
     ["m", "移動先バケットを選んでタスクを移動"],
     ["th / tl", "前後のバケットへタスクを移動"],
+    ["tc", "選択タスクにコメントを追加"],
+    ["y", "選択タスクのメモとコメントを表示／非表示"],
     ["?", "このヘルプを表示"],
   ];
+
+  const notePane = isNotePaneOpen && selectedTask && canShowNotePane(selectedTask)
+    ? <TaskNotePane
+      taskName={selectedTask.name}
+      value={notePaneDraft}
+      readOnly={readOnly}
+      comments={selectedTask.comments ?? []}
+      commentsReadOnly={readOnly}
+      externalEditor={externalEditor}
+      paneRef={notePaneRef}
+      textareaRef={notePaneTextareaRef}
+      onChange={changeNotePaneDraft}
+      onCommit={commitNotePane}
+      onApplyExternal={applyExternalNotePaneText}
+      onUpdateComment={(commentId, text) => onUpdateTaskComment(selectedTask.id, commentId, text)}
+      onDeleteComment={(commentId) => onDeleteTaskComment(selectedTask.id, commentId)}
+      onClose={closeNotePane}
+    />
+    : null;
 
   return <section className="admin-page backlog-page">
     {screen === "list" ? <>
@@ -630,6 +789,7 @@ export function BacklogView({ buckets, setBuckets, tasks, projects, priorities, 
         <span>{activeBuckets.length} バケット</span>
         <span>列表示: {columns} 列（Ctrl+1〜5）</span>
       </div>
+      <div className={`backlog-content-layout${notePane ? " has-note-pane" : ""}`}>
       <div className="backlog-board" style={{ "--backlog-columns": columns } as CSSProperties}>
         {activeBuckets.map((bucket) => {
           const bucketTasks = getBucketTasks(bucket);
@@ -659,6 +819,7 @@ export function BacklogView({ buckets, setBuckets, tasks, projects, priorities, 
                 return <article
                   key={task.id}
                   ref={isSelectedTask ? selectedListTaskRef : undefined}
+                  tabIndex={isSelectedTask ? -1 : undefined}
                   className={`backlog-task ${isSelectedTask ? "is-selected" : ""} ${draggingTask?.taskId === task.id ? "is-dragging" : ""} ${isDropBefore ? "drag-drop-before" : ""} ${isDropAfter ? "drag-drop-after" : ""}`}
                   draggable
                   onClick={(event) => { event.stopPropagation(); selectBucket(bucket.id, task.id); }}
@@ -680,6 +841,8 @@ export function BacklogView({ buckets, setBuckets, tasks, projects, priorities, 
           </section>;
         })}
       </div>
+      {notePane}
+      </div>
     </> : <>
       <div className="backlog-detail-heading">
         <button type="button" className="text-button backlog-back-button" onClick={goBack}>← バケット一覧へ戻る</button>
@@ -689,6 +852,7 @@ export function BacklogView({ buckets, setBuckets, tasks, projects, priorities, 
         </div>
         {selectedBucket && renderBucketActions(selectedBucket)}
       </div>
+      <div className={`backlog-content-layout${notePane ? " has-note-pane" : ""}`}>
       <div className="routine-table-wrap">
         <table className="routine-table backlog-task-table">
           <thead><tr><th className="task-id-column">ID</th><th className="task-name-column">タスク</th><th className="task-note-column">メモ</th><th>プロジェクト</th><th>優先度</th><th>見積もり</th><th>操作</th></tr></thead>
@@ -698,6 +862,7 @@ export function BacklogView({ buckets, setBuckets, tasks, projects, priorities, 
               return <tr
                 key={task.id}
                 ref={isSelectedTask ? selectedDetailRowRef : undefined}
+                tabIndex={isSelectedTask ? -1 : undefined}
                 className={isSelectedTask ? "is-selected" : ""}
                 onClick={() => setSelectedTaskId(task.id)}
                 onDoubleClick={(event) => { if (shouldOpenOnDoubleClick(event.target)) { setSelectedTaskId(task.id); onEditTask(task.id); } }}
@@ -715,7 +880,9 @@ export function BacklogView({ buckets, setBuckets, tasks, projects, priorities, 
         </table>
         {selectedBucketTasks.length === 0 && <div className="admin-empty-state"><strong>タスクはありません</strong><p>タスク一覧から b キーでバックログへ移動できます。</p></div>}
       </div>
-      <div className="backlog-detail-footer">j/k 選択 ・ Shift+J/K 並べ替え ・ i 今日へ ・ m 移動 ・ th/tl 前後バケットへ移動</div>
+      {notePane}
+      </div>
+      <div className="backlog-detail-footer">j/k 選択 ・ Shift+J/K 並べ替え ・ i 今日へ ・ m 移動 ・ th/tl 前後バケットへ移動 ・ tc コメント ・ y メモ/コメント</div>
     </>}
 
     {isHelpOpen && <div className="modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) setIsHelpOpen(false); }}>

@@ -4,9 +4,14 @@ export type NotePaneTask = {
   isBacklogMoved?: boolean;
 };
 
-// バックログへ移動済みの行はタスク本体を編集できないため対象外とする。
+// バックログへ移動済みの行でもコメント確認・編集のためペインを開ける。
 export function canShowNotePane(task: NotePaneTask | null | undefined): boolean {
-  return Boolean(task) && !task?.isBacklogMoved;
+  return Boolean(task);
+}
+
+// バックログへ移動済みの行はメモを読み取り専用にし、コメントのみ編集可能とする。
+export function isNotePaneNoteReadOnly(task: NotePaneTask | null | undefined, isReadOnly: boolean): boolean {
+  return isReadOnly || Boolean(task?.isBacklogMoved);
 }
 
 // メモ欄の表示・非表示を切り替えるショートカットかどうか。

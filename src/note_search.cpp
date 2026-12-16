@@ -90,51 +90,45 @@ int Tokenize(
     int size,
     int (*emit)(void*, int, const char*, int, int, int)) {
     const bool isQuery = (flags & FTS5_TOKENIZE_QUERY) != 0;
+    const auto emitNormalized = [&](int start, int end, int tokenFlags) {
+        std::string token;
+        token.reserve(static_cast<std::size_t>(end - start));
+        for (int offset = start; offset < end; ++offset) {
+            unsigned char character = static_cast<unsigned char>(text[offset]);
+            if (character >= 'A' && character <= 'Z') character = static_cast<unsigned char>(character - 'A' + 'a');
+            token.push_back(static_cast<char>(character));
+        }
+        return emit(context, tokenFlags, token.data(), static_cast<int>(token.size()), start, end);
+    };
+
     int index = 0;
     while (index < size) {
         const auto decoded = DecodeUtf8(text + index, size - index);
-        if (IsAsciiWord(static_cast<unsigned char>(text[index]))) {
-            const int start = index;
-            std::string token;
-            while (index < size && IsAsciiWord(static_cast<unsigned char>(text[index]))) {
-                const unsigned char character = static_cast<unsigned char>(text[index]);
-                token.push_back(static_cast<char>(character >= 'A' && character <= 'Z' ? character - 'A' + 'a' : character));
-                ++index;
-            }
-            const int result = emit(context, 0, token.data(), static_cast<int>(token.size()), start, index);
-            if (result != SQLITE_OK) return result;
-            continue;
-        }
         if (IsSeparator(decoded.value)) {
             index += decoded.length;
             continue;
         }
 
+        // ASCII英数字・_も日本語と同じく文字単位の連続として扱い、部分一致できるようにする。
         std::vector<int> starts;
         std::vector<int> ends;
         while (index < size) {
             const auto current = DecodeUtf8(text + index, size - index);
-            if (IsAsciiWord(static_cast<unsigned char>(text[index])) || IsSeparator(current.value)) break;
+            if (IsSeparator(current.value)) break;
             starts.push_back(index);
             index += current.length;
             ends.push_back(index);
         }
-        if (starts.empty()) {
-            index += decoded.length;
-            continue;
-        }
 
         if (isQuery) {
             if (starts.size() == 1) {
-                const int result = emit(context, 0, text + starts[0], ends[0] - starts[0], starts[0], ends[0]);
+                const int result = emitNormalized(starts[0], ends[0], 0);
                 if (result != SQLITE_OK) return result;
                 continue;
             }
             // 文書側のバイグラムと同じ位置に並ぶよう、2文字単位で出力する。
             for (std::size_t position = 0; position + 1 < starts.size(); ++position) {
-                const int start = starts[position];
-                const int end = ends[position + 1];
-                const int result = emit(context, 0, text + start, end - start, start, end);
+                const int result = emitNormalized(starts[position], ends[position + 1], 0);
                 if (result != SQLITE_OK) return result;
             }
             continue;
@@ -143,18 +137,13 @@ int Tokenize(
         // 文書側は2文字トークンと1文字トークンを同じ位置に出力し、1文字検索にも対応する。
         for (std::size_t position = 0; position < starts.size(); ++position) {
             if (position + 1 < starts.size()) {
-                const int start = starts[position];
-                const int end = ends[position + 1];
-                const int result = emit(context, 0, text + start, end - start, start, end);
+                const int result = emitNormalized(starts[position], ends[position + 1], 0);
                 if (result != SQLITE_OK) return result;
             }
-            const int result = emit(
-                context,
-                position + 1 < starts.size() ? FTS5_TOKEN_COLOCATED : 0,
-                text + starts[position],
-                ends[position] - starts[position],
+            const int result = emitNormalized(
                 starts[position],
-                ends[position]);
+                ends[position],
+                position + 1 < starts.size() ? FTS5_TOKEN_COLOCATED : 0);
             if (result != SQLITE_OK) return result;
         }
     }

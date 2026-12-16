@@ -1,0 +1,140 @@
+.task-comment-dialog {
+  width: min(520px, calc(100vw - 32px));
+}
+
+.task-comment-dialog-task {
+  margin: -10px 0 14px;
+  overflow: hidden;
+  color: #777886;
+  font-size: 11px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.task-comment-dialog-field textarea,
+.task-comment-edit-form textarea {
+  width: 100%;
+  border: 1px solid #e7e7ed;
+  border-radius: 6px;
+  padding: 9px 10px;
+  background: #fff;
+  outline: 0;
+  color: #4a4b5a;
+  font-size: 11px;
+  line-height: 1.6;
+  resize: vertical;
+}
+
+.task-comment-dialog-field textarea:focus,
+.task-comment-edit-form textarea:focus {
+  border-color: #968ae0;
+  box-shadow: 0 0 0 3px #7865d51a;
+}
+
+.task-comments {
+  border-top: 1px solid #f0f0f3;
+  padding-top: 12px;
+}
+
+.task-comments-heading {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.task-comments-heading h3 {
+  margin: 0;
+  color: #4a4b5a;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.task-comments-empty {
+  margin: 0;
+  color: #999aa7;
+  font-size: 10px;
+}
+
+.task-comment-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.task-comment-item {
+  border: 1px solid #ececf2;
+  border-radius: 7px;
+  background: #fcfcfe;
+  padding: 8px 10px;
+}
+
+.task-comment-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 5px;
+}
+
+.task-comment-meta time {
+  color: #8a8b99;
+  font-size: 9px;
+  font-variant-numeric: tabular-nums;
+}
+
+.task-comment-actions {
+  display: flex;
+  flex: none;
+  gap: 4px;
+}
+
+.task-comment-actions button {
+  height: 22px;
+  border: 1px solid #e7e7ed;
+  border-radius: 5px;
+  background: #fff;
+  padding: 0 6px;
+  color: #656679;
+  font-size: 9px;
+  cursor: pointer;
+}
+
+.task-comment-actions button:hover {
+  border-color: #cfcbe9;
+  background: #f8f7fd;
+  color: #6352c8;
+}
+
+.task-comment-actions .task-comment-delete {
+  color: #b75f58;
+}
+
+.task-comment-text {
+  margin: 0;
+  color: #4a4b5a;
+  font-size: 11px;
+  line-height: 1.6;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.task-comment-edit-form {
+  display: grid;
+  gap: 6px;
+}
+
+.task-comment-edit-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+.task-comment-edit-actions .cancel-button,
+.task-comment-edit-actions .primary-button {
+  height: 28px;
+  font-size: 9px;
+}

@@ -1,14 +1,20 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { canShowNotePane, getNotePaneEscapeAction, isNotePaneToggleKey, shouldCommitNotePane } from "../.test-build/notePane.js";
+import { canShowNotePane, getNotePaneEscapeAction, isNotePaneNoteReadOnly, isNotePaneToggleKey, shouldCommitNotePane } from "../.test-build/notePane.js";
 
-test("バックログ移動済みのタスク以外はメモ欄を表示できる", () => {
+test("バックログ移動済みのタスクでもメモ・コメント欄を表示できる", () => {
   assert.equal(canShowNotePane({}), true);
   assert.equal(canShowNotePane({ isBacklogMoved: false }), true);
-  assert.equal(canShowNotePane({ isBacklogMoved: true }), false);
+  assert.equal(canShowNotePane({ isBacklogMoved: true }), true);
   assert.equal(canShowNotePane(null), false);
   assert.equal(canShowNotePane(undefined), false);
+});
+
+test("バックログ移動済みの行はメモを読み取り専用にし、読み取り専用画面では常に読み取り専用にする", () => {
+  assert.equal(isNotePaneNoteReadOnly({ isBacklogMoved: false }, false), false);
+  assert.equal(isNotePaneNoteReadOnly({ isBacklogMoved: true }, false), true);
+  assert.equal(isNotePaneNoteReadOnly({ isBacklogMoved: false }, true), true);
 });
 
 test("yキーだけがメモ欄の表示切替になる", () => {

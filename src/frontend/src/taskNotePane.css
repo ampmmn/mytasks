@@ -36,7 +36,10 @@
 }
 
 .task-note-pane-body {
+  display: flex;
   flex: 1;
+  flex-direction: column;
+  gap: 14px;
   min-height: 0;
   padding: 14px 16px 16px;
 }
@@ -46,13 +49,13 @@
 }
 
 .task-note-pane-body .note-field textarea {
-  min-height: 50vh;
+  min-height: 30vh;
   resize: vertical;
   line-height: 1.6;
 }
 
 @media (max-width: 1100px) {
   .task-note-pane-body .note-field textarea {
-    min-height: 30vh;
+    min-height: 20vh;
   }
 }

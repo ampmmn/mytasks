@@ -118,6 +118,13 @@ test("ローカル検索は空白区切りの複数語をANDで大文字小文�
   assert.equal(localKeywordMatches("会議のメモ", "会議 メモ"), true);
 });
 
+test("ローカル検索はASCII英数字の部分一致を大文字小文字を無視して検索する", () => {
+  assert.equal(localKeywordMatches("HogeHogeKit2", "HogeHogeKit"), true);
+  assert.equal(localKeywordMatches("HogeHogeKit2", "Kit2"), true);
+  assert.equal(localKeywordMatches("HogeHogeKit2", "hOgEhOgEkIt"), true);
+  assert.equal(localKeywordMatches("HogeHogeKit2", "Kit"), true);
+});
+
 test("期間・プロジェクト・タグで検索結果を絞り込む", () => {
   const filters = { ...emptyNoteSearchFilters, keyword: "会議", fromDate: "2026-12-01", toDate: "2026-12-31" };
   const candidate = { task, assignedDate: "2026-12-06", actualMilliseconds: 0, rank: 0 };
