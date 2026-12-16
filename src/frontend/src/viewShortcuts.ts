@@ -1,11 +1,11 @@
-export type MenuView = "今日のタスク" | "検索" | "レポート" | "カレンダー" | "ルーチンタスク" | "タスクセット" | "バックログ" | "アプリ設定";
+export type MenuView = "今日のタスク" | "検索" | "レポート" | "カレンダー" | "ルーチンタスク" | "タスクセット" | "バックログ" | "ごみ箱" | "アプリ設定";
 
 export type PrimaryNavigationItem = {
   view: MenuView;
   icon: string;
 };
 
-// 左メニューの表示順とアイコン。検索は他の項目に合わせて絵文字を使わない。
+// 左メニューの表示順とアイコン。絵文字はテキスト表示指定(U+FE0E)を付けてモノトーン表示を優先する。
 export const primaryNavigationItems: readonly PrimaryNavigationItem[] = [
   { view: "今日のタスク", icon: "▦" },
   { view: "バックログ", icon: "◫" },
@@ -14,6 +14,8 @@ export const primaryNavigationItems: readonly PrimaryNavigationItem[] = [
   { view: "カレンダー", icon: "▦" },
   { view: "ルーチンタスク", icon: "↻" },
   { view: "タスクセット", icon: "▤" },
+  // ごみ箱の絵文字に異体字セレクタU+FE0Eを付けてテキスト表示を優先する。
+  { view: "ごみ箱", icon: "\u{1F5D1}\uFE0E" },
   { view: "アプリ設定", icon: "⚙" },
 ];
 
@@ -25,6 +27,7 @@ const menuViewsByShortcut: Record<string, MenuView> = {
   u: "ルーチンタスク",
   s: "タスクセット",
   b: "バックログ",
+  d: "ごみ箱",
   a: "アプリ設定",
 };
 

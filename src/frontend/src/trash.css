@@ -1,0 +1,83 @@
+.trash-page {
+  padding: 14px 0 24px;
+}
+
+.trash-heading {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 20px;
+  margin: 0 0 16px;
+}
+
+.trash-heading .heading-copy p {
+  margin: 6px 0 0;
+  color: #858697;
+  font-size: 12px;
+}
+
+.trash-heading .primary-button {
+  height: 36px;
+  min-width: 96px;
+  font-size: 11px;
+}
+
+.trash-card {
+  overflow: hidden;
+  border: 1px solid #ececf1;
+  border-radius: 12px;
+  background: #fff;
+  box-shadow: 0 2px 8px #25263808;
+}
+
+.trash-table tbody tr {
+  cursor: pointer;
+}
+
+.trash-task-name {
+  max-width: 320px;
+  overflow: hidden;
+  color: #3f4054;
+  font-size: 11px;
+  font-weight: 650;
+  text-overflow: ellipsis;
+}
+
+.trash-task-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 5px;
+}
+
+.trash-task-tags span {
+  padding: 2px 5px;
+  border-radius: 3px;
+  background: #f4f2fb;
+  color: #8d82c0;
+  font-size: 8px;
+}
+
+.trash-deleted-at {
+  font-variant-numeric: tabular-nums;
+}
+
+.trash-location {
+  color: #77798a;
+}
+
+.trash-footer {
+  margin-top: 10px;
+  color: #999aa7;
+  font-size: 10px;
+}
+
+@media (max-width: 900px) {
+  .trash-heading {
+    align-items: flex-start;
+  }
+
+  .trash-table {
+    min-width: 720px;
+  }
+}

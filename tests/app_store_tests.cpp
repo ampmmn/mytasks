@@ -997,6 +997,41 @@ bool ContainsTaskId(const std::vector<std::int64_t>& taskIds, std::int64_t taskI
     return std::find(taskIds.begin(), taskIds.end(), taskId) != taskIds.end();
 }
 
+void RunTrashMetadataPersistenceTest() {
+    const auto uniqueSuffix = std::chrono::steady_clock::now().time_since_epoch().count();
+    const auto databasePath = std::filesystem::temp_directory_path() / (L"mytasks-trash-metadata-test-" + std::to_wstring(uniqueSuffix) + L".sqlite3");
+    std::error_code ignored;
+    std::filesystem::remove(databasePath, ignored);
+
+    Json state = CreateState();
+    state["taskEntities"]["102"]["isDeleted"] = true;
+    state["taskEntities"]["102"]["deletedAt"] = "2026-12-01T10:00:00.000Z";
+    state["taskEntities"]["102"]["deletedFrom"] = "backlog";
+    state["taskEntities"]["102"]["deletedBacklogBucketId"] = 2;
+
+    {
+        AppStore store(databasePath);
+        store.SaveState(state);
+        sqlite3* database = nullptr;
+        if (sqlite3_open16(databasePath.c_str(), &database) != SQLITE_OK) throw std::runtime_error("ごみ箱メタデータテスト用DBを開けません。");
+        Expect(QueryInteger(database, "SELECT is_deleted FROM tasks WHERE id = 102;") == 1, "ごみ箱の削除済みタスクが正規化テーブルへ反映されていません。");
+        sqlite3_close(database);
+    }
+
+    {
+        AppStore store(databasePath);
+        const auto loaded = store.LoadState();
+        Expect(loaded.has_value(), "ごみ箱メタデータを含む状態が再オープン後に見つかりません。");
+        Expect(*loaded == state, "ごみ箱メタデータを含む状態が保存内容と一致しません。");
+        const auto& deletedTask = (*loaded)["taskEntities"]["102"];
+        Expect(deletedTask.at("deletedAt") == "2026-12-01T10:00:00.000Z", "削除日時が読み戻されていません。");
+        Expect(deletedTask.at("deletedFrom") == "backlog", "削除元の種別が読み戻されていません。");
+        Expect(deletedTask.at("deletedBacklogBucketId") == 2, "削除前のバケットIDが読み戻されていません。");
+    }
+
+    std::filesystem::remove(databasePath, ignored);
+}
+
 void RunNoteSearchTest() {
     const auto uniqueSuffix = std::chrono::steady_clock::now().time_since_epoch().count();
     const auto databasePath = std::filesystem::temp_directory_path() / (L"mytasks-note-search-test-" + std::to_wstring(uniqueSuffix) + L".sqlite3");
@@ -1125,6 +1160,10 @@ TEST(AppStorePersistence, StateRoundTripAndNormalizedTables) {
 
 TEST(AppStorePersistence, ResetTaskExecutionHistory) {
     RunResetTaskExecutionHistoryTest();
+}
+
+TEST(AppStorePersistence, TrashMetadataRoundTrip) {
+    RunTrashMetadataPersistenceTest();
 }
 
 TEST(AppStorePersistence, SettingsKeyValuePreservesUnknownKeys) {

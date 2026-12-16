@@ -3,7 +3,7 @@ import test from "node:test";
 
 import { canChangeDateWithShortcut, getInsertPositionForShortcut, getMenuViewForShortcut, isHideCompletedToggleShortcut, isOpenTaskUrlShortcut, primaryNavigationItems, shouldDelegateBacklogShortcut, shouldMoveReportToToday, shouldResetDateToToday } from "../.test-build/viewShortcuts.js";
 
-test("メインメニューはバックログの下に検索を表示し、絵文字を使わない", () => {
+test("メインメニューは所定順で表示し、ごみ箱は異体字セレクタでテキスト表示を指定する", () => {
   assert.deepEqual(
     primaryNavigationItems.map((item) => [item.view, item.icon]),
     [
@@ -14,6 +14,7 @@ test("メインメニューはバックログの下に検索を表示し、絵�
       ["カレンダー", "▦"],
       ["ルーチンタスク", "↻"],
       ["タスクセット", "▤"],
+      ["ごみ箱", "\u{1F5D1}\uFE0E"],
       ["アプリ設定", "⚙"],
     ],
   );
@@ -28,8 +29,9 @@ test("gに続くキーが対応するメニュー画面を返す", () => {
     getMenuViewForShortcut("g", "u"),
     getMenuViewForShortcut("g", "s"),
     getMenuViewForShortcut("g", "b"),
+    getMenuViewForShortcut("g", "d"),
     getMenuViewForShortcut("g", "a"),
-  ], ["今日のタスク", "検索", "レポート", "カレンダー", "ルーチンタスク", "タスクセット", "バックログ", "アプリ設定"]);
+  ], ["今日のタスク", "検索", "レポート", "カレンダー", "ルーチンタスク", "タスクセット", "バックログ", "ごみ箱", "アプリ設定"]);
 });
 
 test("未登録のキー列やg以外のキー列は画面遷移しない", () => {
