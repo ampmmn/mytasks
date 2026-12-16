@@ -12,10 +12,6 @@ type TriggerActionFieldProps = {
 export function TriggerActionField({ value, onChange, disabled = false, selectRef }: TriggerActionFieldProps) {
   const type = getTriggerActionType(value);
 
-  const updateUrl = (url: string) => {
-    onChange({ type: "url", url });
-  };
-
   const updateCommand = (command: string) => {
     if (value?.type !== "command") return;
     onChange({ ...value, command });
@@ -54,15 +50,7 @@ export function TriggerActionField({ value, onChange, disabled = false, selectRe
         <option value="command">コマンドラインを実行</option>
       </select>
     </label>
-    {type === "url" && value?.type === "url" && <label className="form-field">
-      <span>URL</span>
-      <input
-        value={value.url}
-        onChange={(event) => updateUrl(event.target.value)}
-        placeholder="https://example.com/..."
-        aria-label="トリガーアクションのURL"
-      />
-    </label>}
+    {type === "url" && <p className="trigger-action-hint">基本設定で入力したタスクのURLを開きます。</p>}
     {type === "command" && value?.type === "command" && <>
       <label className="form-field">
         <span>コマンド（絶対パス）</span>

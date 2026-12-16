@@ -62,6 +62,10 @@ export const isHideCompletedToggleShortcut = (
   isReadOnly: boolean,
 ): boolean => prefix === "z" && key === "h" && isTaskView && !isReadOnly;
 
+// タスク一覧で選択中タスクのURLを開くショートカット(Shift+U)を判定する。
+export const isOpenTaskUrlShortcut = (key: string, shiftKey: boolean): boolean =>
+  key.toLowerCase() === "u" && shiftKey;
+
 // タスク挿入ショートカット(o / Shift+O)の挿入位置を返す。
 // Vimに合わせて o は現在行の下(after)、Shift+O は現在行の上(before)とする。
 export const getInsertPositionForShortcut = (

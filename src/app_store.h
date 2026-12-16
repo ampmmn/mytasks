@@ -30,6 +30,7 @@ public:
     struct TaskTriggerAction final {
         bool taskFound = false;
         std::optional<nlohmann::json> action;
+        std::optional<std::string> url;
     };
 
     std::optional<nlohmann::json> LoadState();

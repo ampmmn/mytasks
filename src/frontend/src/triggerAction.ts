@@ -1,5 +1,5 @@
 export type TriggerAction =
-  | { type: "url"; url: string }
+  | { type: "url" }
   | { type: "command"; command: string; arguments: string[] };
 
 export type TriggerActionType = "none" | "url" | "command";
@@ -15,7 +15,7 @@ export const getTriggerActionTypeLabel = (action: TriggerAction | null | undefin
 };
 
 export const createTriggerActionForType = (type: TriggerActionType): TriggerAction | null => {
-  if (type === "url") return { type: "url", url: "" };
+  if (type === "url") return { type: "url" };
   if (type === "command") return { type: "command", command: "", arguments: [] };
   return null;
 };
@@ -25,21 +25,7 @@ export const isAbsoluteCommandPath = (value: string): boolean =>
 
 export const validateTriggerAction = (action: TriggerAction | null | undefined): string | null => {
   if (!action) return null;
-
-  if (action.type === "url") {
-    const url = action.url.trim();
-    if (!url) return "トリガーアクションのURLを入力してください。";
-    if (CONTROL_CHARACTER.test(url) || /\s/.test(url)) return "URLに空白や制御文字は使用できません。";
-    try {
-      const parsed = new URL(url);
-      if ((parsed.protocol !== "http:" && parsed.protocol !== "https:") || !parsed.hostname) {
-        return "URLはhttp://またはhttps://で始まる必要があります。";
-      }
-    } catch {
-      return "URLの形式が正しくありません。";
-    }
-    return null;
-  }
+  if (action.type === "url") return null;
 
   const command = action.command.trim();
   if (!command) return "トリガーアクションのコマンドを入力してください。";
@@ -53,11 +39,7 @@ export const validateTriggerAction = (action: TriggerAction | null | undefined):
 
 export const normalizeTriggerAction = (action: TriggerAction | null | undefined): TriggerAction | null => {
   if (!action) return null;
-
-  if (action.type === "url") {
-    const url = action.url.trim();
-    return url ? { type: "url", url } : null;
-  }
+  if (action.type === "url") return { type: "url" };
 
   const command = action.command.trim();
   const argumentsWithoutEmpty = action.arguments.filter((argument) => argument.length > 0);
@@ -67,12 +49,12 @@ export const normalizeTriggerAction = (action: TriggerAction | null | undefined)
 
 export const describeTriggerAction = (action: TriggerAction | null | undefined): string => {
   if (!action) return "なし";
-  if (action.type === "url") return `URL: ${action.url}`;
+  if (action.type === "url") return "URLを開く";
   return `コマンド: ${action.command}`;
 };
 
 export const cloneTriggerAction = (action: TriggerAction | null | undefined): TriggerAction | undefined => {
   if (!action) return undefined;
-  if (action.type === "url") return { type: "url", url: action.url };
+  if (action.type === "url") return { type: "url" };
   return { type: "command", command: action.command, arguments: [...action.arguments] };
 };

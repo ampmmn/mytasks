@@ -87,6 +87,10 @@ export async function triggerTask(taskId: number) {
   await request(`/api/tasks/${taskId}/trigger`, "POST");
 }
 
+export async function openTaskUrl(taskId: number) {
+  await request(`/api/tasks/${taskId}/open-url`, "POST");
+}
+
 export type TaskNoteSearchResponse = {
   taskIds: number[];
 };

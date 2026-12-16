@@ -14,6 +14,7 @@ import { TriggerActionField } from "./TriggerActionField";
 import { TaskDialogTabBar } from "./TaskDialogTabBar";
 import { defaultTaskDialogTabs, type TaskDialogTab } from "./taskDialogTabs";
 import { describeTriggerAction, normalizeTriggerAction, validateTriggerAction, type TriggerAction } from "./triggerAction";
+import { normalizeTaskUrl, validateTaskUrl, validateTaskUrlForTrigger } from "./taskUrl";
 import { shouldOpenOnDoubleClick } from "./doubleClick";
 import { useEscapeToClose } from "./useEscapeToClose";
 import "./taskSets.css";
@@ -27,6 +28,7 @@ export type TaskSetTask = {
   estimate: number;
   note: string;
   fixedStartTime?: string | null;
+  url?: string;
   triggerAction?: TriggerAction;
   noScreenLockInterrupt?: boolean;
 };
@@ -348,14 +350,20 @@ function TaskSetTaskDialog({ task, projects, priorities, onSave, onClose }: {
       setActiveTab("basic");
       return;
     }
-    const triggerValidationError = validateTriggerAction(draft.triggerAction);
+    const urlValidationError = validateTaskUrl(draft.url);
+    if (urlValidationError) {
+      setError({ message: urlValidationError, tab: "basic" });
+      setActiveTab("basic");
+      return;
+    }
+    const triggerValidationError = validateTriggerAction(draft.triggerAction) ?? validateTaskUrlForTrigger(draft.triggerAction?.type, draft.url);
     if (triggerValidationError) {
       setError({ message: triggerValidationError, tab: "trigger" });
       setActiveTab("trigger");
       return;
     }
     setError(null);
-    onSave({ ...draft, name, tags: tagInput.split(",").map((tag) => tag.trim()).filter(Boolean), triggerAction: normalizeTriggerAction(draft.triggerAction) ?? undefined });
+    onSave({ ...draft, name, url: normalizeTaskUrl(draft.url), tags: tagInput.split(",").map((tag) => tag.trim()).filter(Boolean), triggerAction: normalizeTriggerAction(draft.triggerAction) ?? undefined });
   };
 
   return <div className="modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}><form className="task-dialog task-set-task-dialog task-dialog-tabbed" role="dialog" aria-modal="true" aria-labelledby="task-set-item-dialog-title" onSubmit={submit} onKeyDown={(event) => {
@@ -372,6 +380,7 @@ function TaskSetTaskDialog({ task, projects, priorities, onSave, onClose }: {
     <TaskDialogTabBar idPrefix="task-set-item-dialog" activeTab={activeTab} onChange={setActiveTab} label="セット内タスク設定" tabs={defaultTaskDialogTabs} triggerConfigured={Boolean(draft.triggerAction)} />
     <div className="task-dialog-tab-panel" role="tabpanel" id="task-set-item-dialog-panel-basic" aria-labelledby="task-set-item-dialog-tab-basic" tabIndex={0} hidden={activeTab !== "basic"}>
       <label className="form-field"><span>タスク名 <i>*</i></span><input ref={nameInputRef} required autoFocus value={draft.name} onChange={(event) => updateDraft({ name: event.target.value })} onInvalid={() => { setActiveTab("basic"); requestAnimationFrame(() => nameInputRef.current?.focus()); }} placeholder="例：状況を確認する" /></label>
+      <label className="form-field"><span>URL</span><input value={draft.url ?? ""} onChange={(event) => updateDraft({ url: event.target.value })} placeholder="https://example.com/..." /></label>
       <div className="form-row"><label className="form-field"><span>プロジェクト</span><select value={draft.projectId} onChange={(event) => updateDraft({ projectId: Number(event.target.value) })}>{availableProjects.map((project) => <option key={project.id} value={project.id}>{project.name}{project.isEnded ? "（終了）" : ""}</option>)}</select></label><label className="form-field"><span>優先度</span><select value={draft.priorityId} onChange={(event) => updateDraft({ priorityId: Number(event.target.value) })}>{availablePriorities.map((priority) => <option key={priority.id} value={priority.id}>{priority.name}{priority.isDeleted ? "（削除済み）" : ""}</option>)}</select></label></div>
       <div className="form-row"><label className="form-field"><span>見積もり（分）</span><input type="number" min="1" value={draft.estimate} onChange={(event) => updateDraft({ estimate: Math.max(1, Number(event.target.value)) })} onInvalid={(event) => { setActiveTab("basic"); const input = event.currentTarget; requestAnimationFrame(() => input.focus()); }} /></label><label className="form-field"><span>タグ <small>カンマ区切り</small></span><input value={tagInput} onChange={(event) => { setTagInput(event.target.value); setError(null); }} placeholder="確認, 申請" /></label></div>
       <FixedStartTimeField value={draft.fixedStartTime} onChange={(fixedStartTime) => updateDraft({ fixedStartTime })} />

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { canChangeDateWithShortcut, getInsertPositionForShortcut, getMenuViewForShortcut, isHideCompletedToggleShortcut, primaryNavigationItems, shouldDelegateBacklogShortcut, shouldMoveReportToToday, shouldResetDateToToday } from "../.test-build/viewShortcuts.js";
+import { canChangeDateWithShortcut, getInsertPositionForShortcut, getMenuViewForShortcut, isHideCompletedToggleShortcut, isOpenTaskUrlShortcut, primaryNavigationItems, shouldDelegateBacklogShortcut, shouldMoveReportToToday, shouldResetDateToToday } from "../.test-build/viewShortcuts.js";
 
 test("メインメニューはバックログの下に検索を表示し、絵文字を使わない", () => {
   assert.deepEqual(
@@ -86,6 +86,14 @@ test("今日のレポートや他画面、Shift付きではgtを今日のレポ�
   assert.equal(shouldMoveReportToToday("レポート", "2026-12-01", "2026-12-07", "g", "t", true), false);
   assert.equal(shouldMoveReportToToday("レポート", "2026-12-01", "2026-12-07", "z", "t", false), false);
   assert.equal(shouldMoveReportToToday("レポート", "2026-12-01", "2026-12-07", "g", "r", false), false);
+});
+
+test("URLを開くショートカットはShift+Uのみ有効とする", () => {
+  assert.equal(isOpenTaskUrlShortcut("u", true), true);
+  assert.equal(isOpenTaskUrlShortcut("U", true), true);
+  assert.equal(isOpenTaskUrlShortcut("u", false), false);
+  assert.equal(isOpenTaskUrlShortcut("U", false), false);
+  assert.equal(isOpenTaskUrlShortcut("x", true), false);
 });
 
 test("oは現在行の下(after)、Shift+Oは現在行の上(before)に挿入する", () => {

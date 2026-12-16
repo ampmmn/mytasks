@@ -44,10 +44,7 @@ bool StartsWithHttpScheme(const std::string& value) {
     return lower.starts_with("http://") || lower.starts_with("https://");
 }
 
-std::optional<std::string> ValidateUrl(const Json& action) {
-    const auto urlField = action.find("url");
-    if (urlField == action.end() || !urlField->is_string()) return "URLが指定されていません。";
-    const auto url = urlField->get<std::string>();
+std::optional<std::string> ValidateTaskUrl(const std::string& url) {
     if (url.empty()) return "URLが指定されていません。";
     if (url.size() > kMaximumUrlLength) return "URLが長すぎます。";
     if (HasControlCharacter(url)) return "URLに制御文字が含まれています。";
@@ -91,8 +88,8 @@ std::optional<std::string> ValidateCommand(const Json& action) {
     return std::nullopt;
 }
 
-std::optional<std::string> ExecuteUrl(const Json& action) {
-    const std::wstring url = Utf8ToWide(action.at("url").get<std::string>());
+std::optional<std::string> ExecuteUrl(const std::string& taskUrl) {
+    const std::wstring url = Utf8ToWide(taskUrl);
     const HINSTANCE result = ShellExecuteW(nullptr, L"open", url.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
     if (reinterpret_cast<std::intptr_t>(result) <= 32) {
         return "URLを開けませんでした（ShellExecuteW: " + std::to_string(reinterpret_cast<std::intptr_t>(result)) + "）。";
@@ -139,12 +136,19 @@ std::optional<std::string> ExecuteCommand(const Json& action) {
 
 }  // namespace
 
-std::optional<std::string> Validate(const nlohmann::json& action) {
+std::optional<std::string> ValidateUrl(const std::string& url) {
+    return ValidateTaskUrl(url);
+}
+
+std::optional<std::string> Validate(const nlohmann::json& action, const std::optional<std::string>& taskUrl) {
     if (!action.is_object()) return "トリガーアクションの形式が不正です。";
     const auto typeField = action.find("type");
     if (typeField == action.end() || !typeField->is_string()) return "トリガーアクションの種別が不正です。";
     const auto type = typeField->get<std::string>();
-    if (type == "url") return ValidateUrl(action);
+    if (type == "url") {
+        if (!taskUrl || taskUrl->empty()) return "URLが設定されていません。";
+        return ValidateTaskUrl(*taskUrl);
+    }
     if (type == "command") return ValidateCommand(action);
     return "未対応のトリガーアクション種別です。";
 }
@@ -181,9 +185,9 @@ std::string BuildCommandLine(const std::string& command, const std::vector<std::
     return commandLine;
 }
 
-std::optional<std::string> Execute(const nlohmann::json& action) {
-    if (const auto error = Validate(action)) return error;
-    if (action.at("type").get<std::string>() == "url") return ExecuteUrl(action);
+std::optional<std::string> Execute(const nlohmann::json& action, const std::optional<std::string>& taskUrl) {
+    if (const auto error = Validate(action, taskUrl)) return error;
+    if (action.at("type").get<std::string>() == "url") return ExecuteUrl(*taskUrl);
     return ExecuteCommand(action);
 }
 

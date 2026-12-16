@@ -133,9 +133,8 @@ bool HasValidSession(const HttpRequest& request, const std::string& sessionToken
     return token != request.headers.end() && token->second == sessionToken;
 }
 
-std::optional<std::int64_t> TaskIdFromTriggerPath(const std::string& path) {
+std::optional<std::int64_t> TaskIdFromTaskActionPath(const std::string& path, std::string_view suffix) {
     constexpr std::string_view prefix = "/api/tasks/";
-    constexpr std::string_view suffix = "/trigger";
     if (!path.starts_with(prefix) || !path.ends_with(suffix)) return std::nullopt;
 
     const auto idText = path.substr(prefix.size(), path.size() - prefix.size() - suffix.size());
@@ -357,7 +356,7 @@ void HttpServer::HandleClient(SOCKET client) {
                 SendResponse(client, 403, "Forbidden", "application/json; charset=utf-8", JsonError("セッションが無効です。"));
                 return;
             }
-            const auto taskId = TaskIdFromTriggerPath(path);
+            const auto taskId = TaskIdFromTaskActionPath(path, "/trigger");
             if (!taskId) {
                 SendResponse(client, 400, "Bad Request", "application/json; charset=utf-8", JsonError("タスクIDが不正です。"));
                 return;
@@ -371,11 +370,47 @@ void HttpServer::HandleClient(SOCKET client) {
                 SendResponse(client, 204, "No Content", "application/json; charset=utf-8", {});
                 return;
             }
-            if (const auto error = trigger_action::Validate(*taskAction.action)) {
+            if (const auto error = trigger_action::Validate(*taskAction.action, taskAction.url)) {
                 SendResponse(client, 400, "Bad Request", "application/json; charset=utf-8", JsonError(*error));
                 return;
             }
-            if (const auto error = trigger_action::Execute(*taskAction.action)) {
+            if (const auto error = trigger_action::Execute(*taskAction.action, taskAction.url)) {
+                SendResponse(client, 500, "Internal Server Error", "application/json; charset=utf-8", JsonError(*error));
+                return;
+            }
+            SendResponse(client, 204, "No Content", "application/json; charset=utf-8", {});
+            return;
+        }
+
+        if (request.method == "POST" && path.starts_with("/api/tasks/") && path.ends_with("/open-url")) {
+            if (request.body.size() > 64 * 1024) {
+                SendResponse(client, 413, "Payload Too Large", "application/json; charset=utf-8", JsonError("リクエストが大きすぎます。"));
+                return;
+            }
+            if (!HasValidSession(request, sessionToken_)) {
+                SendResponse(client, 403, "Forbidden", "application/json; charset=utf-8", JsonError("セッションが無効です。"));
+                return;
+            }
+            const auto taskId = TaskIdFromTaskActionPath(path, "/open-url");
+            if (!taskId) {
+                SendResponse(client, 400, "Bad Request", "application/json; charset=utf-8", JsonError("タスクIDが不正です。"));
+                return;
+            }
+            const auto taskInfo = store_.LoadTaskTriggerAction(*taskId);
+            if (!taskInfo.taskFound) {
+                SendResponse(client, 404, "Not Found", "application/json; charset=utf-8", JsonError("タスクが見つかりません。"));
+                return;
+            }
+            if (!taskInfo.url || taskInfo.url->empty()) {
+                SendResponse(client, 204, "No Content", "application/json; charset=utf-8", {});
+                return;
+            }
+            const auto action = nlohmann::json{{"type", "url"}};
+            if (const auto error = trigger_action::Validate(action, taskInfo.url)) {
+                SendResponse(client, 400, "Bad Request", "application/json; charset=utf-8", JsonError(*error));
+                return;
+            }
+            if (const auto error = trigger_action::Execute(action, taskInfo.url)) {
                 SendResponse(client, 500, "Internal Server Error", "application/json; charset=utf-8", JsonError(*error));
                 return;
             }

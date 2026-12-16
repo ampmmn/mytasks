@@ -37,32 +37,33 @@
 }
 
 .task-table th:nth-child(4) {
-  width: 72px;
+  width: 26px;
 }
 
 .task-table th:nth-child(5) {
-  width: 48px;
+  width: 72px;
 }
 
 .task-table th:nth-child(6) {
-  width: 58px;
+  width: 48px;
 }
 
 .task-table th:nth-child(7),
-.task-table th:nth-child(8) {
+.task-table th:nth-child(8),
+.task-table th:nth-child(9) {
   width: 58px;
 }
 
-.task-table th:nth-child(9),
-.task-table th:nth-child(10) {
+.task-table th:nth-child(10),
+.task-table th:nth-child(11) {
   width: 42px;
 }
 
-.task-table th:nth-child(11) {
+.task-table th:nth-child(12) {
   width: 52px;
 }
 
-.task-table th:nth-child(12) {
+.task-table th:nth-child(13) {
   width: 66px;
 }
 

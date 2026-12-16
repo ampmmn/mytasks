@@ -13,6 +13,7 @@ import { EstimateUpdateDialog, type EstimateUpdateEntry } from "./EstimateUpdate
 import { useEstimateHistory } from "./estimateHistoryContext";
 import { TriggerActionField } from "./TriggerActionField";
 import { describeTriggerAction, normalizeTriggerAction, validateTriggerAction, type TriggerAction } from "./triggerAction";
+import { normalizeTaskUrl, validateTaskUrl, validateTaskUrlForTrigger } from "./taskUrl";
 import { shouldOpenOnDoubleClick } from "./doubleClick";
 import { useEscapeToClose } from "./useEscapeToClose";
 
@@ -55,6 +56,7 @@ export type RoutineTemplate = {
   workplaceId: string | null;
   nonWorkingPolicy: "skip" | "previous" | "next";
   fixedStartTime?: string | null;
+  url?: string;
   triggerAction?: TriggerAction;
   noScreenLockInterrupt?: boolean;
 };
@@ -635,13 +637,18 @@ function RoutineDialog({ routine, isCreating, projects, priorities, workplaces, 
       setError(fixedTimeError);
       return;
     }
-    const triggerValidationError = validateTriggerAction(draft.triggerAction);
+    const urlValidationError = validateTaskUrl(draft.url);
+    if (urlValidationError) {
+      setError(urlValidationError);
+      return;
+    }
+    const triggerValidationError = validateTriggerAction(draft.triggerAction) ?? validateTaskUrlForTrigger(draft.triggerAction?.type, draft.url);
     if (triggerValidationError) {
       setError(triggerValidationError);
       return;
     }
     setError("");
-    onSave({ ...draft, tags: tagInput.split(",").map((tag) => tag.trim()).filter(Boolean), triggerAction: normalizeTriggerAction(draft.triggerAction) ?? undefined });
+    onSave({ ...draft, url: normalizeTaskUrl(draft.url), tags: tagInput.split(",").map((tag) => tag.trim()).filter(Boolean), triggerAction: normalizeTriggerAction(draft.triggerAction) ?? undefined });
   };
 
   const dateRule = draft.dateRule;
@@ -660,6 +667,7 @@ function RoutineDialog({ routine, isCreating, projects, priorities, workplaces, 
   }}>
     <div className="dialog-heading"><div><span className="dialog-kicker">ROUTINE TEMPLATE</span><h2>{isCreating ? "ルーチンタスクを追加" : "ルーチンタスクを編集"}</h2></div><button type="button" className="dialog-close" onClick={onClose} aria-label="閉じる">×</button></div>
     <label className="form-field"><span>タスク名 <i>*</i></span><input required autoFocus value={draft.name} onChange={(event) => setDraft({ ...draft, name: event.target.value })} placeholder="例：週次の予定を確認する" /></label>
+    <label className="form-field"><span>URL</span><input value={draft.url ?? ""} onChange={(event) => { setDraft({ ...draft, url: event.target.value }); setError(""); }} placeholder="https://example.com/..." /></label>
     <div className="form-row"><label className="form-field"><span>プロジェクト</span><select value={draft.projectId} onChange={(event) => setDraft({ ...draft, projectId: Number(event.target.value) })}>{availableProjects.map((project) => <option key={project.id} value={project.id}>{project.name}{project.isEnded ? "（終了）" : ""}</option>)}</select></label><label className="form-field"><span>優先度</span><select value={draft.priorityId} onChange={(event) => setDraft({ ...draft, priorityId: Number(event.target.value) })}>{availablePriorities.map((priority) => <option key={priority.id} value={priority.id}>{priority.name}{priority.isDeleted ? "（削除済み）" : ""}</option>)}</select></label></div>
     <div className="form-row"><label className="form-field"><span>見積もり（分）</span><input type="number" min="1" value={draft.estimate} onChange={(event) => setDraft({ ...draft, estimate: Math.max(1, Number(event.target.value)) })} /></label><label className="form-field"><span>タグ <small>カンマ区切り</small></span><input value={tagInput} onChange={(event) => setTagInput(event.target.value)} placeholder="確認, 月次" /></label></div>
     <FixedStartTimeField value={draft.fixedStartTime} onChange={(fixedStartTime) => setDraft({ ...draft, fixedStartTime })} />

@@ -40,15 +40,49 @@
 }
 
 .task-table th:nth-child(4) {
-  width: 48px;
+  width: 26px;
 }
 
 .task-table th:nth-child(5) {
+  width: 48px;
+}
+
+.task-table th:nth-child(6) {
   width: 58px;
 }
 
-.task-table th:nth-child(10) {
+.task-table th:nth-child(11) {
   width: 68px;
+}
+
+.task-table th.task-url-column,
+.task-table td.task-url-column {
+  text-align: center;
+}
+
+.task-table .task-url-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: inherit;
+  font-size: calc(10px + 2pt);
+  line-height: 1;
+  cursor: pointer;
+}
+
+.task-table .task-url-icon:hover {
+  background: #f1effb;
+}
+
+.task-table .task-url-icon:focus-visible {
+  outline: 2px solid #7863e8;
+  outline-offset: 1px;
 }
 
 .task-table .priority {

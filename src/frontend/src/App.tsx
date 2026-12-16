@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent a
 import { CalendarAdminView, RoutineManagementView, defaultWorkplace as initialDefaultWorkplace, initialProjects, initialRoutineTemplates, initialWorkplaces, type Project, type RoutineTemplate } from "./AdminViews";
 import { appSettings, defaultDatabasePath, defaultProjectColor, initialBreakPeriods, initialDefaultPriorityId, initialPriorityEntries, isAppTheme, isProjectColor, isWorkplaceMarkerColor, nextProjectColor, type AppTheme, type BreakPeriod, type PriorityEntry, type ProjectColor, type SettingsEntry, type WorkplaceMarkerColor, type WorkplaceSettingsEntry } from "./appSettings";
 import { AppSettingsView } from "./AppSettingsView";
-import { BackendUnavailableError, loadApplicationState, saveApplicationState, triggerTask, type PersistedAppSettings, type PersistedAppState } from "./api";
+import { BackendUnavailableError, loadApplicationState, openTaskUrl, saveApplicationState, triggerTask, type PersistedAppSettings, type PersistedAppState } from "./api";
 import { defaultExternalEditorSettings, isExternalEditorConfigured, normalizeExternalEditorSettings, type ExternalEditorSettings } from "./externalEditor";
 import { ExternalEditorBlocker } from "./ExternalEditorBlocker";
 import { useExternalNoteEditor } from "./useExternalNoteEditor";
@@ -28,7 +28,7 @@ import { applyFixedTaskSchedule, findFixedTimeConflict, getFixedTimeValidationEr
 import { shouldHideCompletedTasks } from "./taskFilters";
 import { getTaskListEmptyStateMessage } from "./taskListEmptyState";
 import { getNextTaskIdAfterDelete } from "./taskSelection";
-import { canChangeDateWithShortcut, getInsertPositionForShortcut, getMenuViewForShortcut, isHideCompletedToggleShortcut, primaryNavigationItems, shouldDelegateBacklogShortcut, shouldMoveReportToToday, shouldResetDateToToday, type MenuView } from "./viewShortcuts";
+import { canChangeDateWithShortcut, getInsertPositionForShortcut, getMenuViewForShortcut, isHideCompletedToggleShortcut, isOpenTaskUrlShortcut, primaryNavigationItems, shouldDelegateBacklogShortcut, shouldMoveReportToToday, shouldResetDateToToday, type MenuView } from "./viewShortcuts";
 import { getEstimateHistoryCandidates, type EstimateHistoryCandidate } from "./estimateHistory";
 import { getTaskProgressRatio, getTaskProgressState } from "./taskProgress";
 import { EstimateHistoryProvider } from "./estimateHistoryContext";
@@ -38,6 +38,7 @@ import { TaskDialogTabBar } from "./TaskDialogTabBar";
 import { getTaskDialogFocusForKey, type TaskDialogFocus, type TaskDialogTab } from "./taskDialogTabs";
 import { getTaskLoadNavigationAction, shouldConfirmTaskLoadOnEnter } from "./taskLoadNavigation";
 import { cloneTriggerAction, describeTriggerAction, getTriggerActionTypeLabel, normalizeTriggerAction, validateTriggerAction, type TriggerAction } from "./triggerAction";
+import { normalizeTaskUrl, validateTaskUrl, validateTaskUrlForTrigger } from "./taskUrl";
 import { reduceScreenLockEvent, type ScreenLockCandidate } from "./screenLock";
 import { getReminderNotificationMessage, isReminderDue, normalizeReminder, validateReminder, type Reminder } from "./reminder";
 import { parseJumpDate } from "./dateJump";
@@ -57,6 +58,7 @@ type Task = {
   routineScheduledDate?: string;
   taskSetItemId?: number;
   fixedStartTime?: string | null;
+  url?: string;
   triggerAction?: TriggerAction;
   noScreenLockInterrupt?: boolean;
   reminder?: Reminder;
@@ -975,7 +977,7 @@ function App() {
   const startTask = (task: TaskEntry) => {
     if (!canChangeTaskStatus || task.isDeferred || task.status === "完了" || task.status === "作業中" || (activeTask?.fixedStartTime && activeTask.id !== task.id)) return;
     if (task.triggerAction && persistenceAvailableRef.current) {
-      const validationError = validateTriggerAction(task.triggerAction);
+      const validationError = validateTriggerAction(task.triggerAction) ?? validateTaskUrlForTrigger(task.triggerAction.type, task.url);
       if (validationError) {
         window.alert(validationError);
       } else {
@@ -1077,7 +1079,7 @@ function App() {
       window.alert(reminderValidationError);
       return;
     }
-    taskToSave = { ...taskToSave, reminder: normalizeReminder(taskToSave.reminder) };
+    taskToSave = { ...taskToSave, url: normalizeTaskUrl(taskToSave.url), reminder: normalizeReminder(taskToSave.reminder) };
     setTaskEntities((current) => ({ ...current, [taskToSave.id]: taskToSave }));
     if (notePaneTaskIdRef.current === taskToSave.id) {
       notePaneCommittedRef.current = taskToSave.note;
@@ -1104,7 +1106,7 @@ function App() {
   };
 
   const saveBacklogTask = (task: Task) => {
-    const taskToSave = { ...task, fixedStartTime: null, reminder: undefined };
+    const taskToSave = { ...task, fixedStartTime: null, url: normalizeTaskUrl(task.url), reminder: undefined };
     setTaskEntities((current) => ({ ...current, [taskToSave.id]: taskToSave }));
     if (notePaneTaskIdRef.current === taskToSave.id) {
       notePaneCommittedRef.current = taskToSave.note;
@@ -1116,6 +1118,22 @@ function App() {
     setTaskEditContext("daily");
     setIsCreating(false);
     setInsertPosition(null);
+  };
+
+  const openTaskUrlForTask = (task: Task): boolean => {
+    const taskUrl = normalizeTaskUrl(task.url);
+    if (!taskUrl) return false;
+    if (persistenceAvailableRef.current) {
+      void saveApplicationState(persistedState, appSettingsPayload)
+        .then(() => openTaskUrl(task.id))
+        .catch((error: unknown) => {
+          const message = error instanceof Error ? error.message : String(error);
+          window.alert(`URLを開けませんでした。${message}`);
+        });
+    } else {
+      window.open(taskUrl, "_blank", "noopener,noreferrer");
+    }
+    return true;
   };
 
   const removeTaskEntity = (taskId: number) => {
@@ -1305,6 +1323,7 @@ function App() {
       estimate: routine.estimate,
       note: routine.note,
       fixedStartTime: routine.fixedStartTime ?? null,
+      url: normalizeTaskUrl(routine.url),
       triggerAction: cloneTriggerAction(routine.triggerAction),
       noScreenLockInterrupt: routine.noScreenLockInterrupt ?? false,
       routineId: routine.id,
@@ -1356,6 +1375,7 @@ function App() {
       estimate: item.estimate,
       note: item.note,
       fixedStartTime: item.fixedStartTime ?? null,
+      url: normalizeTaskUrl(item.url),
       triggerAction: cloneTriggerAction(item.triggerAction),
       noScreenLockInterrupt: item.noScreenLockInterrupt ?? false,
       taskSetItemId: item.id,
@@ -1759,6 +1779,11 @@ function App() {
         return;
       }
 
+      if (isOpenTaskUrlShortcut(key, event.shiftKey) && selectedTask) {
+        if (openTaskUrlForTask(selectedTask)) event.preventDefault();
+        return;
+      }
+
       const insertPositionForShortcut = getInsertPositionForShortcut(key, event.shiftKey);
       if (insertPositionForShortcut && !isReadOnly) {
         if (!selectedTask || selectedTask.isBacklogMoved) openNewTask();
@@ -1789,7 +1814,7 @@ function App() {
 
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [activeView, canLoadTaskTemplates, canReorderTaskList, changeDate, closeNotePane, currentTime, deferTaskToTomorrow, deleteTask, editingTask, isCreating, isDateJumpOpen, isHelpOpen, isNotePaneOpen, isPersistentApplication, isProjectManagerOpen, isReadOnly, isRoutineLoadOpen, isTagManagerOpen, movePastTaskToToday, moveTaskToBacklog, openNewTask, openRoutineLoad, openTaskAtPosition, openTaskEditor, pauseTask, selectedDate, selectedTask, selectedTaskId, startTask, toggleNotePane, visibleTasks]);
+  }, [activeView, canLoadTaskTemplates, canReorderTaskList, changeDate, closeNotePane, currentTime, deferTaskToTomorrow, deleteTask, editingTask, isCreating, isDateJumpOpen, isHelpOpen, isNotePaneOpen, isPersistentApplication, isProjectManagerOpen, isReadOnly, isRoutineLoadOpen, isTagManagerOpen, movePastTaskToToday, moveTaskToBacklog, openNewTask, openRoutineLoad, openTaskAtPosition, openTaskEditor, openTaskUrlForTask, pauseTask, selectedDate, selectedTask, selectedTaskId, startTask, toggleNotePane, visibleTasks]);
 
   const allTags = Array.from(new Set([
     ...Object.values(taskEntities).filter((task) => !task.isDeleted).flatMap((task) => task.tags),
@@ -2023,7 +2048,7 @@ function App() {
               <div className="task-panel-title"><h2>タスク一覧</h2><span className="task-total">{visibleTasks.length} 件</span></div>
               <div className="task-toolbar compact-task-toolbar"><label className="search-box"><span>⌕</span><input ref={searchInputRef} value={query} onChange={(event) => setQuery(event.target.value)} placeholder="タスクを検索..." /><kbd>/</kbd></label><div className="task-toolbar-right"><label className="completed-toggle" title="完了・延期・バックログ移動分を非表示（zh）"><input type="checkbox" checked={isHideCompletedActive} disabled={isReadOnly} onChange={(event) => setHideCompleted(event.target.checked)} /><span className="toggle-track"><span /></span><span>完了・延期・バックログ移動分を非表示</span></label><button className="filter-button" title="プロジェクト・タグで絞り込み" onClick={() => setSelectedProjectId(selectedProjectId === null ? activeProjects[0]?.id ?? null : null)}>☷<span>フィルター</span>{selectedProjectId !== null || selectedTag !== null ? <i /> : null}</button><button className="reorder-hint" title={canReorderTaskList ? "Shift+J/Kまたは左端の⠿をドラッグして順序変更" : isReadOnly ? "過去日は並べ替えできません" : "検索・絞り込み中は並べ替えできません"}>↕ <span>Shift+J/K</span></button></div></div>
             </div>
-            <div className="task-table-wrap"><table className="task-table"><thead><tr><th className="drag-column" aria-label="並べ替え" /><th className="task-name-column">タスク</th><th className="task-note-column">メモ</th><th>プロジェクト</th><th>優先度</th><th>見積もり</th><th title="現在時刻から見積もり作業時間を順に加算">見込開始</th><th title="現在時刻から見積もり作業時間を順に加算">見込終了</th><th>開始</th><th>終了</th><th>状態</th><th aria-label="操作" /></tr></thead><tbody>
+            <div className="task-table-wrap"><table className="task-table"><thead><tr><th className="drag-column" aria-label="並べ替え" /><th className="task-name-column">タスク</th><th className="task-note-column">メモ</th><th className="task-url-column">URL</th><th>プロジェクト</th><th>優先度</th><th>見積もり</th><th title="現在時刻から見積もり作業時間を順に加算">見込開始</th><th title="現在時刻から見積もり作業時間を順に加算">見込終了</th><th>開始</th><th>終了</th><th>状態</th><th aria-label="操作" /></tr></thead><tbody>
                 {visibleTasks.map((task, index) => {
                   const dropPosition = taskDropIndicator?.taskId === task.id ? taskDropIndicator.position : null;
                   const triggerLabel = getTriggerActionTypeLabel(task.triggerAction);
@@ -2033,7 +2058,8 @@ function App() {
                   return <tr key={`${task.id}:${task.isDeferred ? "deferred" : task.isBacklogMoved ? "backlog-moved" : "scheduled"}`} ref={selectedTask?.id === task.id ? selectedRowRef : null} aria-selected={!task.isBacklogMoved && selectedTask?.id === task.id} className={rowClassName} onClick={task.isBacklogMoved ? undefined : () => setSelectedTaskId(task.id)} onDoubleClick={task.isBacklogMoved ? undefined : (event) => { if (shouldOpenOnDoubleClick(event.target)) openTaskEditor(task); }} onDragOver={(event) => handleTaskDragOver(event, task)} onDrop={(event) => handleTaskDrop(event, task)}>
                                    <td className="drag-cell">{task.isDeferred ? <span className="deferred-row-mark">↪</span> : task.isBacklogMoved ? <span className="backlog-moved-row-mark">◫</span> : <button type="button" className="drag-reorder-handle" aria-label={`${task.name}の順序を変更`} title={canReorderTaskList ? "ドラッグして順序変更（Shift+J/Kも利用できます）" : isReadOnly ? "過去日は並べ替えできません" : "検索・絞り込み中は並べ替えできません"} draggable={canReorderTaskList} disabled={!canReorderTaskList} onDragStart={(event) => handleTaskDragStart(event, task.id)} onDragEnd={clearTaskDrag}>⠿</button>}<span className="row-number">{String(index + 1).padStart(2, "0")}</span></td>
                    <td className="task-name-column task-name-cell"><div className={`task-check ${task.status === "完了" ? "checked" : ""}`}>{task.status === "完了" ? "✓" : task.status === "作業中" ? <span /> : ""}</div><div className="task-title-wrap">{task.isBacklogMoved ? <span className="task-title" title={task.name}><HighlightedText text={task.name} query={query} mode="literal" /></span> : <button className="task-title" title={task.name} onClick={() => openTaskEditor(task)}><HighlightedText text={task.name} query={query} mode="literal" /></button>}<div className="task-meta-line">{triggerLabel && <span key={isTriggerFlashing ? `trigger-${task.id}-${triggerFlashNonce}` : `trigger-${task.id}`} className={`trigger-action-badge${isTriggerFlashing ? " is-triggered" : ""}`} title={`着手・再開時に実行: ${describeTriggerAction(task.triggerAction)}`}>{`着手時: ${triggerLabel}`}</span>}<div className="tag-list">{task.tags.map((tag) => <span className={`tag ${isDeletedTag(tag) ? "is-deleted" : ""}`} key={tag}><HighlightedText text={getTagLabel(tag)} query={query} mode="literal" /></span>)}{task.fixedStartTime && <span className="fixed-start-badge">固定 {task.fixedStartTime}</span>}{task.reminder && <span className={`reminder-badge${reminderDueTaskIds.has(task.id) ? " is-due" : ""}`} title={task.reminder.message || "設定時刻に未着手の場合に通知します"}>リマインド {task.reminder.time}</span>}{task.isDeferred && <span className="task-deferred-badge">{task.deferredToDate ? `${formatShortDate(task.deferredToDate)}へ延期` : "延期済み"}</span>}{task.isBacklogMoved && <span className="task-backlog-moved-badge">{task.movedToBucketName ? `${task.movedToBucketName}へ移動` : "バックログへ移動"}</span>}</div></div></div></td>
-                <td className="task-note-column"><TaskNote note={task.note} /></td>
+                 <td className="task-note-column"><TaskNote note={task.note} /></td>
+                 <td className="task-url-column">{normalizeTaskUrl(task.url) && <button type="button" className="task-url-icon" onClick={(event) => { event.stopPropagation(); openTaskUrlForTask(task); }} aria-label={`${task.name}のURLを開く`} title={task.url}>🔗</button>}</td>
                 <td><span className="project-cell" title={getProjectLabel(task.projectId)}><span className={`project-dot ${getProject(task.projectId)?.color ?? defaultProjectColor(task.projectId)}`} /><HighlightedText text={getProjectLabel(task.projectId)} query={query} mode="literal" /></span></td>
                 <td><span className={`priority ${getPriorityRankClass(task.priorityId)}`}>{getPriorityRankIndicator(task.priorityId)}<span>{getPriorityLabel(task.priorityId)}</span></span></td>
                 <td className="estimate-cell">◷ <span>{task.estimate}分</span></td><td className="time-cell forecast-time-cell">{forecastTimes.get(task.id)?.start ?? "—"}</td><td className="time-cell forecast-time-cell">{forecastTimes.get(task.id)?.end ?? "—"}</td><td className="time-cell">{task.start || "—"}</td><td className="time-cell">{task.end || "—"}</td>
@@ -2197,6 +2223,7 @@ function TaskDialog({ task, status, executions, isCreating, isReadOnlyView, isBa
   const [draft, setDraft] = useState(task);
   const [tagInput, setTagInput] = useState(task.tags.join(", "));
   const [fixedTimeError, setFixedTimeError] = useState("");
+  const [urlError, setUrlError] = useState("");
   const [triggerActionError, setTriggerActionError] = useState("");
   const [reminderError, setReminderError] = useState("");
   const [activeTab, setActiveTab] = useState<TaskDialogTab>(initialFocus === "trigger" ? "trigger" : "basic");
@@ -2244,6 +2271,13 @@ function TaskDialog({ task, status, executions, isCreating, isReadOnlyView, isBa
       }
     }
     setFixedTimeError("");
+    const urlValidationError = validateTaskUrl(draft.url);
+    if (urlValidationError) {
+      setUrlError(urlValidationError);
+      setActiveTab("basic");
+      return;
+    }
+    setUrlError("");
     const reminderValidationError = isBacklogMode ? null : validateReminder(draft.reminder, selectedDate, new Date());
     if (reminderValidationError) {
       setReminderError(reminderValidationError);
@@ -2251,7 +2285,7 @@ function TaskDialog({ task, status, executions, isCreating, isReadOnlyView, isBa
       return;
     }
     setReminderError("");
-    const triggerValidationError = validateTriggerAction(draft.triggerAction);
+    const triggerValidationError = validateTriggerAction(draft.triggerAction) ?? validateTaskUrlForTrigger(draft.triggerAction?.type, draft.url);
     if (triggerValidationError) {
       setTriggerActionError(triggerValidationError);
       setActiveTab("trigger");
@@ -2261,6 +2295,7 @@ function TaskDialog({ task, status, executions, isCreating, isReadOnlyView, isBa
     onSave({
       ...draft,
       fixedStartTime: isBacklogMode ? null : draft.fixedStartTime,
+      url: normalizeTaskUrl(draft.url),
       reminder: isBacklogMode ? undefined : normalizeReminder(draft.reminder),
       tags: tagInput.split(",").map((tag) => tag.trim()).filter(Boolean),
       triggerAction: normalizeTriggerAction(draft.triggerAction) ?? undefined,
@@ -2291,6 +2326,8 @@ function TaskDialog({ task, status, executions, isCreating, isReadOnlyView, isBa
     <TaskDialogTabBar idPrefix="task-dialog" activeTab={activeTab} onChange={setActiveTab} label="タスク設定" tabs={dialogTabs} triggerConfigured={Boolean(draft.triggerAction)} reminderConfigured={Boolean(draft.reminder)} />
     <div className="task-dialog-tab-panel" role="tabpanel" id="task-dialog-panel-basic" aria-labelledby="task-dialog-tab-basic" tabIndex={0} hidden={activeTab !== "basic"}>
       <label className="form-field"><span>タスク名 {!isReadOnlyView && <i>*</i>}</span><input ref={nameInputRef} required={!isReadOnlyView} readOnly={isReadOnlyView} value={draft.name} onChange={(event) => setDraft({ ...draft, name: event.target.value })} onInvalid={() => { setActiveTab("basic"); requestAnimationFrame(() => nameInputRef.current?.focus()); }} placeholder="例：資料を作成する" /></label>
+      <label className="form-field"><span>URL</span><input value={draft.url ?? ""} readOnly={isReadOnlyView} onChange={(event) => { setDraft({ ...draft, url: event.target.value }); setUrlError(""); }} placeholder="https://example.com/..." /></label>
+      {urlError && <p className="task-form-error" role="alert">{urlError}</p>}
       <div className="form-row"><label className="form-field"><span>プロジェクト</span><select disabled={isReadOnlyView} value={draft.projectId} onChange={(event) => setDraft({ ...draft, projectId: Number(event.target.value) })}>{availableProjects.map((project) => <option key={project.id} value={project.id}>{project.name}{project.isEnded ? "（終了）" : ""}</option>)}</select></label><label className="form-field"><span>優先度</span><select ref={prioritySelectRef} disabled={isReadOnlyView} value={draft.priorityId} onChange={(event) => setDraft({ ...draft, priorityId: Number(event.target.value) })}>{availablePriorities.map((priority) => <option key={priority.id} value={priority.id}>{priority.name}{priority.isDeleted ? "（削除済み）" : ""}</option>)}</select></label></div>
       <div className="form-row"><label className="form-field"><span>見積もり（分）</span><input ref={estimateInputRef} type="number" min="1" disabled={isReadOnlyView} value={draft.estimate} onChange={(event) => setDraft({ ...draft, estimate: Number(event.target.value) })} onInvalid={(event) => { setActiveTab("basic"); const input = event.currentTarget; requestAnimationFrame(() => input.focus()); }} /></label>{!isBacklogMode && <label className="form-field"><span>状態</span><input value={status} readOnly /></label>}</div>
       {!isBacklogMode && <FixedStartTimeField value={draft.fixedStartTime} disabled={isReadOnlyView} onChange={(fixedStartTime) => { setDraft({ ...draft, fixedStartTime }); setFixedTimeError(""); }} />}
@@ -2525,6 +2562,7 @@ function ShortcutHelpDialog({ routineLoadShortcut, onClose }: { routineLoadShort
     ["Ctrl+E", "予定終業時刻欄にフォーカス"],
     ["s", "タスクを開始／再開"],
     ["c", "タスクを中断"],
+    ["Shift+U", "選択中タスクのURLを開く"],
     ["o", "選択行の後に挿入（未選択時は追加）"],
     ["Shift+O", "選択行の前に挿入（未選択時は追加）"],
     ["r", "タスク名を編集"],
