@@ -10,11 +10,11 @@ const projects = [
   { id: 2, name: "事務", color: "orange" },
 ];
 const tasks = [
-  { id: 1, name: "設計する", projectId: 1, tags: ["設計", "調査"], estimate: 60, routineId: 10, routineScheduledDate: date },
-  { id: 2, name: "定例を行う", projectId: 2, tags: ["定例"], estimate: 30, taskSetItemId: 20 },
-  { id: 3, name: "削除済みの作業", projectId: 1, tags: [], estimate: 15, isDeleted: true },
-  { id: 4, name: "延期された作業", projectId: 2, tags: ["設計"], estimate: 20 },
-  { id: 5, name: "バックログへ送った作業", projectId: 2, tags: ["調査"], estimate: 10 },
+  { id: 1, taskNumber: 11, name: "設計する", projectId: 1, tags: ["設計", "調査"], estimate: 60, routineId: 10, routineScheduledDate: date },
+  { id: 2, taskNumber: 12, name: "定例を行う", projectId: 2, tags: ["定例"], estimate: 30, taskSetItemId: 20 },
+  { id: 3, taskNumber: 13, name: "削除済みの作業", projectId: 1, tags: [], estimate: 15, isDeleted: true },
+  { id: 4, taskNumber: 14, name: "延期された作業", projectId: 2, tags: ["設計"], estimate: 20 },
+  { id: 5, taskNumber: 15, name: "バックログへ送った作業", projectId: 2, tags: ["調査"], estimate: 10 },
 ];
 const timelineRange = { start: new Date(`${date}T09:00:00`), end: new Date(`${date}T11:30:00`) };
 const breakPeriods = [{ id: 1, name: "休憩", startTime: "09:30", endTime: "09:45" }];
@@ -78,6 +78,8 @@ test("詳細タイムラインはタスクごとのレーンと完了点を作�
   assert.ok(report.timeline);
   assert.equal(report.timeline.lanes.length, 4);
   const task1 = report.timeline.lanes.find((lane) => lane.taskId === 1);
+  assert.equal(task1.taskNumber, 11);
+  assert.equal(task1.segments[0].taskNumber, 11);
   assert.equal(task1.segments[0].durationMilliseconds, 45 * 60_000);
   assert.equal(Math.round(task1.segments[0].left), 0);
   assert.equal(Math.round(task1.segments[0].width), 40);
@@ -163,6 +165,24 @@ test("選択日をまたぐ実行記録は選択日部分だけを実績に含�
     breakPeriods: [],
   });
   assert.equal(report.summary.actualMilliseconds, 30 * 60_000);
+});
+
+test("タスクが見つからない実行記録はタスクIDを未設定としてタイムラインに表示する", () => {
+  const report = buildDailyReport({
+    date,
+    now: new Date(`${date}T11:00:00`),
+    timelineRange,
+    tasks: [],
+    taskIdsByDate: { [date]: [] },
+    executions: [{ id: 1, taskId: 99, projectId: 1, workDate: date, startedAt: at(date, "09:00"), endedAt: at(date, "09:30"), status: "中断" }],
+    deferrals: [],
+    backlogMoves: [],
+    projects,
+    breakPeriods: [],
+  });
+  assert.ok(report.timeline);
+  assert.equal(report.timeline.lanes[0].taskNumber, null);
+  assert.equal(report.timeline.lanes[0].segments[0].taskNumber, null);
 });
 
 test("期間範囲は週次を月曜始まり、月次を月初から月末で返す", () => {

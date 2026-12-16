@@ -35,23 +35,23 @@
   font-size: calc(8px + 2pt);
 }
 
-.task-table th:nth-child(3) {
+.task-table th:nth-child(4) {
   width: 80px;
 }
 
-.task-table th:nth-child(4) {
+.task-table th:nth-child(5) {
   width: 26px;
 }
 
-.task-table th:nth-child(5) {
+.task-table th:nth-child(6) {
   width: 48px;
 }
 
-.task-table th:nth-child(6) {
+.task-table th:nth-child(7) {
   width: 58px;
 }
 
-.task-table th:nth-child(11) {
+.task-table th:nth-child(12) {
   width: 68px;
 }
 

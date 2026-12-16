@@ -102,11 +102,11 @@ function TimelineSegment({ segment }: { segment: ReportTimelineSegment }) {
     type="button"
     className={`report-timeline-segment ${segment.isPoint ? "is-point" : ""}`}
     style={{ left: `${segment.left}%`, width: segment.isPoint ? undefined : `${Math.max(segment.width, 0.5)}%`, "--project-color": segment.projectColor } as CSSProperties}
-    aria-label={`${segment.taskName}、${segment.projectName}、${segment.status}、${timeLabel}、${formatReportDuration(segment.durationMilliseconds)}${originDescription ? `、${originDescription}` : ""}`}
+    aria-label={`${segment.taskNumber !== null ? `ID ${segment.taskNumber}、` : ""}${segment.taskName}、${segment.projectName}、${segment.status}、${timeLabel}、${formatReportDuration(segment.durationMilliseconds)}${originDescription ? `、${originDescription}` : ""}`}
   >
     {!segment.isPoint && segment.width >= 8 ? <span className="report-timeline-segment-label">{segment.startLabel}–{segment.endLabel}</span> : null}
     <span className="report-timeline-tooltip" role="tooltip">
-      <strong>{segment.taskName}</strong>
+      <strong>{segment.taskNumber !== null ? `ID ${segment.taskNumber} ` : ""}{segment.taskName}</strong>
       <span>{segment.projectName}・{segment.status}・{timeLabel}</span>
       <span>作業時間 {formatReportDuration(segment.durationMilliseconds)}</span>
       {originDescription ? <span>{originDescription}</span> : null}
@@ -133,13 +133,14 @@ function DetailedTimeline({ timeline, hasRange }: { timeline: ReportTimeline | n
       <div className="report-timeline-lane-label" title={lane.taskName}>
         <span className="report-timeline-task-name">
           <span className="report-legend-dot" style={{ backgroundColor: lane.projectColor }} aria-hidden="true" />
+          {lane.taskNumber !== null ? <span className="report-timeline-task-id">ID {lane.taskNumber}</span> : null}
           <span className="report-timeline-task-name-text">{lane.taskName}</span>
           {lane.origin ? <span className={`report-timeline-origin-badge report-timeline-origin-${lane.origin}`} title={reportTaskOriginDescription[lane.origin]}>{reportTaskOriginLabel[lane.origin]}</span> : null}
           {lane.isDeleted ? <small>（削除済み）</small> : null}
         </span>
         <span className="report-timeline-lane-meta">{lane.projectName}・{formatReportDuration(lane.milliseconds)}</span>
       </div>
-      <div className="report-timeline-track" role="group" aria-label={`${lane.taskName}の実施区間`}>
+      <div className="report-timeline-track" role="group" aria-label={`${lane.taskNumber !== null ? `ID ${lane.taskNumber}、` : ""}${lane.taskName}の実施区間`}>
         <span className="report-timeline-track-line" aria-hidden="true" />
         {lane.segments.map((segment) => <TimelineSegment key={segment.id} segment={segment} />)}
       </div>

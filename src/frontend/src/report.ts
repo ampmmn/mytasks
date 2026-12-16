@@ -11,6 +11,7 @@ export type ReportProject = {
 
 export type ReportTask = {
   id: number;
+  taskNumber?: number;
   name: string;
   projectId: number;
   tags: string[];
@@ -100,6 +101,7 @@ export type ReportTagTime = {
 export type ReportTimelineSegment = {
   id: number;
   taskId: number;
+  taskNumber: number | null;
   taskName: string;
   projectId: number | null;
   projectName: string;
@@ -116,6 +118,7 @@ export type ReportTimelineSegment = {
 
 export type ReportTimelineLane = {
   taskId: number;
+  taskNumber: number | null;
   taskName: string;
   projectName: string;
   projectColor: string;
@@ -376,8 +379,10 @@ const buildTimeline = (
       const task = taskById.get(execution.taskId);
       const info = getProjectInfo(execution.projectId ?? task?.projectId, projects);
       const taskName = task?.name ?? `タスク ${execution.taskId}`;
+      const taskNumber = task?.taskNumber ?? null;
       const lane = lanes.get(execution.taskId) ?? {
         taskId: execution.taskId,
+        taskNumber,
         taskName,
         projectName: info.name,
         projectColor: info.color,
@@ -397,6 +402,7 @@ const buildTimeline = (
         lane.segments.push({
           id: execution.id,
           taskId: execution.taskId,
+          taskNumber: lane.taskNumber,
           taskName,
           projectId: info.projectId,
           projectName: info.name,
@@ -424,6 +430,7 @@ const buildTimeline = (
       lane.segments.push({
         id: execution.id,
         taskId: execution.taskId,
+        taskNumber: lane.taskNumber,
         taskName,
         projectId: info.projectId,
         projectName: info.name,

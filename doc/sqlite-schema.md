@@ -7,7 +7,7 @@
 | 項目 | 内容 |
 | --- | --- |
 | データベースファイル | `%USERPROFILE%\.config\mytasks\data.sqlite3` |
-| 現行スキーマバージョン | 16（`PRAGMA user_version`） |
+| 現行スキーマバージョン | 17（`PRAGMA user_version`） |
 | テーブル数 | 23（通常テーブル）＋FTS5仮想テーブル |
 | 外部キー制約 | 接続時に `PRAGMA foreign_keys = ON` を設定 |
 
@@ -73,7 +73,8 @@ SQLiteの型は列に宣言された型を記載する。SQLiteは動的型付�
 
 | 列 | 型 | 制約・既定値 | 用途 |
 | --- | --- | --- | --- |
-| `id` | INTEGER | PK | タスクID |
+| `id` | INTEGER | PK | タスクID（内部キー） |
+| `task_number` | INTEGER | NULL可、CHECK: `task_number IS NULL OR task_number > 0`。スキーマv17で追加 | 画面表示用の連番タスクID。1から単調増加し、削除済みタスクの番号も再利用しない。旧データ移行直後はNULLの場合がある |
 | `name` | TEXT | NOT NULL | タスク名 |
 | `project_id` | INTEGER | NOT NULL、FK → `projects.id` | 所属プロジェクト |
 | `priority_id` | INTEGER | NOT NULL、FK → `priorities.id` | 優先度 |
@@ -332,6 +333,7 @@ SQLiteの型は列に宣言された型を記載する。SQLiteは動的型付�
 | `idx_backlog_bucket_items_bucket` | `backlog_bucket_items` | `(bucket_id, sort_order)` | バケット内タスクの表示順検索 |
 | `idx_task_backlog_moves_task_date` | `task_backlog_moves` | `(task_id, from_date)` | タスクと移動元日付による移動履歴の検索 |
 | `idx_application_sessions_started_at` | `application_sessions` | `(started_at)` | 起動日時によるセッション検索・並べ替え |
+| `idx_tasks_task_number` | `tasks` | `(task_number) WHERE task_number IS NOT NULL`（部分ユニークインデックス） | 表示用タスクIDの一意性保証と検索 |
 
 ## ER図
 
@@ -388,6 +390,7 @@ erDiagram
     }
     tasks {
         INTEGER id PK
+        INTEGER task_number
         TEXT name
         INTEGER project_id FK
         INTEGER priority_id FK
@@ -550,9 +553,10 @@ erDiagram
 - `backlog_buckets` は論理削除を保持する。既定バケット（Inbox）は削除できず、バケット削除時は所属タスクをInboxへ移動する。
 - `backlog_bucket_items` は日付一覧に割り当てられていないバックログ内タスクを保持する。タスクを今日へ戻すと、この行は削除され `task_assignments` に割当が作成される。
 - `task_backlog_moves` は日付一覧からバックログへの移動通知に使用する。同日中にタスク一覧へ戻した場合は対応する行を削除する。
-- 外部キー列に個別のインデックスがあるとは限らない。追加インデックスは上記「インデックス」に列挙した5件。
+- `tasks.task_number` は画面表示用の連番タスクIDを保存する。採番カウンタはアプリ状態スナップショットの `taskNumberSequence` に保持し、削除済みタスクを含めて番号を再利用しない。
+- 外部キー列に個別のインデックスがあるとは限らない。追加インデックスは上記「インデックス」に列挙した6件。
 - `no_screen_lock_interrupt` は、スクリーンロック中に中断させない場合に `1`、中断させる場合に `0` を保存する。タスク・ルーチン・タスクセット項目で同じ意味を持つ。
-- 新規DBではテーブル作成後に移行処理も実行され、最終的に `PRAGMA user_version = 16` となる。
+- 新規DBではテーブル作成後に移行処理も実行され、最終的に `PRAGMA user_version = 17` となる。
 - `app_settings` の値はJSON文字列として保存する。既存の既定設定はキー名をフロントエンドの設定名（例: `defaultPlannedEndTime`）に合わせて移行する。保存時に未知のキーは削除しない。
 
 ## スキーマバージョン履歴
@@ -561,7 +565,7 @@ erDiagram
 
 | バージョン | 変更内容 |
 | --- | --- |
-| 0 | 新規作成（未初期化）。テーブル作成後にバージョン16まで移行する。 |
+| 0 | 新規作成（未初期化）。テーブル作成後にバージョン17まで移行する。 |
 | 1 | 初期スキーマ。 |
 | 2 | `window_placement` テーブルを追加（ウィンドウの位置・サイズ・最大化状態）。 |
 | 3 | `task_sets`・`task_set_items`・`task_set_item_tags` を追加（タスクセット機能）。 |
@@ -578,16 +582,18 @@ erDiagram
 | 14 | タスクメモ検索用のFTS5仮想テーブル `task_notes_fts` と同期トリガーを追加。既存タスクのメモを索引へ再構築する。 |
 | 15 | `projects.sort_order` を追加（プロジェクトの表示順）。 |
 | 16 | `tasks`・`routine_templates`・`task_set_items` に `url` を追加（タスク属性のURL）。 |
+| 17 | `tasks.task_number` と部分ユニークインデックス `idx_tasks_task_number` を追加（画面表示用の連番タスクID）。 |
 
 ### マイグレーションの仕様
 
-- 起動時に `PRAGMA user_version` を読み、16より大きい場合は「このデータベースのスキーマバージョンには対応していません」として起動を拒否する。DBのバージョンやデータは変更しない。
+- 起動時に `PRAGMA user_version` を読み、17より大きい場合は「このデータベースのスキーマバージョンには対応していません」として起動を拒否する。DBのバージョンやデータは変更しない。
 - 不足しているテーブル・インデックスは `CREATE TABLE IF NOT EXISTS` / `CREATE INDEX IF NOT EXISTS` で最新定義のとおり作成する。
-- 既存テーブルへの列追加は、`if (schemaVersion < N)` を**累積的に**適用する。たとえばバージョン7のDBでは、v8・v9・v11・v12・v13・v14・v15・v16の移行ブロックが順に実行される。
+- 既存テーブルへの列追加は、`if (schemaVersion < N)` を**累積的に**適用する。たとえばバージョン7のDBでは、v8・v9・v11・v12・v13・v14・v15・v16・v17の移行ブロックが順に実行される。
 - v13では `app_preferences` が存在する場合に既定設定を `app_settings` へ移行し、旧テーブルを削除する。`theme` はスナップショットから移行する。
 - v14では `task_notes_fts` と同期トリガーを作成し、既存の `tasks.note` から索引を再構築する。FTS5を利用するため、`sqlite3.c` は `SQLITE_ENABLE_FTS5` を定義してビルドする。
 - v15では `projects.sort_order` を追加し、スナップショットのプロジェクト配列順を保存する。
 - v16では `tasks`・`routine_templates`・`task_set_items` に `url` を追加する。
-- 下限バージョンのチェックは設けていない。v2〜v4・v10 は新規テーブルの追加のみで、不足分は `CREATE TABLE IF NOT EXISTS` で補完されるため、v0〜v15のいずれからでもバージョン16へ移行できる。
-- 移行は一方通行で、一度バージョン16へ更新すると旧バージョンのアプリでは開けない。旧バージョンへ戻す可能性がある場合は、事前にデータベースファイルを退避する。
-- 自動テストでは、v0・v4・v5・v7・v12・v13からの移行とv17（未対応の将来版）の拒否を検証している（`tests/app_store_tests.cpp`）。
+- v17では `tasks.task_number` と部分ユニークインデックス `idx_tasks_task_number` を追加する。既存タスクの番号は次回状態保存時にフロントエンドが補完する。
+- 下限バージョンのチェックは設けていない。v2〜v4・v10 は新規テーブルの追加のみで、不足分は `CREATE TABLE IF NOT EXISTS` で補完されるため、v0〜v16のいずれからでもバージョン17へ移行できる。
+- 移行は一方通行で、一度バージョン17へ更新すると旧バージョンのアプリでは開けない。旧バージョンへ戻す可能性がある場合は、事前にデータベースファイルを退避する。
+- 自動テストでは、v0・v4・v5・v7・v12・v13からの移行とv18（未対応の将来版）の拒否を検証している（`tests/app_store_tests.cpp`）。

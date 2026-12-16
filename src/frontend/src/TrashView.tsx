@@ -6,6 +6,7 @@ import "./trash.css";
 
 export type TrashTask = {
   id: number;
+  taskNumber?: number;
   name: string;
   projectId: number;
   tags: string[];
@@ -82,7 +83,7 @@ export function TrashView({ buckets, tasks, projects, priorities, assignedDateBy
         <div className="routine-table-wrap">
           <table className="routine-table trash-table">
             <thead>
-              <tr><th>タスク</th><th>プロジェクト</th><th>優先度</th><th>削除日時</th><th>削除前の場所</th></tr>
+              <tr><th className="task-id-column">ID</th><th>タスク</th><th>プロジェクト</th><th>優先度</th><th>削除日時</th><th>削除前の場所</th></tr>
             </thead>
             <tbody>
               {tasks.map((task) => {
@@ -98,6 +99,7 @@ export function TrashView({ buckets, tasks, projects, priorities, assignedDateBy
                     onOpenTask(task.id);
                   }}
                 >
+                  <td className="task-id-cell">{task.taskNumber ?? "—"}</td>
                   <td>
                     <div className="trash-task-name" title={task.name}>{task.name}</div>
                     {task.tags.length > 0 && <div className="trash-task-tags">{task.tags.map((tag) => <span key={tag}>{tag}</span>)}</div>}

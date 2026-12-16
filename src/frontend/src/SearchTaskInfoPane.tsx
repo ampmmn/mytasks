@@ -5,6 +5,7 @@ import { getSearchTaskStatusInfo, type SearchTaskExecutionLike } from "./searchT
 type SearchTaskInfoPaneProps = {
   task: {
     id: number;
+    taskNumber?: number;
     name: string;
     note: string;
     estimate: number;
@@ -43,6 +44,10 @@ export function SearchTaskInfoPane({
     </div>
     <div className="search-task-info-body">
       <dl className="search-task-info-meta">
+        <div className="search-task-info-row">
+          <dt>ID</dt>
+          <dd>{task.taskNumber ?? "—"}</dd>
+        </div>
         <div className="search-task-info-row">
           <dt>タスク名</dt>
           <dd title={task.name}>{task.name}</dd>

@@ -34,6 +34,15 @@
   cursor: pointer;
 }
 
+.trash-table .task-id-column,
+.trash-table .task-id-cell {
+  width: 54px;
+  text-align: right;
+  color: #8d8e9b;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
 .trash-task-name {
   max-width: 320px;
   overflow: hidden;

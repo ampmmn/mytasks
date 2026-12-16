@@ -294,6 +294,7 @@ export function SearchView({
     const isOver = candidate.actualMilliseconds > estimateMilliseconds;
     return <>
       <span className="note-search-result-meta">
+        <span className="note-search-result-id">ID {candidate.task.taskNumber ?? "—"}</span>
         <strong>{candidate.task.name}</strong>
         <span>{candidate.assignedDate ?? "日付未割当"}</span>
         <span>{getProjectLabel(projects, candidate.task.projectId)}</span>

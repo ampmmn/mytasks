@@ -328,7 +328,7 @@
 
 .report-timeline-lane {
   display: grid;
-  grid-template-columns: 190px minmax(0, 1fr);
+  grid-template-columns: 220px minmax(0, 1fr);
   align-items: stretch;
   gap: 12px;
 }
@@ -358,6 +358,19 @@
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.report-timeline-task-id {
+  flex: none;
+  border-radius: 4px;
+  background: #f1effb;
+  color: #6554c9;
+  font-size: 9px;
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  line-height: 1.4;
+  padding: 1px 5px;
   white-space: nowrap;
 }
 
@@ -521,7 +534,7 @@
 
   .report-timeline-axis,
   .report-timeline-lane {
-    grid-template-columns: 140px minmax(0, 1fr);
+    grid-template-columns: 165px minmax(0, 1fr);
   }
 }
 

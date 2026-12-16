@@ -285,6 +285,16 @@
   font-size: 9px;
 }
 
+.note-search-result-id {
+  border-radius: 4px;
+  background: #f1effb;
+  padding: 1px 5px;
+  color: #6554c9;
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
 .note-search-result-meta strong {
   color: #5d4bc7;
   font-size: 10px;

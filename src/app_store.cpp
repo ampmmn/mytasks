@@ -43,6 +43,14 @@ public:
         }
     }
 
+    void BindOptionalPositiveInteger(int index, const Json& value) {
+        if (value.is_number_integer() && value.get<std::int64_t>() > 0) {
+            BindInteger(index, value.get<std::int64_t>());
+        } else {
+            Check(sqlite3_bind_null(statement_, index));
+        }
+    }
+
     void BindNull(int index) {
         Check(sqlite3_bind_null(statement_, index));
     }
@@ -275,7 +283,7 @@ void AppStore::InitializeSchema() {
     }
     const int schemaVersion = sqlite3_column_int(versionStatement, 0);
     sqlite3_finalize(versionStatement);
-    if (schemaVersion > 16) {
+    if (schemaVersion > 17) {
         throw std::runtime_error("このデータベースのスキーマバージョンには対応していません。");
     }
 
@@ -499,7 +507,11 @@ void AppStore::InitializeSchema() {
             Execute("ALTER TABLE routine_templates ADD COLUMN url TEXT;");
             Execute("ALTER TABLE task_set_items ADD COLUMN url TEXT;");
         }
-        Execute("PRAGMA user_version = 16;");
+        if (schemaVersion < 17) {
+            Execute("ALTER TABLE tasks ADD COLUMN task_number INTEGER CHECK (task_number IS NULL OR task_number > 0);");
+            Execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_tasks_task_number ON tasks(task_number) WHERE task_number IS NOT NULL;");
+        }
+        Execute("PRAGMA user_version = 17;");
         Execute("COMMIT;");
     } catch (...) {
         try { Execute("ROLLBACK;"); } catch (...) {}
@@ -811,7 +823,7 @@ void AppStore::SynchronizeNormalizedTables(const nlohmann::json& state) {
     }
 
     Execute("UPDATE tasks SET is_deleted = 1;");
-    Statement taskStatement(database_, "INSERT INTO tasks(id, name, project_id, priority_id, estimate_minutes, note, is_deleted, routine_id, routine_scheduled_date, fixed_start_time, task_set_item_id, trigger_action_json, no_screen_lock_interrupt, reminder_json, url) VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15) ON CONFLICT(id) DO UPDATE SET name = excluded.name, project_id = excluded.project_id, priority_id = excluded.priority_id, estimate_minutes = excluded.estimate_minutes, note = excluded.note, is_deleted = excluded.is_deleted, routine_id = excluded.routine_id, routine_scheduled_date = excluded.routine_scheduled_date, fixed_start_time = excluded.fixed_start_time, task_set_item_id = excluded.task_set_item_id, trigger_action_json = excluded.trigger_action_json, no_screen_lock_interrupt = excluded.no_screen_lock_interrupt, reminder_json = excluded.reminder_json, url = excluded.url;");
+    Statement taskStatement(database_, "INSERT INTO tasks(id, name, project_id, priority_id, estimate_minutes, note, is_deleted, routine_id, routine_scheduled_date, fixed_start_time, task_set_item_id, trigger_action_json, no_screen_lock_interrupt, reminder_json, url, task_number) VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16) ON CONFLICT(id) DO UPDATE SET name = excluded.name, project_id = excluded.project_id, priority_id = excluded.priority_id, estimate_minutes = excluded.estimate_minutes, note = excluded.note, is_deleted = excluded.is_deleted, routine_id = excluded.routine_id, routine_scheduled_date = excluded.routine_scheduled_date, fixed_start_time = excluded.fixed_start_time, task_set_item_id = excluded.task_set_item_id, trigger_action_json = excluded.trigger_action_json, no_screen_lock_interrupt = excluded.no_screen_lock_interrupt, reminder_json = excluded.reminder_json, url = excluded.url, task_number = excluded.task_number;");
     Execute("DELETE FROM task_tags;");
     Statement taskTagStatement(database_, "INSERT OR IGNORE INTO task_tags(task_id, tag_id) VALUES(?1, ?2);");
     for (const auto& [key, task] : taskEntities.items()) {
@@ -837,6 +849,7 @@ void AppStore::SynchronizeNormalizedTables(const nlohmann::json& state) {
         taskStatement.BindInteger(13, BooleanValue(task, "noScreenLockInterrupt") ? 1 : 0);
         BindOptionalJson(taskStatement, 14, task.value("reminder", Json()));
         taskStatement.BindOptionalText(15, task.value("url", Json()));
+        taskStatement.BindOptionalPositiveInteger(16, task.value("taskNumber", Json()));
         taskStatement.Run();
         const auto taskTags = task.find("tags");
         if (taskTags != task.end() && taskTags->is_array()) {

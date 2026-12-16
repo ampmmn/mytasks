@@ -23,6 +23,7 @@ import "./backlog.css";
 
 export type BacklogTask = {
   id: number;
+  taskNumber?: number;
   name: string;
   projectId: number;
   tags: string[];
@@ -667,7 +668,10 @@ export function BacklogView({ buckets, setBuckets, tasks, projects, priorities, 
                   onDragOver={(event) => handleTaskDragOver(event, bucket.id, task.id)}
                   onDrop={(event) => handleTaskDrop(event, bucket.id, task.id)}
                 >
-                  <span className="backlog-task-name" title={task.name}>{task.name}</span>
+                  <span className="backlog-task-heading">
+                    <span className="backlog-task-id">ID {task.taskNumber ?? "—"}</span>
+                    <span className="backlog-task-name" title={task.name}>{task.name}</span>
+                  </span>
                   <span className="backlog-task-meta">{getProjectLabel(projects, task.projectId)} ・ {getPriorityLabel(priorities, task.priorityId)}</span>
                 </article>;
               })}
@@ -687,7 +691,7 @@ export function BacklogView({ buckets, setBuckets, tasks, projects, priorities, 
       </div>
       <div className="routine-table-wrap">
         <table className="routine-table backlog-task-table">
-          <thead><tr><th className="task-name-column">タスク</th><th className="task-note-column">メモ</th><th>プロジェクト</th><th>優先度</th><th>見積もり</th><th>操作</th></tr></thead>
+          <thead><tr><th className="task-id-column">ID</th><th className="task-name-column">タスク</th><th className="task-note-column">メモ</th><th>プロジェクト</th><th>優先度</th><th>見積もり</th><th>操作</th></tr></thead>
           <tbody>
             {selectedBucketTasks.map((task) => {
               const isSelectedTask = task.id === selectedTask?.id;
@@ -698,6 +702,7 @@ export function BacklogView({ buckets, setBuckets, tasks, projects, priorities, 
                 onClick={() => setSelectedTaskId(task.id)}
                 onDoubleClick={(event) => { if (shouldOpenOnDoubleClick(event.target)) { setSelectedTaskId(task.id); onEditTask(task.id); } }}
               >
+                <td className="task-id-cell">{task.taskNumber ?? "—"}</td>
                 <td className="task-name-column"><div className="backlog-detail-task-name" title={task.name}>{task.name}</div>{task.tags.length > 0 && <div className="backlog-detail-tags">{task.tags.join("、")}</div>}</td>
                 <td className="task-note-column"><TaskNote note={task.note} /></td>
                 <td>{getProjectLabel(projects, task.projectId)}</td>

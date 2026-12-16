@@ -30,6 +30,7 @@ import { applyFixedTaskSchedule, findFixedTimeConflict, getFixedTimeValidationEr
 import { shouldHideCompletedTasks } from "./taskFilters";
 import { getTaskListEmptyStateMessage } from "./taskListEmptyState";
 import { getNextTaskIdAfterDelete } from "./taskSelection";
+import { allocateTaskNumbers, normalizeTaskNumbers } from "./taskNumber";
 import { canChangeDateWithShortcut, getInsertPositionForShortcut, getMenuViewForShortcut, isHideCompletedToggleShortcut, isOpenTaskUrlShortcut, primaryNavigationItems, shouldDelegateBacklogShortcut, shouldMoveReportToToday, shouldResetDateToToday, type MenuView } from "./viewShortcuts";
 import { getEstimateHistoryCandidates, type EstimateHistoryCandidate } from "./estimateHistory";
 import { getTaskProgressRatio, getTaskProgressState } from "./taskProgress";
@@ -51,6 +52,7 @@ import { completeTaskExecution, resetTaskExecutionHistory } from "./taskExecutio
 type Status = "未着手" | "作業中" | "中断" | "完了";
 type Task = {
   id: number;
+  taskNumber?: number;
   name: string;
   projectId: number;
   tags: string[];
@@ -112,11 +114,11 @@ type BacklogMovedTaskEntry = TaskEntry & {
 type RoutineLoadOccurrence = RoutineOccurrence & { loaded: boolean };
 
 const initialTasks: Task[] = [
-  { id: 1, name: "新しい画面のワイヤーフレームを作る", projectId: 1, tags: ["設計", "集中"], priorityId: 1, estimate: 60, note: "" },
-  { id: 2, name: "週次ミーティングの議事録をまとめる", projectId: 2, tags: ["定例"], priorityId: 2, estimate: 30, note: "" },
-  { id: 3, name: "SQLite のテーブル設計を見直す", projectId: 1, tags: ["設計", "調査"], priorityId: 1, estimate: 45, note: "" },
-  { id: 4, name: "メールを確認して返信する", projectId: 2, tags: ["ルーティン"], priorityId: 3, estimate: 20, note: "" },
-  { id: 5, name: "参考資料をフォルダーに整理する", projectId: 3, tags: ["整理"], priorityId: 3, estimate: 25, note: "" },
+  { id: 1, taskNumber: 1, name: "新しい画面のワイヤーフレームを作る", projectId: 1, tags: ["設計", "集中"], priorityId: 1, estimate: 60, note: "" },
+  { id: 2, taskNumber: 2, name: "週次ミーティングの議事録をまとめる", projectId: 2, tags: ["定例"], priorityId: 2, estimate: 30, note: "" },
+  { id: 3, taskNumber: 3, name: "SQLite のテーブル設計を見直す", projectId: 1, tags: ["設計", "調査"], priorityId: 1, estimate: 45, note: "" },
+  { id: 4, taskNumber: 4, name: "メールを確認して返信する", projectId: 2, tags: ["ルーティン"], priorityId: 3, estimate: 20, note: "" },
+  { id: 5, taskNumber: 5, name: "参考資料をフォルダーに整理する", projectId: 3, tags: ["整理"], priorityId: 3, estimate: 25, note: "" },
 ];
 
 const initialTagSettings: SettingsEntry[] = Array.from(new Set([
@@ -259,6 +261,7 @@ function App() {
   const [selectedTaskId, setSelectedTaskId] = useState<number | null>(initialTasks[0]?.id ?? null);
   const [selectedDate, setSelectedDate] = useState(localDate(today));
   const [taskEntities, setTaskEntities] = useState<Record<number, Task>>(() => Object.fromEntries(initialTasks.map((task) => [task.id, task])));
+  const [taskNumberSequence, setTaskNumberSequence] = useState(initialTasks.length + 1);
   const [taskIdsByDate, setTaskIdsByDate] = useState<Record<string, number[]>>(() => ({ [localDate(today)]: initialTasks.map((task) => task.id) }));
   const [taskExecutions, setTaskExecutions] = useState<TaskExecution[]>(initialTaskExecutions);
   const [applicationSessions, setApplicationSessions] = useState<ApplicationSession[]>([]);
@@ -544,8 +547,10 @@ function App() {
         const savedSettings = startup.settings ?? {};
         if (startup.state) {
           const state = startup.state;
-          const loadedTaskEntities = (state.taskEntities ?? {}) as Record<number, Task>;
+          const normalizedTaskNumbers = normalizeTaskNumbers((state.taskEntities ?? {}) as Record<number, Task>, state.taskNumberSequence);
+          const loadedTaskEntities = normalizedTaskNumbers.taskEntities;
           setTaskEntities(loadedTaskEntities);
+          setTaskNumberSequence(normalizedTaskNumbers.taskNumberSequence);
           setTaskIdsByDate(state.taskIdsByDate ?? {});
           setTaskExecutions(((state.taskExecutions ?? []) as TaskExecution[]).map((execution) => ({
             ...execution,
@@ -581,6 +586,7 @@ function App() {
           setSelectedTaskId(null);
         } else {
           setTaskEntities({});
+          setTaskNumberSequence(1);
           setTaskIdsByDate({});
           setTaskExecutions([]);
           setTaskDeferrals([]);
@@ -620,6 +626,7 @@ function App() {
 
   const persistedState = useMemo<PersistedAppState>(() => ({
     taskEntities,
+    taskNumberSequence,
     taskIdsByDate,
     taskExecutions,
     taskDeferrals,
@@ -643,7 +650,7 @@ function App() {
     sidebarTags,
     externalEditorCommand: externalEditor.command,
     externalEditorArguments: externalEditor.arguments,
-  }), [taskEntities, taskIdsByDate, taskExecutions, taskDeferrals, backlogBuckets, taskBacklogMoves, plannedEndTimes, defaultPlannedEndTime, defaultTaskEstimateMinutes, theme, priorityEntries, defaultPriorityId, breakPeriods, workplaceSettings, defaultWorkplace, tagSettings, nonWorkingDates, workplaceByDate, routines, taskSets, projects, sidebarTags, externalEditor]);
+  }), [taskEntities, taskNumberSequence, taskIdsByDate, taskExecutions, taskDeferrals, backlogBuckets, taskBacklogMoves, plannedEndTimes, defaultPlannedEndTime, defaultTaskEstimateMinutes, theme, priorityEntries, defaultPriorityId, breakPeriods, workplaceSettings, defaultWorkplace, tagSettings, nonWorkingDates, workplaceByDate, routines, taskSets, projects, sidebarTags, externalEditor]);
 
   const appSettingsPayload = useMemo<PersistedAppSettings>(() => ({
     defaultPlannedEndTime,
@@ -1091,6 +1098,11 @@ function App() {
       return;
     }
     taskToSave = { ...taskToSave, url: normalizeTaskUrl(taskToSave.url), reminder: normalizeReminder(taskToSave.reminder) };
+    if (isCreating && taskToSave.taskNumber === undefined) {
+      const allocation = allocateTaskNumbers(taskNumberSequence, 1);
+      taskToSave = { ...taskToSave, taskNumber: allocation.numbers[0] };
+      setTaskNumberSequence(allocation.nextSequence);
+    }
     setTaskEntities((current) => ({ ...current, [taskToSave.id]: taskToSave }));
     if (notePaneTaskIdRef.current === taskToSave.id) {
       notePaneCommittedRef.current = taskToSave.note;
@@ -1396,14 +1408,17 @@ function App() {
       return;
     }
     if (normalizedTasks.adjusted.length > 0) window.alert(`過去の固定開始時刻を現在以降に変更しました: ${normalizedTasks.adjusted.join("、")}`);
-    if (tasksToAdd.length > 0) {
-      setTaskEntities((current) => ({ ...current, ...Object.fromEntries(normalizedTasks.tasks.map((task) => [task.id, task])) }));
+    if (tasksToAdd.length > 0 && normalizedTasks.tasks.length > 0) {
+      const allocation = allocateTaskNumbers(taskNumberSequence, normalizedTasks.tasks.length);
+      const tasksWithNumbers = normalizedTasks.tasks.map((task, index) => ({ ...task, taskNumber: allocation.numbers[index] }));
+      setTaskNumberSequence(allocation.nextSequence);
+      setTaskEntities((current) => ({ ...current, ...Object.fromEntries(tasksWithNumbers.map((task) => [task.id, task])) }));
       setTaskIdsByDate((current) => {
         const currentIds = current[selectedDate] ?? [];
-        const nextIds = insertItemsBefore(currentIds, normalizedTasks.tasks.map((task) => task.id), selectedTask?.id ?? null, (id) => id);
+        const nextIds = insertItemsBefore(currentIds, tasksWithNumbers.map((task) => task.id), selectedTask?.id ?? null, (id) => id);
         return { ...current, [selectedDate]: nextIds };
       });
-      setSelectedTaskId(normalizedTasks.tasks[0].id);
+      setSelectedTaskId(tasksWithNumbers[0].id);
     }
     setQuery("");
     setSelectedProjectId(null);
@@ -1443,13 +1458,16 @@ function App() {
       return;
     }
     if (normalizedTasks.adjusted.length > 0) window.alert(`過去の固定開始時刻を現在以降に変更しました: ${normalizedTasks.adjusted.join("、")}`);
-    setTaskEntities((current) => ({ ...current, ...Object.fromEntries(normalizedTasks.tasks.map((task) => [task.id, task])) }));
+    const allocation = allocateTaskNumbers(taskNumberSequence, normalizedTasks.tasks.length);
+    const tasksWithNumbers = normalizedTasks.tasks.map((task, index) => ({ ...task, taskNumber: allocation.numbers[index] }));
+    setTaskNumberSequence(allocation.nextSequence);
+    setTaskEntities((current) => ({ ...current, ...Object.fromEntries(tasksWithNumbers.map((task) => [task.id, task])) }));
     setTaskIdsByDate((current) => {
       const currentIds = current[selectedDate] ?? [];
-      const nextIds = insertItemsBefore(currentIds, normalizedTasks.tasks.map((task) => task.id), selectedTask?.id ?? null, (id) => id);
+      const nextIds = insertItemsBefore(currentIds, tasksWithNumbers.map((task) => task.id), selectedTask?.id ?? null, (id) => id);
       return { ...current, [selectedDate]: nextIds };
     });
-    setSelectedTaskId(normalizedTasks.tasks[0].id);
+    setSelectedTaskId(tasksWithNumbers[0].id);
     setQuery("");
     setSelectedProjectId(null);
     setSelectedTag(null);
@@ -2122,7 +2140,7 @@ function App() {
               <div className="task-panel-title"><h2>タスク一覧</h2><span className="task-total">{visibleTasks.length} 件</span></div>
               <div className="task-toolbar compact-task-toolbar"><label className="search-box"><span>⌕</span><input ref={searchInputRef} value={query} onChange={(event) => setQuery(event.target.value)} placeholder="タスクを検索..." /><kbd>/</kbd></label><div className="task-toolbar-right"><label className="completed-toggle" title="完了・延期・バックログ移動分を非表示（zh）"><input type="checkbox" checked={isHideCompletedActive} disabled={isReadOnly} onChange={(event) => setHideCompleted(event.target.checked)} /><span className="toggle-track"><span /></span><span>完了・延期・バックログ移動分を非表示</span></label><button className="filter-button" title="プロジェクト・タグで絞り込み" onClick={() => setSelectedProjectId(selectedProjectId === null ? activeProjects[0]?.id ?? null : null)}>☷<span>フィルター</span>{selectedProjectId !== null || selectedTag !== null ? <i /> : null}</button><button className="reorder-hint" title={canReorderTaskList ? "Shift+J/Kまたは左端の⠿をドラッグして順序変更" : isReadOnly ? "過去日は並べ替えできません" : "検索・絞り込み中は並べ替えできません"}>↕ <span>Shift+J/K</span></button></div></div>
             </div>
-            <div className="task-table-wrap"><table className="task-table"><thead><tr><th className="drag-column" aria-label="並べ替え" /><th className="task-name-column">タスク</th><th className="task-note-column">メモ</th><th className="task-url-column">URL</th><th>プロジェクト</th><th>優先度</th><th>見積もり</th><th title="現在時刻から見積もり作業時間を順に加算">見込開始</th><th title="現在時刻から見積もり作業時間を順に加算">見込終了</th><th>開始</th><th>終了</th><th>状態</th><th aria-label="操作" /></tr></thead><tbody>
+            <div className="task-table-wrap"><table className="task-table"><thead><tr><th className="task-id-column">ID</th><th className="drag-column" aria-label="並べ替え" /><th className="task-name-column">タスク</th><th className="task-note-column">メモ</th><th className="task-url-column">URL</th><th>プロジェクト</th><th>優先度</th><th>見積もり</th><th title="現在時刻から見積もり作業時間を順に加算">見込開始</th><th title="現在時刻から見積もり作業時間を順に加算">見込終了</th><th>開始</th><th>終了</th><th>状態</th><th aria-label="操作" /></tr></thead><tbody>
                 {visibleTasks.map((task, index) => {
                   const dropPosition = taskDropIndicator?.taskId === task.id ? taskDropIndicator.position : null;
                   const triggerLabel = getTriggerActionTypeLabel(task.triggerAction);
@@ -2130,6 +2148,7 @@ function App() {
                   const isTriggerFlashing = triggerFlashNonce !== null;
                   const rowClassName = `${task.status === "完了" ? "is-complete" : ""} ${task.status === "作業中" ? "is-working" : ""} ${task.isDeferred ? "is-deferred" : ""} ${task.isBacklogMoved ? "is-backlog-moved" : ""} ${task.fixedStartTime ? "is-fixed-start" : ""} ${reminderDueTaskIds.has(task.id) ? "is-reminder-due" : ""} ${forecastTimes.get(task.id)?.exceedsPlannedEnd ? "is-after-planned-end" : ""} ${selectedTask?.id === task.id ? "is-selected" : ""} ${draggedTaskId === task.id ? "dragging-row" : ""} ${dropPosition ? `drag-drop-${dropPosition}` : ""}`;
                   return <tr key={`${task.id}:${task.isDeferred ? "deferred" : task.isBacklogMoved ? "backlog-moved" : "scheduled"}`} ref={selectedTask?.id === task.id ? selectedRowRef : null} aria-selected={!task.isBacklogMoved && selectedTask?.id === task.id} className={rowClassName} onClick={task.isBacklogMoved ? undefined : () => setSelectedTaskId(task.id)} onDoubleClick={task.isBacklogMoved ? undefined : (event) => { if (shouldOpenOnDoubleClick(event.target)) openTaskEditor(task); }} onDragOver={(event) => handleTaskDragOver(event, task)} onDrop={(event) => handleTaskDrop(event, task)}>
+                                   <td className="task-id-cell">{task.taskNumber ?? "—"}</td>
                                    <td className="drag-cell">{task.isDeferred ? <span className="deferred-row-mark">↪</span> : task.isBacklogMoved ? <span className="backlog-moved-row-mark">◫</span> : <button type="button" className="drag-reorder-handle" aria-label={`${task.name}の順序を変更`} title={canReorderTaskList ? "ドラッグして順序変更（Shift+J/Kも利用できます）" : isReadOnly ? "過去日は並べ替えできません" : "検索・絞り込み中は並べ替えできません"} draggable={canReorderTaskList} disabled={!canReorderTaskList} onDragStart={(event) => handleTaskDragStart(event, task.id)} onDragEnd={clearTaskDrag}>⠿</button>}<span className="row-number">{String(index + 1).padStart(2, "0")}</span></td>
                    <td className="task-name-column task-name-cell"><div className={`task-check ${task.status === "完了" ? "checked" : ""}`}>{task.status === "完了" ? "✓" : task.status === "作業中" ? <span /> : ""}</div><div className="task-title-wrap">{task.isBacklogMoved ? <span className="task-title" title={task.name}><HighlightedText text={task.name} query={query} mode="literal" /></span> : <button className="task-title" title={task.name} onClick={() => openTaskEditor(task)}><HighlightedText text={task.name} query={query} mode="literal" /></button>}<div className="task-meta-line">{triggerLabel && <span key={isTriggerFlashing ? `trigger-${task.id}-${triggerFlashNonce}` : `trigger-${task.id}`} className={`trigger-action-badge${isTriggerFlashing ? " is-triggered" : ""}`} title={`着手・再開時に実行: ${describeTriggerAction(task.triggerAction)}`}>{`着手時: ${triggerLabel}`}</span>}<div className="tag-list">{task.tags.map((tag) => <span className={`tag ${isDeletedTag(tag) ? "is-deleted" : ""}`} key={tag}><HighlightedText text={getTagLabel(tag)} query={query} mode="literal" /></span>)}{task.fixedStartTime && <span className="fixed-start-badge">固定 {task.fixedStartTime}</span>}{task.reminder && <span className={`reminder-badge${reminderDueTaskIds.has(task.id) ? " is-due" : ""}`} title={task.reminder.message || "設定時刻に未着手の場合に通知します"}>リマインド {task.reminder.time}</span>}{task.isDeferred && <span className="task-deferred-badge">{task.deferredToDate ? `${formatShortDate(task.deferredToDate)}へ延期` : "延期済み"}</span>}{task.isBacklogMoved && <span className="task-backlog-moved-badge">{task.movedToBucketName ? `${task.movedToBucketName}へ移動` : "バックログへ移動"}</span>}</div></div></div></td>
                  <td className="task-note-column"><TaskNote note={task.note} /></td>

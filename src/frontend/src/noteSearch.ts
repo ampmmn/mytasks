@@ -11,6 +11,7 @@ export type NoteSearchFilters = {
 
 export type NoteSearchTaskLike = {
   id: number;
+  taskNumber?: number;
   name: string;
   note: string;
   projectId: number;

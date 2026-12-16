@@ -1,5 +1,6 @@
 export type PersistedAppState = {
   taskEntities: Record<number, unknown>;
+  taskNumberSequence?: number;
   taskIdsByDate: Record<string, number[]>;
   taskExecutions: unknown[];
   taskDeferrals: unknown[];
