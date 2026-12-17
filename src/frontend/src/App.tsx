@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent as ReactDragEvent, type FormEvent } from "react";
 import { CalendarAdminView, RoutineManagementView, defaultWorkplace as initialDefaultWorkplace, initialProjects, initialRoutineTemplates, initialWorkplaces, type Project, type RoutineTemplate } from "./AdminViews";
-import { appSettings, defaultDatabasePath, defaultProjectColor, initialBreakPeriods, initialDefaultPriorityId, initialPriorityEntries, isAppTheme, isProjectColor, isWorkplaceMarkerColor, nextProjectColor, type AppTheme, type BreakPeriod, type PriorityEntry, type ProjectColor, type SettingsEntry, type WorkplaceMarkerColor, type WorkplaceSettingsEntry } from "./appSettings";
+import { appSettings, defaultDatabasePath, defaultProjectColor, initialBreakPeriods, initialDefaultPriorityId, initialPriorityEntries, isAppTheme, isProjectColor, isWorkplaceMarkerColor, nextProjectColor, projectColorOptions, type AppTheme, type BreakPeriod, type PriorityEntry, type ProjectColor, type SettingsEntry, type WorkplaceMarkerColor, type WorkplaceSettingsEntry } from "./appSettings";
 import { AppSettingsView } from "./AppSettingsView";
 import { BackendUnavailableError, loadApplicationState, openTaskUrl, saveApplicationState, triggerTask, type PersistedAppSettings, type PersistedAppState } from "./api";
 import { defaultExternalEditorSettings, isExternalEditorConfigured, normalizeExternalEditorSettings, type ExternalEditorSettings } from "./externalEditor";
@@ -15,6 +15,8 @@ import { getWorkingTimeDifference } from "./breakSchedule";
 import "./dragReorder.css";
 import { getRoutineOccurrencesForDate, type RoutineOccurrence } from "./routineSchedule";
 import { insertItemsBefore, moveItemRelative, moveItemRelativeAmongVisible, type DropPosition } from "./reorder";
+import { moveProjectRelative } from "./projectOrder";
+import { validateProjectName } from "./projectManager";
 import { TaskSetManagementView, type TaskSet } from "./TaskSetManagementView";
 import { BacklogView } from "./BacklogView";
 import { TrashView } from "./TrashView";
@@ -2251,13 +2253,13 @@ function App() {
           </section>
           {isNotePaneOpen && selectedTask && canShowNotePane(selectedTask) && <TaskNotePane taskName={selectedTask.name} value={notePaneDraft} readOnly={isNotePaneNoteReadOnly(selectedTask, isReadOnly)} comments={selectedTask.comments ?? []} commentsReadOnly={isReadOnly} externalEditor={externalEditor} paneRef={notePaneRef} textareaRef={notePaneTextareaRef} onChange={changeNotePaneDraft} onCommit={commitNotePane} onApplyExternal={applyExternalNotePaneText} onUpdateComment={(commentId, text) => updateTaskCommentText(selectedTask.id, commentId, text)} onDeleteComment={(commentId) => removeTaskComment(selectedTask.id, commentId)} onClose={closeNotePane} />}
           </div>
-        </> : activeView === "検索" ? <SearchView isPersistentApplication={isPersistentApplication} tasks={Object.values(taskEntities).filter((task) => !task.isDeleted)} assignedDateByTaskId={assignedDateByTaskId} executions={taskExecutions} breakPeriods={breakPeriods} projects={projects} tags={activeTags} currentTime={currentTime} onOpenTask={openSearchResultTask} /> : activeView === "カレンダー" ? <CalendarAdminView year={calendarYear} currentYear={currentTime.getFullYear()} onYearChange={setCalendarYear} selectedDate={calendarSelectedDate} onSelectedDateChange={setCalendarSelectedDate} nonWorkingDates={nonWorkingDates} setNonWorkingDates={setNonWorkingDates} workplaceByDate={workplaceByDate} workplaceMarkerColors={workplaceMarkerColors} setWorkplaceByDate={setWorkplaceByDate} workplaces={activeWorkplaces} deletedWorkplaces={deletedWorkplaceNames} defaultPlace={defaultWorkplace} /> : activeView === "ルーチンタスク" ? <RoutineManagementView routines={routines} setRoutines={setRoutines} workplaces={activeWorkplaces} deletedWorkplaces={deletedWorkplaceNames} deletedTags={deletedTagNames} projects={projects} priorities={priorityEntries} defaultPriorityId={defaultPriorityId} onTagsChanged={registerTags} defaultTaskEstimateMinutes={defaultTaskEstimateMinutes} /> : activeView === "タスクセット" ? <TaskSetManagementView taskSets={taskSets} setTaskSets={setTaskSets} projects={projects} priorities={priorityEntries} defaultPriorityId={defaultPriorityId} defaultTaskEstimateMinutes={defaultTaskEstimateMinutes} onTagsChanged={registerTags} /> : activeView === "バックログ" ? <BacklogView buckets={backlogBuckets} setBuckets={setBacklogBuckets} tasks={Object.values(taskEntities).filter((task) => !task.isDeleted)} projects={projects} priorities={priorityEntries} onEditTask={openBacklogTaskEditor} onDeleteTask={deleteBacklogTask} onReturnToToday={returnBacklogTaskToToday} readOnly={isReadOnly} externalEditor={externalEditor} onUpdateTaskNote={updateTaskNote} onOpenCommentDialog={openCommentDialog} onUpdateTaskComment={updateTaskCommentText} onDeleteTaskComment={removeTaskComment} helpRequest={backlogHelpRequest} /> : activeView === "ごみ箱" ? <TrashView buckets={backlogBuckets} tasks={trashTasks} projects={projects} priorities={priorityEntries} assignedDateByTaskId={assignedDateByTaskId} selectedTaskId={resolvedSelectedTrashTaskId} onSelectTask={setSelectedTrashTaskId} onOpenTask={openTrashTaskInfo} onRestore={restoreTrashTask} /> : activeView === "アプリ設定" ? <AppSettingsView theme={theme} onThemeChange={setTheme} projects={projects} onProjectColorChange={updateProjectColor} onReorderProjects={reorderProjects} defaultPlannedEndTime={defaultPlannedEndTime} onDefaultPlannedEndTimeChange={setDefaultPlannedEndTime} defaultTaskEstimateMinutes={defaultTaskEstimateMinutes} onDefaultTaskEstimateMinutesChange={setDefaultTaskEstimateMinutes} priorities={priorityEntries} defaultPriorityId={defaultPriorityId} onDefaultPriorityChange={setDefaultPriorityId} onAddPriority={addPriority} onUpdatePriority={updatePriority} onDeletePriority={deletePriority} onRestorePriority={restorePriority} onMovePriority={movePriority} breakPeriods={breakPeriods} onAddBreakPeriod={addBreakPeriod} onUpdateBreakPeriod={updateBreakPeriod} onDeleteBreakPeriod={deleteBreakPeriod} workplaces={sortedWorkplaceSettings} defaultWorkplace={defaultWorkplace} onDefaultWorkplaceChange={setDefaultWorkplace} onAddWorkplace={addWorkplace} onRenameWorkplace={renameWorkplace} onDeleteWorkplace={deleteWorkplace} onRestoreWorkplace={restoreWorkplace} tags={tagSettings} onAddTag={addTag} onRenameTag={renameTag} onDeleteTag={deleteTag} onRestoreTag={restoreTag} databasePath={databasePath} onDatabasePathChange={setDatabasePath} externalEditor={externalEditor} onExternalEditorChange={setExternalEditor} /> : <ReportView date={selectedDate} now={currentTime} timelineRange={dailyTimeline} tasks={Object.values(taskEntities)} taskIdsByDate={taskIdsByDate} executions={taskExecutions} deferrals={taskDeferrals} backlogMoves={taskBacklogMoves} projects={projects} breakPeriods={breakPeriods} deletedTagNames={deletedTagNames} isNonWorkingDate={isNonWorkingDate} onDateChange={setSelectedDate} onToday={() => setSelectedDate(localDate(today))} onChangeDateByDays={changeDate} />}
+        </> : activeView === "検索" ? <SearchView isPersistentApplication={isPersistentApplication} tasks={Object.values(taskEntities).filter((task) => !task.isDeleted)} assignedDateByTaskId={assignedDateByTaskId} executions={taskExecutions} breakPeriods={breakPeriods} projects={projects} tags={activeTags} currentTime={currentTime} onOpenTask={openSearchResultTask} /> : activeView === "カレンダー" ? <CalendarAdminView year={calendarYear} currentYear={currentTime.getFullYear()} onYearChange={setCalendarYear} selectedDate={calendarSelectedDate} onSelectedDateChange={setCalendarSelectedDate} nonWorkingDates={nonWorkingDates} setNonWorkingDates={setNonWorkingDates} workplaceByDate={workplaceByDate} workplaceMarkerColors={workplaceMarkerColors} setWorkplaceByDate={setWorkplaceByDate} workplaces={activeWorkplaces} deletedWorkplaces={deletedWorkplaceNames} defaultPlace={defaultWorkplace} /> : activeView === "ルーチンタスク" ? <RoutineManagementView routines={routines} setRoutines={setRoutines} workplaces={activeWorkplaces} deletedWorkplaces={deletedWorkplaceNames} deletedTags={deletedTagNames} projects={projects} priorities={priorityEntries} defaultPriorityId={defaultPriorityId} onTagsChanged={registerTags} defaultTaskEstimateMinutes={defaultTaskEstimateMinutes} /> : activeView === "タスクセット" ? <TaskSetManagementView taskSets={taskSets} setTaskSets={setTaskSets} projects={projects} priorities={priorityEntries} defaultPriorityId={defaultPriorityId} defaultTaskEstimateMinutes={defaultTaskEstimateMinutes} onTagsChanged={registerTags} /> : activeView === "バックログ" ? <BacklogView buckets={backlogBuckets} setBuckets={setBacklogBuckets} tasks={Object.values(taskEntities).filter((task) => !task.isDeleted)} projects={projects} priorities={priorityEntries} onEditTask={openBacklogTaskEditor} onDeleteTask={deleteBacklogTask} onReturnToToday={returnBacklogTaskToToday} readOnly={isReadOnly} externalEditor={externalEditor} onUpdateTaskNote={updateTaskNote} onOpenCommentDialog={openCommentDialog} onUpdateTaskComment={updateTaskCommentText} onDeleteTaskComment={removeTaskComment} helpRequest={backlogHelpRequest} /> : activeView === "ごみ箱" ? <TrashView buckets={backlogBuckets} tasks={trashTasks} projects={projects} priorities={priorityEntries} assignedDateByTaskId={assignedDateByTaskId} selectedTaskId={resolvedSelectedTrashTaskId} onSelectTask={setSelectedTrashTaskId} onOpenTask={openTrashTaskInfo} onRestore={restoreTrashTask} /> : activeView === "アプリ設定" ? <AppSettingsView theme={theme} onThemeChange={setTheme} defaultPlannedEndTime={defaultPlannedEndTime} onDefaultPlannedEndTimeChange={setDefaultPlannedEndTime} defaultTaskEstimateMinutes={defaultTaskEstimateMinutes} onDefaultTaskEstimateMinutesChange={setDefaultTaskEstimateMinutes} priorities={priorityEntries} defaultPriorityId={defaultPriorityId} onDefaultPriorityChange={setDefaultPriorityId} onAddPriority={addPriority} onUpdatePriority={updatePriority} onDeletePriority={deletePriority} onRestorePriority={restorePriority} onMovePriority={movePriority} breakPeriods={breakPeriods} onAddBreakPeriod={addBreakPeriod} onUpdateBreakPeriod={updateBreakPeriod} onDeleteBreakPeriod={deleteBreakPeriod} workplaces={sortedWorkplaceSettings} defaultWorkplace={defaultWorkplace} onDefaultWorkplaceChange={setDefaultWorkplace} onAddWorkplace={addWorkplace} onRenameWorkplace={renameWorkplace} onDeleteWorkplace={deleteWorkplace} onRestoreWorkplace={restoreWorkplace} tags={tagSettings} onAddTag={addTag} onRenameTag={renameTag} onDeleteTag={deleteTag} onRestoreTag={restoreTag} databasePath={databasePath} onDatabasePathChange={setDatabasePath} externalEditor={externalEditor} onExternalEditorChange={setExternalEditor} /> : <ReportView date={selectedDate} now={currentTime} timelineRange={dailyTimeline} tasks={Object.values(taskEntities)} taskIdsByDate={taskIdsByDate} executions={taskExecutions} deferrals={taskDeferrals} backlogMoves={taskBacklogMoves} projects={projects} breakPeriods={breakPeriods} deletedTagNames={deletedTagNames} isNonWorkingDate={isNonWorkingDate} onDateChange={setSelectedDate} onToday={() => setSelectedDate(localDate(today))} onChangeDateByDays={changeDate} />}
       </main>
 
       {(editingTask || isCreating) && editingTask && <TaskDialog key={`${taskEditContext}:${editingTask.id}`} task={editingTask} status={taskEditContext === "backlog" ? "未着手" : taskEditContext === "trash" ? getSearchTaskStatusInfo(editingTask.id, searchTaskDate, taskExecutions).status : getTaskEntry(editingTask, taskEditContext === "search" ? searchTaskDate ?? selectedDate : selectedDate, taskExecutions).status} executions={taskEditContext === "backlog" ? [] : taskExecutions.filter((execution) => execution.taskId === editingTask.id)} isCreating={isCreating} isReadOnlyView={taskEditContext === "search" || taskEditContext === "trash" || (taskEditContext === "daily" && isReadOnly && !isCreating)} isBacklogMode={taskEditContext === "backlog"} initialFocus={dialogFocus} selectedDate={taskEditContext === "search" || taskEditContext === "trash" ? searchTaskDate ?? selectedDate : selectedDate} projects={projects} priorities={priorityEntries} externalEditor={externalEditor} readOnlyNote={taskEditContext === "search" ? "検索結果のタスク情報を表示しています" : taskEditContext === "trash" ? "ごみ箱のタスク情報を表示しています" : undefined} onSave={taskEditContext === "backlog" ? saveBacklogTask : saveTask} onDelete={isCreating || taskEditContext === "search" || taskEditContext === "trash" ? undefined : taskEditContext === "backlog" ? deleteBacklogTask : isReadOnly ? undefined : deleteTask} onResetHistory={resetTaskExecutionHistoryForTask} onClose={() => { setEditingTask(null); setTaskEditContext("daily"); setSearchTaskDate(null); setIsCreating(false); setInsertPosition(null); }} />}
       {isHelpOpen && <ShortcutHelpDialog routineLoadShortcut={isPersistentApplication ? "Ctrl+L" : "Alt+L"} onClose={() => setIsHelpOpen(false)} />}
       {isTagManagerOpen && <TagVisibilityDialog tags={activeTags} visibleTags={sidebarTags} onToggle={toggleSidebarTag} onClose={() => setIsTagManagerOpen(false)} />}
-      {isProjectManagerOpen && <ProjectManagerDialog projects={projects} onAdd={addProject} onUpdate={updateProject} onEnd={endProject} onRestore={restoreProject} onClose={() => setIsProjectManagerOpen(false)} />}
+      {isProjectManagerOpen && <ProjectManagerDialog projects={projects} onAdd={addProject} onUpdate={updateProject} onEnd={endProject} onRestore={restoreProject} onColorChange={updateProjectColor} onReorderProjects={reorderProjects} onClose={() => setIsProjectManagerOpen(false)} />}
       {isRoutineLoadOpen && <RoutineLoadDialog targetDate={selectedDate} occurrences={routineLoadOccurrences} taskSets={taskSets} projects={projects} priorities={priorityEntries} onConfirm={confirmRoutineLoad} onConfirmTaskSet={confirmTaskSetLoad} onClose={() => setIsRoutineLoadOpen(false)} />}
       {isDateJumpOpen && <DateJumpDialog selectedDate={selectedDate} onConfirm={(date) => { setSelectedDate(date); setIsDateJumpOpen(false); }} onClose={() => setIsDateJumpOpen(false)} />}
       {commentDialogTaskId !== null && taskEntities[commentDialogTaskId] && <TaskCommentDialog taskName={taskEntities[commentDialogTaskId].name} onConfirm={(text) => { addTaskComment(commentDialogTaskId, text, new Date().toISOString()); setCommentDialogTaskId(null); }} onClose={() => setCommentDialogTaskId(null)} />}
@@ -2288,31 +2290,56 @@ type ProjectManagerDialogProps = {
   onUpdate: (projectId: number, name: string, description: string) => void;
   onEnd: (projectId: number) => void;
   onRestore: (projectId: number) => void;
+  onColorChange: (projectId: number, color: ProjectColor) => void;
+  onReorderProjects: (projects: Project[]) => void;
   onClose: () => void;
 };
 
-function ProjectManagerDialog({ projects, onAdd, onUpdate, onEnd, onRestore, onClose }: ProjectManagerDialogProps) {
+function ProjectManagerDialog({ projects, onAdd, onUpdate, onEnd, onRestore, onColorChange, onReorderProjects, onClose }: ProjectManagerDialogProps) {
   const [newProjectName, setNewProjectName] = useState("");
   const [newProjectDescription, setNewProjectDescription] = useState("");
   const [editingProjectId, setEditingProjectId] = useState<number | null>(null);
   const [editingProjectName, setEditingProjectName] = useState("");
   const [editingProjectDescription, setEditingProjectDescription] = useState("");
+  const [draggedProjectId, setDraggedProjectId] = useState<number | null>(null);
+  const [projectDropTarget, setProjectDropTarget] = useState<{ id: number; position: DropPosition } | null>(null);
   const [error, setError] = useState("");
   const activeProjects = projects.filter((project) => !project.isEnded);
   const endedProjects = projects.filter((project) => project.isEnded);
 
-  const validateName = (value: string, exceptProjectId?: number) => {
-    const name = value.trim();
-    if (!name) return "プロジェクト名を入力してください。";
-    if (projects.some((project) => project.id !== exceptProjectId && project.name.toLocaleLowerCase("ja") === name.toLocaleLowerCase("ja"))) {
-      return "同じ名前のプロジェクトが既にあります。";
-    }
-    return "";
+  const handleProjectDragStart = (event: ReactDragEvent<HTMLButtonElement>, projectId: number) => {
+    event.dataTransfer.effectAllowed = "move";
+    event.dataTransfer.setData("text/plain", String(projectId));
+    setDraggedProjectId(projectId);
+    setProjectDropTarget(null);
+  };
+
+  const handleProjectDragOver = (event: ReactDragEvent<HTMLLIElement>, project: Project) => {
+    if (draggedProjectId === null || draggedProjectId === project.id || project.isEnded) return;
+    event.preventDefault();
+    event.dataTransfer.dropEffect = "move";
+    const rect = event.currentTarget.getBoundingClientRect();
+    const position: DropPosition = event.clientY < rect.top + rect.height / 2 ? "before" : "after";
+    setProjectDropTarget({ id: project.id, position });
+  };
+
+  const handleProjectDrop = (event: ReactDragEvent<HTMLLIElement>, project: Project) => {
+    if (draggedProjectId === null || draggedProjectId === project.id || project.isEnded) return;
+    event.preventDefault();
+    const position = projectDropTarget?.id === project.id ? projectDropTarget.position : "after";
+    onReorderProjects(moveProjectRelative(projects, draggedProjectId, project.id, position));
+    setDraggedProjectId(null);
+    setProjectDropTarget(null);
+  };
+
+  const clearProjectDrag = () => {
+    setDraggedProjectId(null);
+    setProjectDropTarget(null);
   };
 
   const addProject = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    const validationError = validateName(newProjectName);
+    const validationError = validateProjectName(projects, newProjectName);
     if (validationError) {
       setError(validationError);
       return;
@@ -2326,7 +2353,7 @@ function ProjectManagerDialog({ projects, onAdd, onUpdate, onEnd, onRestore, onC
   const saveProject = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (editingProjectId === null) return;
-    const validationError = validateName(editingProjectName, editingProjectId);
+    const validationError = validateProjectName(projects, editingProjectName, editingProjectId);
     if (validationError) {
       setError(validationError);
       return;
@@ -2347,7 +2374,7 @@ function ProjectManagerDialog({ projects, onAdd, onUpdate, onEnd, onRestore, onC
 
   return <div className="modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}><section className="task-dialog project-manager-dialog" role="dialog" aria-modal="true" aria-labelledby="project-manager-title">
     <div className="dialog-heading"><div><span className="dialog-kicker">PROJECTS</span><h2 id="project-manager-title">プロジェクトを管理</h2></div><button type="button" className="dialog-close" onClick={onClose} aria-label="閉じる">×</button></div>
-    <p className="dialog-description">終了したプロジェクトは一覧から隠れますが、関連するタスクやルーチンタスクの情報は保持されます。</p>
+    <p className="dialog-description">色と表示順を設定できます。終了したプロジェクトは一覧から隠れますが、関連するタスクやルーチンタスクの情報は保持されます。</p>
     <form className="project-add-form" onSubmit={addProject}>
       <label className="form-field"><span>新しいプロジェクト</span><input required value={newProjectName} onChange={(event) => { setNewProjectName(event.target.value); setError(""); }} placeholder="プロジェクト名" maxLength={60} /></label>
       <label className="form-field"><span>説明</span><textarea rows={2} value={newProjectDescription} onChange={(event) => setNewProjectDescription(event.target.value)} placeholder="任意" maxLength={500} /></label>
@@ -2356,21 +2383,33 @@ function ProjectManagerDialog({ projects, onAdd, onUpdate, onEnd, onRestore, onC
     {error && <p className="project-manager-error" role="alert">{error}</p>}
     <section className="project-manager-section" aria-labelledby="active-projects-title">
       <h3 id="active-projects-title">利用中 <span>{activeProjects.length}</span></h3>
-      {activeProjects.length > 0 ? <ul className="project-management-list">{activeProjects.map((project) => <li className="project-management-row" key={project.id}>
+      {activeProjects.length > 0 ? <ul className="project-management-list">{activeProjects.map((project) => {
+        const dropPosition = projectDropTarget?.id === project.id ? projectDropTarget.position : null;
+        return <li
+          className={`project-management-row${draggedProjectId === project.id ? " dragging-row" : ""}${dropPosition ? ` drag-drop-${dropPosition}` : ""}`}
+          key={project.id}
+          onDragOver={(event) => handleProjectDragOver(event, project)}
+          onDrop={(event) => handleProjectDrop(event, project)}
+        >
         {editingProjectId === project.id ? <form className="project-rename-form" onSubmit={saveProject}>
           <label className="form-field"><span>名称</span><input autoFocus aria-label="プロジェクト名" value={editingProjectName} onChange={(event) => { setEditingProjectName(event.target.value); setError(""); }} maxLength={60} /></label>
           <label className="form-field"><span>説明</span><textarea rows={2} value={editingProjectDescription} onChange={(event) => setEditingProjectDescription(event.target.value)} maxLength={500} /></label>
           <div className="project-rename-actions"><button type="submit" className="primary-button">保存</button><button type="button" className="cancel-button" onClick={() => { setEditingProjectId(null); setError(""); }}>取消</button></div>
         </form> : <>
+          <button type="button" className="drag-reorder-handle project-management-drag-handle" aria-label={`${project.name}の表示順を変更`} title="ドラッグして表示順を変更" draggable onDragStart={(event) => handleProjectDragStart(event, project.id)} onDragEnd={clearProjectDrag}>⠿</button>
           <div className="project-management-copy"><span className="project-management-name"><span className={`project-dot ${project.color}`} />{project.name}</span>{project.description && <small className="project-management-description">{project.description}</small>}</div>
+          <label className="project-management-color"><span className="visually-hidden">{project.name}の色</span><select aria-label={`${project.name}の色`} value={project.color} onChange={(event) => onColorChange(project.id, event.target.value as ProjectColor)}>{projectColorOptions.map((option) => <option value={option.value} key={option.value}>{option.label}</option>)}</select></label>
           <div className="project-management-actions"><button type="button" className="text-button" onClick={() => startEditing(project)}>編集</button><button type="button" className="project-end-button" onClick={() => onEnd(project.id)}>終了</button></div>
         </>}
-      </li>)}</ul> : <p className="project-manager-empty">利用中のプロジェクトはありません。</p>}
+      </li>;
+      })}</ul> : <p className="project-manager-empty">利用中のプロジェクトはありません。</p>}
+      {activeProjects.length > 0 && <p className="settings-help-text">⠿ をドラッグすると左ペインのプロジェクトの表示順を変更できます。変更は自動で保存されます。</p>}
     </section>
     <section className="project-manager-section ended-projects-section" aria-labelledby="ended-projects-title">
       <h3 id="ended-projects-title">終了済み <span>{endedProjects.length}</span></h3>
       {endedProjects.length > 0 ? <ul className="project-management-list">{endedProjects.map((project) => <li className="project-management-row is-ended" key={project.id}>
         <div className="project-management-copy"><span className="project-management-name"><span className={`project-dot ${project.color}`} />{project.name}（終了）</span>{project.description && <small className="project-management-description">{project.description}</small>}</div>
+        <label className="project-management-color"><span className="visually-hidden">{project.name}の色</span><select aria-label={`${project.name}の色`} value={project.color} onChange={(event) => onColorChange(project.id, event.target.value as ProjectColor)}>{projectColorOptions.map((option) => <option value={option.value} key={option.value}>{option.label}</option>)}</select></label>
         <button type="button" className="text-button" onClick={() => onRestore(project.id)}>再開</button>
       </li>)}</ul> : <p className="project-manager-empty">終了済みのプロジェクトはありません。</p>}
     </section>

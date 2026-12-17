@@ -480,6 +480,10 @@ void RunPersistenceTest() {
         expected["taskEntities"]["101"]["comments"] = Json::array({
             Json{{"id", 2}, {"text", "updated comment"}, {"createdAt", "2026-12-06T08:05:00.000Z"}},
         });
+        expected["projects"] = Json::array({
+            Json{{"id", 2}, {"name", "Second project"}, {"description", ""}, {"isEnded", false}, {"color", "orange"}},
+            Json{{"id", 1}, {"name", "Project"}, {"description", "Project description"}, {"isEnded", false}, {"color", "pink"}},
+        });
         expected["taskIdsByDate"] = Json{{"2026-12-07", Json::array({101})}};
         expected["taskExecutions"] = Json::array();
         expected["taskDeferrals"] = Json::array();
@@ -520,9 +524,10 @@ void RunPersistenceTest() {
         Expect(QueryInteger(database, "SELECT COUNT(*) FROM calendar_day_settings;") == 0, "削除済みのカレンダー設定が残っています。");
         Expect(QueryText(database, "SELECT marker_color FROM workplaces WHERE id = 1;") == "blue", "作業場所マーカー色が正規化テーブルへ保存されていません。");
         Expect(QueryText(database, "SELECT description FROM projects WHERE id = 1;") == "Project description", "プロジェクトの説明が正規化テーブルへ保存されていません。");
-        Expect(QueryText(database, "SELECT color FROM projects WHERE id = 1;") == "violet", "プロジェクト色が正規化テーブルへ保存されていません。");
-        Expect(QueryInteger(database, "SELECT sort_order FROM projects WHERE id = 1;") == 0, "プロジェクトの表示順がスナップショットの配列順で保存されていません。");
-        Expect(QueryInteger(database, "SELECT sort_order FROM projects WHERE id = 2;") == 1, "2件目以降のプロジェクトの表示順が保存されていません。");
+        Expect(QueryText(database, "SELECT color FROM projects WHERE id = 1;") == "pink", "プロジェクト色の変更が正規化テーブルへ保存されていません。");
+        Expect(QueryText(database, "SELECT color FROM projects WHERE id = 2;") == "orange", "2件目のプロジェクト色の変更が正規化テーブルへ保存されていません。");
+        Expect(QueryInteger(database, "SELECT sort_order FROM projects WHERE id = 2;") == 0, "並び替え後のプロジェクトの表示順がスナップショットの配列順で保存されていません。");
+        Expect(QueryInteger(database, "SELECT sort_order FROM projects WHERE id = 1;") == 1, "2件目になったプロジェクトの表示順が保存されていません。");
         Expect(QueryText(database, "SELECT name FROM tasks WHERE id = 101;") == "updated task", "タスクの正規化テーブルが更新されていません。");
         Expect(QueryInteger(database, "SELECT task_number FROM tasks WHERE id = 101;") == 1, "更新後もタスクIDが正規化テーブルに保持されていません。");
         Expect(QueryInteger(database, "SELECT COUNT(*) FROM task_comments WHERE task_id = 101;") == 1, "削除したコメントが正規化テーブルに残っています。");
