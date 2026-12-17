@@ -50,6 +50,21 @@ export function deleteTaskComment(comments: readonly TaskComment[], commentId: n
   return comments.filter((comment) => comment.id !== commentId);
 }
 
+export const ADD_COMMENT_NO_ACTIVE_TASK_MESSAGE = "コメント追加対象となる作業中タスクがありません";
+
+// コマンドラインからのコメント追加要求メッセージかどうかを判定する。
+export function isOpenCommentDialogMessage(value: unknown): boolean {
+  if (!value || typeof value !== "object") return false;
+  return (value as { type?: unknown }).type === "open-comment-dialog";
+}
+
+// コマンドラインからのコメント追加要求に対して実行する内容を決める。
+export function resolveAddCommentCommandAction(activeTask: { id: number; isDeleted?: boolean } | null | undefined):
+  { type: "open"; taskId: number } | { type: "toast"; message: string } {
+  if (!activeTask || activeTask.isDeleted === true) return { type: "toast", message: ADD_COMMENT_NO_ACTIVE_TASK_MESSAGE };
+  return { type: "open", taskId: activeTask.id };
+}
+
 // コメントの作成日時を画面表示用のローカル日時文字列へ変換する。
 export function formatTaskCommentTimestamp(createdAt: string): string {
   const date = new Date(createdAt);

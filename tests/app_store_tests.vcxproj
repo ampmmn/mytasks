@@ -57,6 +57,7 @@
     <ClCompile Include="third_party\googletest\googletest\src\gtest-all.cc" />
     <ClCompile Include="third_party\googletest\googletest\src\gtest_main.cc" />
     <ClCompile Include="..\src\app_store.cpp" />
+    <ClCompile Include="..\src\command_line.cpp" />
     <ClCompile Include="..\src\http_server.cpp" />
     <ClCompile Include="..\src\trigger_action.cpp" />
     <ClCompile Include="..\src\external_editor.cpp" />

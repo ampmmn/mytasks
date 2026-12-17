@@ -18,6 +18,7 @@
 #include <string_view>
 #include <thread>
 #include <utility>
+#include <vector>
 
 #include <wrl.h>
 #include <wrl/event.h>
@@ -26,6 +27,7 @@
 #include "third_party/nlohmann/json.hpp"
 
 #include "app_store.h"
+#include "command_line.h"
 #include "external_editor.h"
 #include "http_server.h"
 #include "ime_focus.h"
@@ -38,6 +40,7 @@ constexpr wchar_t kSingleInstanceName[] = L"Local\\mytasks-desktop-application";
 constexpr UINT kDisableImeMessage = WM_APP + 1;
 constexpr UINT kTrayIconMessage = WM_APP + 2;
 constexpr UINT kExternalEditorResultMessage = WM_APP + 3;
+constexpr UINT kOpenCommentDialogMessage = WM_APP + 4;
 constexpr UINT kTrayIconId = 1;
 constexpr UINT_PTR kIdleWarningTimerId = 1;
 constexpr UINT_PTR kOverrunWarningTimerId = 2;
@@ -54,26 +57,15 @@ std::filesystem::path KnownFolderPath(REFKNOWNFOLDERID folderId) {
     return resultPath;
 }
 
-std::optional<std::filesystem::path> DatabasePathOverrideFromCommandLine() {
+MyTasks::CommandLineOptions CommandLineOptionsFromProcess() {
     int argumentCount = 0;
     LPWSTR* arguments = CommandLineToArgvW(GetCommandLineW(), &argumentCount);
     if (!arguments) throw std::runtime_error("起動引数を解析できませんでした。");
 
-    std::optional<std::filesystem::path> databasePathOverride;
+    std::vector<std::wstring> argumentValues;
     try {
-        for (int index = 1; index < argumentCount; ++index) {
-            if (std::wstring_view(arguments[index]) != L"--database-path") {
-                throw std::runtime_error("未対応の起動オプションです。");
-            }
-            if (databasePathOverride) throw std::runtime_error("--database-path は一度だけ指定できます。");
-            if (index + 1 >= argumentCount) throw std::runtime_error("--database-path の後にDBファイルの絶対パスを指定してください。");
-
-            std::filesystem::path candidate(arguments[++index]);
-            if (candidate.empty() || !candidate.is_absolute()) {
-                throw std::runtime_error("--database-path にはDBファイルの絶対パスを指定してください。");
-            }
-            databasePathOverride = candidate.lexically_normal();
-        }
+        argumentValues.reserve(static_cast<std::size_t>(std::max(argumentCount, 0)));
+        for (int index = 0; index < argumentCount; ++index) argumentValues.emplace_back(arguments[index]);
     } catch (...) {
         LocalFree(arguments);
         throw;
@@ -81,10 +73,9 @@ std::optional<std::filesystem::path> DatabasePathOverrideFromCommandLine() {
     LocalFree(arguments);
 
 #ifdef MYTASKS_ENABLE_DEBUG_OPTIONS
-    return databasePathOverride;
+    return MyTasks::ParseCommandLine(argumentValues, true);
 #else
-    if (databasePathOverride) throw std::runtime_error("--database-path はDebugビルドでのみ使用できます。");
-    return std::nullopt;
+    return MyTasks::ParseCommandLine(argumentValues, false);
 #endif
 }
 
@@ -133,23 +124,24 @@ void OpenExternalHttpUrl(HWND window, std::string_view url) {
     ShellExecuteW(window, L"open", wideUrl.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
 }
 
-void BringExistingWindowToFront() {
+HWND BringExistingWindowToFront() {
     HWND existingWindow = nullptr;
     for (int attempt = 0; attempt < 20 && !existingWindow; ++attempt) {
         existingWindow = FindWindowW(kWindowClassName, kWindowTitle);
         if (!existingWindow) std::this_thread::sleep_for(std::chrono::milliseconds(50));
     }
-    if (!existingWindow) return;
+    if (!existingWindow) return nullptr;
     if (IsIconic(existingWindow)) ShowWindow(existingWindow, SW_RESTORE);
     else if (IsZoomed(existingWindow)) ShowWindow(existingWindow, SW_SHOWMAXIMIZED);
     else ShowWindow(existingWindow, SW_SHOW);
     SetForegroundWindow(existingWindow);
+    return existingWindow;
 }
 
 class Application final {
 public:
-    Application(HttpServer& server, std::filesystem::path webViewDataPath)
-        : server_(server), origin_(server.Origin()), startUrl_(server.StartUrl()), webViewDataPath_(std::move(webViewDataPath)) {
+    Application(HttpServer& server, std::filesystem::path webViewDataPath, bool openCommentDialogOnStartup)
+        : server_(server), origin_(server.Origin()), startUrl_(server.StartUrl()), webViewDataPath_(std::move(webViewDataPath)), openCommentDialogRequested_(openCommentDialogOnStartup) {
     }
 
     void SetWindow(HWND window) {
@@ -242,6 +234,9 @@ public:
             if (payload) PostWebViewJson(*payload);
             return 0;
         }
+        case kOpenCommentDialogMessage:
+            RequestOpenCommentDialog();
+            return 0;
         case WM_WTSSESSION_CHANGE:
             if (wParam == WTS_SESSION_LOCK) OnScreenLocked();
             else if (wParam == WTS_SESSION_UNLOCK) OnScreenUnlocked();
@@ -444,6 +439,14 @@ private:
             }
             return;
         }
+        if (messageType == "app-ready") {
+            webViewReady_ = true;
+            if (openCommentDialogRequested_) {
+                openCommentDialogRequested_ = false;
+                PostWebViewJson(nlohmann::json{{"type", "open-comment-dialog"}}.dump());
+            }
+            return;
+        }
         if (messageType == "show-notification") {
             const auto messageField = message.find("message");
             if (messageField == message.end() || !messageField->is_string()) return;
@@ -563,6 +566,15 @@ private:
         }
     }
 
+    void RequestOpenCommentDialog() {
+        if (!webViewReady_) {
+            openCommentDialogRequested_ = true;
+            return;
+        }
+        openCommentDialogRequested_ = false;
+        PostWebViewJson(nlohmann::json{{"type", "open-comment-dialog"}}.dump());
+    }
+
     void ShowNotification(const std::wstring& title, const std::wstring& message, DWORD icon = NIIF_WARNING) {
         if (!trayIconRegistered_) return;
         NOTIFYICONDATAW notification{};
@@ -605,6 +617,8 @@ private:
     NOTIFYICONDATAW trayIconData_{};
     bool trayIconRegistered_ = false;
     bool sessionNotificationsRegistered_ = false;
+    bool webViewReady_ = false;
+    bool openCommentDialogRequested_ = false;
     bool idleWarningActive_ = false;
     bool screenLocked_ = false;
     std::string screenLockedAt_;
@@ -704,9 +718,9 @@ WINDOWPLACEMENT NativeWindowPlacement(const AppStore::WindowPlacement& storedPla
 } 
 
 int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int showCommand) {
-    std::optional<std::filesystem::path> databasePathOverride;
+    MyTasks::CommandLineOptions commandLineOptions;
     try {
-        databasePathOverride = DatabasePathOverrideFromCommandLine();
+        commandLineOptions = CommandLineOptionsFromProcess();
     } catch (const std::exception& error) {
         ShowStartupError(error.what());
         return 1;
@@ -718,12 +732,13 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int showCommand) {
         return 1;
     }
     if (GetLastError() == ERROR_ALREADY_EXISTS) {
-        if (databasePathOverride) {
+        if (commandLineOptions.databasePathOverride) {
             MessageBoxW(nullptr, L"mytasksが既に起動しています。指定したDBで起動するには、先に既存のウィンドウを閉じてください。", kWindowTitle, MB_OK | MB_ICONERROR);
             CloseHandle(singleInstance);
             return 1;
         }
-        BringExistingWindowToFront();
+        const HWND existingWindow = BringExistingWindowToFront();
+        if (commandLineOptions.addComment && existingWindow) PostMessageW(existingWindow, kOpenCommentDialogMessage, 0, 0);
         CloseHandle(singleInstance);
         return 0;
     }
@@ -744,8 +759,8 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int showCommand) {
 
     int exitCode = 0;
     try {
-        const std::filesystem::path databasePath = databasePathOverride
-            ? *databasePathOverride
+        const std::filesystem::path databasePath = commandLineOptions.databasePathOverride
+            ? *commandLineOptions.databasePathOverride
             : KnownFolderPath(FOLDERID_Profile) / L".config" / L"mytasks" / L"data.sqlite3";
         std::filesystem::create_directories(databasePath.parent_path());
         const auto webViewDataPath = KnownFolderPath(FOLDERID_LocalAppData) / L"mytasks" / L"webview2";
@@ -757,7 +772,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int showCommand) {
         HttpServer server(store, databasePath);
         if (!server.Start()) throw std::runtime_error("ループバックHTTPサーバーを開始できませんでした。");
 
-        Application application(server, webViewDataPath);
+        Application application(server, webViewDataPath, commandLineOptions.addComment);
         HWND window = CreateMainWindow(instance, application);
         if (!window) throw std::runtime_error("アプリケーションウィンドウを作成できませんでした。");
         if (!application.InitializeTrayIcon()) {

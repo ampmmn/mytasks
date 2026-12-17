@@ -2,12 +2,15 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import {
+  ADD_COMMENT_NO_ACTIVE_TASK_MESSAGE,
   createTaskComment,
   deleteTaskComment,
   formatTaskCommentTimestamp,
+  isOpenCommentDialogMessage,
   isTaskCommentShortcut,
   isValidTaskCommentText,
   normalizeTaskComments,
+  resolveAddCommentCommandAction,
   updateTaskComment,
 } from "../.test-build/comments.js";
 
@@ -84,4 +87,27 @@ test("対象コメントだけを削除する", () => {
 
 test("不正な日時は元の文字列をそのまま返す", () => {
   assert.equal(formatTaskCommentTimestamp("不正な日時"), "不正な日時");
+});
+
+test("コメント追加要求メッセージの種別を判定する", () => {
+  assert.equal(isOpenCommentDialogMessage({ type: "open-comment-dialog" }), true);
+  assert.equal(isOpenCommentDialogMessage({ type: "screen-lock" }), false);
+  assert.equal(isOpenCommentDialogMessage(null), false);
+  assert.equal(isOpenCommentDialogMessage("open-comment-dialog"), false);
+});
+
+test("コメント追加要求では作業中タスクがあれば入力欄を開き、なければ通知する", () => {
+  assert.deepEqual(resolveAddCommentCommandAction({ id: 7, isDeleted: false }), { type: "open", taskId: 7 });
+  assert.deepEqual(resolveAddCommentCommandAction({ id: 7, isDeleted: true }), {
+    type: "toast",
+    message: ADD_COMMENT_NO_ACTIVE_TASK_MESSAGE,
+  });
+  assert.deepEqual(resolveAddCommentCommandAction(null), {
+    type: "toast",
+    message: "コメント追加対象となる作業中タスクがありません",
+  });
+  assert.deepEqual(resolveAddCommentCommandAction(undefined), {
+    type: "toast",
+    message: ADD_COMMENT_NO_ACTIVE_TASK_MESSAGE,
+  });
 });

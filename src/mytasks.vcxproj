@@ -85,6 +85,7 @@
   </ItemDefinitionGroup>
   <ItemGroup>
     <ClCompile Include="main.cpp" />
+    <ClCompile Include="command_line.cpp" />
     <ClCompile Include="app_store.cpp" />
     <ClCompile Include="http_server.cpp" />
     <ClCompile Include="trigger_action.cpp" />
@@ -97,6 +98,7 @@
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="app_store.h" />
+    <ClInclude Include="command_line.h" />
     <ClInclude Include="http_server.h" />
     <ClInclude Include="trigger_action.h" />
     <ClInclude Include="external_editor.h" />

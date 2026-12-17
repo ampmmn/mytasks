@@ -9,7 +9,7 @@ import { useExternalNoteEditor } from "./useExternalNoteEditor";
 import { canShowNotePane, getNotePaneEscapeAction, isNotePaneNoteReadOnly, isNotePaneToggleKey, shouldCommitNotePane } from "./notePane";
 import { TaskNotePane } from "./TaskNotePane";
 import { TaskCommentDialog } from "./TaskCommentDialog";
-import { createTaskComment, deleteTaskComment, isTaskCommentShortcut, normalizeTaskComments, updateTaskComment, type TaskComment } from "./comments";
+import { createTaskComment, deleteTaskComment, isOpenCommentDialogMessage, isTaskCommentShortcut, normalizeTaskComments, resolveAddCommentCommandAction, updateTaskComment, type TaskComment } from "./comments";
 import "./appSettings.css";
 import { getWorkingTimeDifference } from "./breakSchedule";
 import "./dragReorder.css";
@@ -254,9 +254,12 @@ const postScreenLockNotification = (message: string) => {
   getWebViewHost()?.postMessage(JSON.stringify({ type: "screen-lock-notification", message }));
 };
 
+const postNotification = (title: string, message: string) => {
+  getWebViewHost()?.postMessage(JSON.stringify({ type: "show-notification", title, message }));
+};
+
 const postReminderNotification = (message: string) => {
-  const webview = (window as Window & { chrome?: { webview?: { postMessage: (message: string) => void } } }).chrome?.webview;
-  webview?.postMessage(JSON.stringify({ type: "show-notification", title: "リマインダー", message }));
+  postNotification("リマインダー", message);
 };
 
 function App() {
@@ -307,6 +310,7 @@ function App() {
   const [isRoutineLoadOpen, setIsRoutineLoadOpen] = useState(false);
   const [isDateJumpOpen, setIsDateJumpOpen] = useState(false);
   const [commentDialogTaskId, setCommentDialogTaskId] = useState<number | null>(null);
+  const [commentDialogRequestId, setCommentDialogRequestId] = useState(0);
   const [isTagManagerOpen, setIsTagManagerOpen] = useState(false);
   const [isProjectManagerOpen, setIsProjectManagerOpen] = useState(false);
   const [dialogFocus, setDialogFocus] = useState<TaskDialogFocus>("name");
@@ -329,6 +333,7 @@ function App() {
   const selectedRowRef = useRef<HTMLTableRowElement>(null);
   const scrollModeRef = useRef<"page-top" | null>(null);
   const pendingShortcutRef = useRef<{ key: "g" | "d" | "z" | "t"; timeout: number; suppressDouble?: boolean } | null>(null);
+  const lastHandledCommentDialogRequestRef = useRef(0);
   const persistenceAvailableRef = useRef(false);
   const taskEntitiesRef = useRef(taskEntities);
   const taskExecutionsRef = useRef(taskExecutions);
@@ -486,7 +491,11 @@ function App() {
     const webview = getWebViewHost();
     if (!webview?.addEventListener) return;
 
-    const handleScreenLockMessage = (event: MessageEvent) => {
+    const handleWebViewMessage = (event: MessageEvent) => {
+      if (isOpenCommentDialogMessage(event.data)) {
+        setCommentDialogRequestId((current) => current + 1);
+        return;
+      }
       const data = event.data as { type?: unknown; phase?: unknown; at?: unknown } | null;
       if (!data || data.type !== "screen-lock" || typeof data.phase !== "string" || typeof data.at !== "string") return;
       const phase = data.phase;
@@ -507,8 +516,9 @@ function App() {
       if (transition.notification) postScreenLockNotification(transition.notification);
     };
 
-    webview.addEventListener("message", handleScreenLockMessage);
-    return () => webview.removeEventListener?.("message", handleScreenLockMessage);
+    webview.addEventListener("message", handleWebViewMessage);
+    webview.postMessage(JSON.stringify({ type: "app-ready" }));
+    return () => webview.removeEventListener?.("message", handleWebViewMessage);
   }, []);
 
   useEffect(() => {
@@ -899,6 +909,16 @@ function App() {
     .sort((left, right) => (left.startedAt ?? "").localeCompare(right.startedAt ?? ""))
     .at(-1) ?? null, [taskExecutions]);
   const activeTask = activeExecution ? taskEntities[activeExecution.taskId] : null;
+  useEffect(() => {
+    if (commentDialogRequestId === 0 || !persistenceReady || lastHandledCommentDialogRequestRef.current === commentDialogRequestId) return;
+    lastHandledCommentDialogRequestRef.current = commentDialogRequestId;
+    const action = resolveAddCommentCommandAction(activeTask);
+    if (action.type === "open") {
+      setCommentDialogTaskId(action.taskId);
+    } else {
+      postNotification("mytasks", action.message);
+    }
+  }, [activeTask, commentDialogRequestId, persistenceReady]);
   const activeExecutionElapsedMinutes = (() => {
     if (!activeTask || activeTask.isDeleted || !activeExecution?.startedAt) return "—";
     const startedAtMilliseconds = Date.parse(activeExecution.startedAt);

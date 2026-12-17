@@ -1,4 +1,5 @@
 #include "app_store.h"
+#include "command_line.h"
 #include "external_editor.h"
 #include "http_server.h"
 #include "ime_focus.h"
@@ -1397,4 +1398,29 @@ TEST(ImeFocus, SelectTargetWindow) {
     const HWND mainWindow = reinterpret_cast<HWND>(0x2);
     EXPECT_EQ(MyTasks::ImeFocus::SelectImeTargetWindow(focusedWindow, mainWindow), focusedWindow);
     EXPECT_EQ(MyTasks::ImeFocus::SelectImeTargetWindow(nullptr, mainWindow), mainWindow);
+}
+
+TEST(CommandLine, ParseSupportedOptions) {
+    const auto defaults = MyTasks::ParseCommandLine({L"mytasks.exe"}, true);
+    EXPECT_FALSE(defaults.databasePathOverride.has_value());
+    EXPECT_FALSE(defaults.addComment);
+
+    const auto addComment = MyTasks::ParseCommandLine({L"mytasks.exe", L"--add-comment"}, false);
+    EXPECT_FALSE(addComment.databasePathOverride.has_value());
+    EXPECT_TRUE(addComment.addComment);
+
+    const auto databasePath = MyTasks::ParseCommandLine({L"mytasks.exe", L"--database-path", L"C:\\Temp\\mytasks\\data.sqlite3"}, true);
+    ASSERT_TRUE(databasePath.databasePathOverride.has_value());
+    EXPECT_EQ(*databasePath.databasePathOverride, std::filesystem::path(L"C:\\Temp\\mytasks\\data.sqlite3").lexically_normal());
+    EXPECT_FALSE(databasePath.addComment);
+}
+
+TEST(CommandLine, RejectInvalidOptions) {
+    EXPECT_THROW(MyTasks::ParseCommandLine({L"mytasks.exe", L"--unknown"}, true), std::runtime_error);
+    EXPECT_THROW(MyTasks::ParseCommandLine({L"mytasks.exe", L"--add-comment", L"--add-comment"}, true), std::runtime_error);
+    EXPECT_THROW(MyTasks::ParseCommandLine({L"mytasks.exe", L"--database-path", L"C:\\Temp\\a.sqlite3", L"--database-path", L"C:\\Temp\\b.sqlite3"}, true), std::runtime_error);
+    EXPECT_THROW(MyTasks::ParseCommandLine({L"mytasks.exe", L"--database-path"}, true), std::runtime_error);
+    EXPECT_THROW(MyTasks::ParseCommandLine({L"mytasks.exe", L"--database-path", L"relative.sqlite3"}, true), std::runtime_error);
+    EXPECT_THROW(MyTasks::ParseCommandLine({L"mytasks.exe", L"--database-path", L"C:\\Temp\\mytasks\\data.sqlite3"}, false), std::runtime_error);
+    EXPECT_THROW(MyTasks::ParseCommandLine({L"mytasks.exe", L"--add-comment", L"--database-path", L"C:\\Temp\\mytasks\\data.sqlite3"}, true), std::runtime_error);
 }
