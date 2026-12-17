@@ -8,8 +8,8 @@ import { HighlightedText } from "./HighlightedText";
 import {
   emptyNoteSearchFilters,
   filterNoteSearchResults,
-  getNoteSearchPreview,
-  localKeywordMatches,
+  getTaskSearchPreview,
+  localTaskKeywordMatches,
   shouldBlurNoteSearchKeywordOnEscape,
   validateNoteSearchFilters,
   type NoteSearchEstimateFilter,
@@ -89,7 +89,7 @@ export function SearchView({
   );
 
   const visiblePreviews = useMemo(
-    () => visibleResults?.map((candidate) => getNoteSearchPreview(candidate.task.note, searchedKeyword)) ?? null,
+    () => visibleResults?.map((candidate) => getTaskSearchPreview(candidate.task, searchedKeyword)) ?? null,
     [searchedKeyword, visibleResults],
   );
 
@@ -263,7 +263,7 @@ export function SearchView({
       if (isPersistentApplication) {
         taskIds = (await searchTaskNotes(keyword)).taskIds;
       } else {
-        taskIds = tasks.filter((task) => localKeywordMatches(task.note, keyword)).map((task) => task.id);
+        taskIds = tasks.filter((task) => localTaskKeywordMatches(task, keyword)).map((task) => task.id);
       }
 
       const next: NoteSearchResult[] = [];
@@ -281,7 +281,7 @@ export function SearchView({
       setSearchedKeyword(keyword);
       setCandidates(next);
     } catch (error) {
-      setSearchError(error instanceof Error ? error.message : "メモを検索できませんでした。");
+      setSearchError(error instanceof Error ? error.message : "タスクを検索できませんでした。");
       setCandidates(null);
       setSearchedKeyword("");
     } finally {
@@ -295,7 +295,7 @@ export function SearchView({
     return <>
       <span className="note-search-result-meta">
         <span className="note-search-result-id">ID {candidate.task.taskNumber ?? "—"}</span>
-        <strong>{candidate.task.name}</strong>
+        <strong><HighlightedText text={candidate.task.name} query={searchedKeyword} /></strong>
         <span>{candidate.assignedDate ?? "日付未割当"}</span>
         <span>{getProjectLabel(projects, candidate.task.projectId)}</span>
         {candidate.task.tags.map((tag) => <span className="tag" key={tag}>{tag}</span>)}
@@ -308,11 +308,11 @@ export function SearchView({
     </>;
   };
 
-  return <section className="note-search-page" aria-label="タスクメモ検索">
+  return <section className="note-search-page" aria-label="タスク検索">
     <div className="page-heading note-search-heading">
       <div className="heading-copy">
         <h1>検索</h1>
-        <p>タスクのメモを全文検索します。検索結果は j / k で選択でき、yキーで右側にタスク情報を表示します。ダブルクリックまたは e キーで読み取り専用の詳細を表示します。</p>
+        <p>タスク名・メモ・コメントを全文検索します。検索結果は j / k で選択でき、yキーで右側にタスク情報を表示します。ダブルクリックまたは e キーで読み取り専用の詳細を表示します。</p>
       </div>
     </div>
 
@@ -323,7 +323,7 @@ export function SearchView({
           ref={keywordInputRef}
           value={filters.keyword}
           onChange={(event) => updateFilters({ keyword: event.target.value })}
-          placeholder="メモに含まれる言葉を入力"
+          placeholder="タスク名・メモ・コメントに含まれる言葉を入力"
           maxLength={500}
           autoComplete="off"
         />
@@ -374,11 +374,11 @@ export function SearchView({
           <span>{visibleResults.length} 件</span>
         </div>
         {visibleResults.length === 0
-          ? <div className="note-search-empty"><strong>メモに一致するタスクはありません</strong><p>キーワードや検索条件を変更してください。</p></div>
+          ? <div className="note-search-empty"><strong>キーワードに一致するタスクはありません</strong><p>キーワードや検索条件を変更してください。</p></div>
           : <ul className="note-search-result-list">
             {visibleResults.map((candidate, index) => {
               const isSelected = candidate.task.id === selectedTaskId;
-              const preview = visiblePreviews?.[index] ?? "";
+              const preview = visiblePreviews?.[index] ?? { text: "", source: "none" as const };
               return <li key={candidate.task.id}>
                 <button
                   type="button"
@@ -392,7 +392,12 @@ export function SearchView({
                   onDoubleClick={() => onOpenTask(candidate.task.id)}
                 >
                   <span className="note-search-result-preview">
-                    {preview ? <HighlightedText text={preview} query={searchedKeyword} /> : "（メモなし）"}
+                    {preview.text
+                      ? <>
+                        {preview.source === "comment" && <span className="note-search-preview-label">コメント: </span>}
+                        <HighlightedText text={preview.text} query={searchedKeyword} />
+                      </>
+                      : "（メモ・コメントなし）"}
                   </span>
                   {renderResultDetails(candidate)}
                 </button>
@@ -401,7 +406,7 @@ export function SearchView({
           </ul>}
       </section>
       {isTaskInfoPaneOpen && selectedResult && <SearchTaskInfoPane
-        task={selectedResult.task}
+        task={{ ...selectedResult.task, comments: selectedResult.task.comments ?? [] }}
         assignedDate={selectedResult.assignedDate}
         executions={executions}
         keyword={searchedKeyword}

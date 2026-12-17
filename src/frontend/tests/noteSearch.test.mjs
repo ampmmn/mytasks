@@ -8,7 +8,9 @@ import {
   getNoteHighlightSegments,
   getNotePreview,
   getNoteSearchPreview,
+  getTaskSearchPreview,
   localKeywordMatches,
+  localTaskKeywordMatches,
   matchesNoteSearchFilters,
   shouldBlurNoteSearchKeywordOnEscape,
   validateNoteSearchFilters,
@@ -123,6 +125,42 @@ test("ローカル検索はASCII英数字の部分一致を大文字小文字を
   assert.equal(localKeywordMatches("HogeHogeKit2", "Kit2"), true);
   assert.equal(localKeywordMatches("HogeHogeKit2", "hOgEhOgEkIt"), true);
   assert.equal(localKeywordMatches("HogeHogeKit2", "Kit"), true);
+});
+
+test("ローカル検索はタスク名・メモ・コメントを横断して複数語ANDで検索する", () => {
+  const taskWithComments = {
+    ...task,
+    comments: [{ text: "追加のコメント" }, { text: "Second Comment" }],
+  };
+  assert.equal(localTaskKeywordMatches(taskWithComments, "設計タスク"), true);
+  assert.equal(localTaskKeywordMatches(taskWithComments, "追加"), true);
+  assert.equal(localTaskKeywordMatches(taskWithComments, "second"), true);
+  assert.equal(localTaskKeywordMatches(taskWithComments, "設計タスク second"), true);
+  assert.equal(localTaskKeywordMatches(taskWithComments, "会議 コメント"), true);
+  assert.equal(localTaskKeywordMatches(taskWithComments, "設計タスク 存在しない"), false);
+});
+
+test("検索結果の抜粋はメモに一致がなくコメントに一致があればコメントを表示する", () => {
+  const taskWithComments = {
+    ...task,
+    comments: [{ text: "コメントの一致箇所" }, { text: "別のコメント" }],
+  };
+  assert.deepEqual(getTaskSearchPreview(taskWithComments, "一致箇所"), {
+    text: "コメントの一致箇所",
+    source: "comment",
+  });
+  assert.deepEqual(getTaskSearchPreview(taskWithComments, "会議"), {
+    text: "会議の議事録をまとめる",
+    source: "note",
+  });
+  assert.deepEqual(getTaskSearchPreview({ ...task, note: "", comments: taskWithComments.comments }, "設計"), {
+    text: "コメントの一致箇所",
+    source: "comment",
+  });
+  assert.deepEqual(getTaskSearchPreview({ ...task, note: "", comments: [] }, "設計"), {
+    text: "",
+    source: "none",
+  });
 });
 
 test("期間・プロジェクト・タグで検索結果を絞り込む", () => {

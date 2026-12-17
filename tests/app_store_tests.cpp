@@ -678,7 +678,7 @@ void RunSchemaVersionTest() {
     const auto legacyExecutionDatabasePath = std::filesystem::temp_directory_path() / (L"mytasks-schema-v5-execution-test-" + std::to_wstring(uniqueSuffix) + L".sqlite3");
     const auto version7DatabasePath = std::filesystem::temp_directory_path() / (L"mytasks-schema-v7-test-" + std::to_wstring(uniqueSuffix) + L".sqlite3");
     const auto version12DatabasePath = std::filesystem::temp_directory_path() / (L"mytasks-schema-v12-settings-test-" + std::to_wstring(uniqueSuffix) + L".sqlite3");
-    const auto newerDatabasePath = std::filesystem::temp_directory_path() / (L"mytasks-schema-v20-test-" + std::to_wstring(uniqueSuffix) + L".sqlite3");
+    const auto newerDatabasePath = std::filesystem::temp_directory_path() / (L"mytasks-schema-v21-test-" + std::to_wstring(uniqueSuffix) + L".sqlite3");
     std::error_code ignored;
     std::filesystem::remove(initialDatabasePath, ignored);
     std::filesystem::remove(existingDatabasePath, ignored);
@@ -697,7 +697,9 @@ void RunSchemaVersionTest() {
         Expect(!store.LoadState().has_value(), "初期スキーマ移行後に存在しない状態が返されました。");
     }
     if (sqlite3_open16(initialDatabasePath.c_str(), &database) != SQLITE_OK) throw std::runtime_error("初期スキーマ移行後のDBを開けません。");
-    Expect(QueryInteger(database, "PRAGMA user_version;") == 19, "初期スキーマがバージョン19へ移行されていません。");
+    Expect(QueryInteger(database, "PRAGMA user_version;") == 20, "初期スキーマがバージョン20へ移行されていません。");
+    Expect(QueryInteger(database, "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'task_search_fts';") == 1, "初期スキーマにタスク検索用FTSテーブルがありません。");
+    Expect(QueryInteger(database, "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'task_notes_fts';") == 0, "初期スキーマに旧メモ検索FTSテーブルが残っています。");
     Expect(QueryInteger(database, "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'app_state';") == 1, "初期スキーマに状態テーブルがありません。");
     Expect(QueryInteger(database, "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'app_settings';") == 1, "初期スキーマに設定ストアテーブルがありません。");
     Expect(QueryInteger(database, "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'app_preferences';") == 0, "初期スキーマに旧設定テーブルが残っています。");
@@ -740,7 +742,7 @@ void RunSchemaVersionTest() {
         Expect(!store.LoadWindowPlacement().has_value(), "スキーマ移行前のDBにウィンドウ配置が存在しています。");
     }
     if (sqlite3_open16(existingDatabasePath.c_str(), &database) != SQLITE_OK) throw std::runtime_error("既存スキーマ移行後のDBを開けません。");
-    Expect(QueryInteger(database, "PRAGMA user_version;") == 19, "既存スキーマがバージョン19へ移行されていません。");
+    Expect(QueryInteger(database, "PRAGMA user_version;") == 20, "既存スキーマがバージョン20へ移行されていません。");
     Expect(QueryText(database, "SELECT snapshot_json FROM app_state WHERE id = 1;") == "{\"retained\":true}", "移行後に既存の状態JSONが変更されました。");
     Expect(QueryText(database, "SELECT name FROM workplaces WHERE id = 7;") == "Office", "スキーマ移行後に既存の作業場所が失われました。");
     Expect(QueryInteger(database, "SELECT marker_color IS NULL FROM workplaces WHERE id = 7;") == 1, "移行前の作業場所色が無印として初期化されていません。");
@@ -748,7 +750,7 @@ void RunSchemaVersionTest() {
     database = nullptr;
 
     if (sqlite3_open16(legacyExecutionDatabasePath.c_str(), &database) != SQLITE_OK) throw std::runtime_error("既存実行履歴テスト用DBを作成できません。");
-    ExecuteSql(database, "CREATE TABLE app_state(id INTEGER PRIMARY KEY CHECK (id = 1), snapshot_json TEXT NOT NULL, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP); INSERT INTO app_state(id, snapshot_json) VALUES(1, '{\"legacyExecution\":true}'); CREATE TABLE projects(id INTEGER PRIMARY KEY, name TEXT NOT NULL, description TEXT NOT NULL DEFAULT '', is_ended INTEGER NOT NULL DEFAULT 0); INSERT INTO projects(id, name) VALUES(9, 'Legacy project'); CREATE TABLE tasks(id INTEGER PRIMARY KEY, note TEXT NOT NULL DEFAULT ''); INSERT INTO tasks(id, note) VALUES(90, 'legacy note'); CREATE TABLE task_executions(id INTEGER PRIMARY KEY, task_id INTEGER NOT NULL, work_date TEXT NOT NULL, started_at TEXT, ended_at TEXT, result TEXT NOT NULL); INSERT INTO task_executions(id, task_id, work_date, started_at, ended_at, result) VALUES(900, 90, '2026-12-01', '2026-12-01T09:00:00.000Z', '2026-12-01T09:10:00.000Z', '中断'); PRAGMA user_version = 5;");
+    ExecuteSql(database, "CREATE TABLE app_state(id INTEGER PRIMARY KEY CHECK (id = 1), snapshot_json TEXT NOT NULL, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP); INSERT INTO app_state(id, snapshot_json) VALUES(1, '{\"legacyExecution\":true}'); CREATE TABLE projects(id INTEGER PRIMARY KEY, name TEXT NOT NULL, description TEXT NOT NULL DEFAULT '', is_ended INTEGER NOT NULL DEFAULT 0); INSERT INTO projects(id, name) VALUES(9, 'Legacy project'); CREATE TABLE tasks(id INTEGER PRIMARY KEY, name TEXT NOT NULL DEFAULT '', note TEXT NOT NULL DEFAULT ''); INSERT INTO tasks(id, name, note) VALUES(90, 'Legacy task', 'legacy note'); CREATE TABLE task_executions(id INTEGER PRIMARY KEY, task_id INTEGER NOT NULL, work_date TEXT NOT NULL, started_at TEXT, ended_at TEXT, result TEXT NOT NULL); INSERT INTO task_executions(id, task_id, work_date, started_at, ended_at, result) VALUES(900, 90, '2026-12-01', '2026-12-01T09:00:00.000Z', '2026-12-01T09:10:00.000Z', '中断'); PRAGMA user_version = 5;");
     sqlite3_close(database);
     database = nullptr;
     {
@@ -782,7 +784,7 @@ void RunSchemaVersionTest() {
         Expect(store.LoadState() == Json{{"v7", true}}, "スキーマv7からの移行でアプリ状態が変更されました。");
     }
     if (sqlite3_open16(version7DatabasePath.c_str(), &database) != SQLITE_OK) throw std::runtime_error("スキーマv7移行後のDBを開けません。");
-    Expect(QueryInteger(database, "PRAGMA user_version;") == 19, "スキーマv7がバージョン19へ移行されていません。");
+    Expect(QueryInteger(database, "PRAGMA user_version;") == 20, "スキーマv7がバージョン20へ移行されていません。");
     Expect(QueryText(database, "SELECT name FROM tasks WHERE id = 101;") == "Legacy task", "スキーマv7移行で既存タスクが失われました。");
     Expect(QueryText(database, "SELECT fixed_start_time FROM tasks WHERE id = 101;") == "09:30", "スキーマv7のタスク固定開始時刻が保持されていません。");
     Expect(QueryText(database, "SELECT fixed_start_time FROM routine_templates WHERE id = 401;") == "11:00", "スキーマv7のルーチン固定開始時刻が保持されていません。");
@@ -827,14 +829,14 @@ void RunSchemaVersionTest() {
         Expect(loadedState.has_value() && (*loadedState)["retained"] == true, "設定移行で既存スナップショットが失われました。");
     }
     if (sqlite3_open16(version12DatabasePath.c_str(), &database) != SQLITE_OK) throw std::runtime_error("スキーマv12移行後のDBを開けません。");
-    Expect(QueryInteger(database, "PRAGMA user_version;") == 19, "スキーマv12がバージョン19へ移行されていません。");
+    Expect(QueryInteger(database, "PRAGMA user_version;") == 20, "スキーマv12がバージョン20へ移行されていません。");
     Expect(QueryInteger(database, "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'app_preferences';") == 0, "設定移行後に旧設定テーブルが残っています。");
     Expect(QueryInteger(database, "SELECT COUNT(*) FROM app_settings;") == 5, "設定移行後の設定キー数が一致しません。");
     sqlite3_close(database);
     database = nullptr;
 
     if (sqlite3_open16(newerDatabasePath.c_str(), &database) != SQLITE_OK) throw std::runtime_error("将来スキーマテスト用DBを作成できません。");
-    ExecuteSql(database, "CREATE TABLE preserved_data(value TEXT NOT NULL); INSERT INTO preserved_data VALUES('preserved'); PRAGMA user_version = 20;");
+    ExecuteSql(database, "CREATE TABLE preserved_data(value TEXT NOT NULL); INSERT INTO preserved_data VALUES('preserved'); PRAGMA user_version = 21;");
     sqlite3_close(database);
     database = nullptr;
     bool newerVersionRejected = false;
@@ -845,7 +847,7 @@ void RunSchemaVersionTest() {
     }
     Expect(newerVersionRejected, "未対応の将来スキーマを拒否していません。");
     if (sqlite3_open16(newerDatabasePath.c_str(), &database) != SQLITE_OK) throw std::runtime_error("将来スキーマのDBを再確認できません。");
-    Expect(QueryInteger(database, "PRAGMA user_version;") == 20, "未対応の将来スキーマのバージョンが書き換わりました。");
+    Expect(QueryInteger(database, "PRAGMA user_version;") == 21, "未対応の将来スキーマのバージョンが書き換わりました。");
     Expect(QueryText(database, "SELECT value FROM preserved_data;") == "preserved", "未対応の将来スキーマのデータが変更されました。");
     sqlite3_close(database);
 
@@ -1074,8 +1076,14 @@ void RunNoteSearchTest() {
     Json state = CreateState();
     state["taskEntities"]["101"]["note"] = "会議の議事録をまとめる。設計メモ HogeHogeKit2";
     state["taskEntities"]["102"]["note"] = "SQLiteの設計と全文検索 note_value_123 設計ABC123テスト";
+    state["taskEntities"]["103"]["name"] = "削除済み専用タスク名";
     state["taskEntities"]["103"]["note"] = "削除済みの設計メモ";
     state["taskEntities"]["103"]["isDeleted"] = true;
+    state["taskEntities"]["104"]["name"] = "PartialName_Kit";
+    state["taskEntities"]["104"]["note"] = "名前とメモの横断検索メモ";
+    state["taskEntities"]["104"]["comments"] = Json::array({
+        Json{{"id", 1}, {"text", "コメント検索の対象語"}, {"createdAt", "2026-12-06T08:00:00.000Z"}},
+    });
     state["routines"][0]["note"] = "テンプレートのルーチンメモ";
     state["taskSets"][0]["tasks"][0]["note"] = "テンプレートのセットメモ";
 
@@ -1107,36 +1115,81 @@ void RunNoteSearchTest() {
         Expect(ContainsTaskId(store.SearchTaskNoteIds("C123テ"), 102), "ASCIIと日本語が混在する語の部分一致検索ができません。");
         Expect(store.SearchTaskNoteIds("存在しない語").empty(), "一致しないキーワードで検索結果が返されました。");
 
+        const auto nameOnly = store.SearchTaskNoteIds("PartialName_Kit");
+        Expect(nameOnly.size() == 1 && ContainsTaskId(nameOnly, 104), "タスク名の部分一致検索ができません。");
+        Expect(ContainsTaskId(store.SearchTaskNoteIds("partialname_kit"), 104), "タスク名の大文字小文字を無視した検索ができません。");
+        Expect(ContainsTaskId(store.SearchTaskNoteIds("Name_Kit"), 104), "タスク名の途中一致検索ができません。");
+        Expect(ContainsTaskId(store.SearchTaskNoteIds("対象語"), 104), "コメントの部分一致検索ができません。");
+        Expect(ContainsTaskId(store.SearchTaskNoteIds("PartialName_Kit 対象語"), 104), "タスク名とコメントをまたぐAND検索ができません。");
+        Expect(ContainsTaskId(store.SearchTaskNoteIds("PartialName_Kit 横断検索メモ"), 104), "タスク名とメモをまたぐAND検索ができません。");
+        Expect(!ContainsTaskId(store.SearchTaskNoteIds("専用タスク"), 103), "論理削除したタスク名が検索結果に含まれています。");
+        Expect(!ContainsTaskId(store.SearchTaskNoteIds("削除済み専用"), 103), "論理削除したタスクが検索結果に含まれています。");
+
         state["taskEntities"]["102"]["note"] = "検索対象を更新したメモ";
+        state["taskEntities"]["104"]["name"] = "名称更新テスト";
+        state["taskEntities"]["104"]["comments"] = Json::array({
+            Json{{"id", 1}, {"text", "コメント更新後テキスト"}, {"createdAt", "2026-12-06T08:00:00.000Z"}},
+        });
         store.SaveState(state);
         Expect(store.SearchTaskNoteIds("全文検索").empty(), "メモ更新後も古い索引が残っています。");
         Expect(ContainsTaskId(store.SearchTaskNoteIds("更新した"), 102), "メモ更新後の検索結果が反映されていません。");
+        Expect(store.SearchTaskNoteIds("PartialName_Kit").empty(), "タスク名更新後も古い索引が残っています。");
+        Expect(ContainsTaskId(store.SearchTaskNoteIds("名称更新"), 104), "タスク名更新後の検索結果が反映されていません。");
+        Expect(store.SearchTaskNoteIds("対象語").empty(), "コメント更新後も古い索引が残っています。");
+        Expect(ContainsTaskId(store.SearchTaskNoteIds("コメント更新後"), 104), "コメント更新後の検索結果が反映されていません。");
+
+        state["taskEntities"]["104"]["comments"] = Json::array();
+        store.SaveState(state);
+        Expect(store.SearchTaskNoteIds("コメント更新後").empty(), "コメント削除後も古い索引が残っています。");
+        Expect(ContainsTaskId(store.SearchTaskNoteIds("名称更新"), 104), "コメント削除後にタスク名の索引が失われています。");
+
+        state["taskEntities"]["104"]["comments"] = Json::array({
+            Json{{"id", 1}, {"text", "移行後も検索できるコメント"}, {"createdAt", "2026-12-06T08:00:00.000Z"}},
+        });
+        store.SaveState(state);
     }
 
     {
         sqlite3* database = nullptr;
-        if (sqlite3_open16(databasePath.c_str(), &database) != SQLITE_OK) throw std::runtime_error("メモ検索のv17移行テスト用DBを開けません。");
-        ExecuteSql(database, "DROP TRIGGER IF EXISTS task_notes_fts_ai; DROP TRIGGER IF EXISTS task_notes_fts_ad; DROP TRIGGER IF EXISTS task_notes_fts_au; DROP TABLE task_notes_fts; PRAGMA user_version = 17;");
+        if (sqlite3_open16(databasePath.c_str(), &database) != SQLITE_OK) throw std::runtime_error("タスク検索のv19移行テスト用DBを開けません。");
+        ExecuteSql(database,
+            "DROP TRIGGER IF EXISTS task_search_fts_ai; DROP TRIGGER IF EXISTS task_search_fts_ad; DROP TRIGGER IF EXISTS task_search_fts_au; "
+            "DROP TRIGGER IF EXISTS task_comments_search_fts_ai; DROP TRIGGER IF EXISTS task_comments_search_fts_ad; DROP TRIGGER IF EXISTS task_comments_search_fts_au; "
+            "DROP TABLE IF EXISTS task_search_fts; "
+            "CREATE VIRTUAL TABLE task_notes_fts USING fts5(note, content='tasks', content_rowid='id'); "
+            "CREATE TRIGGER task_notes_fts_ai AFTER INSERT ON tasks BEGIN INSERT INTO task_notes_fts(rowid, note) VALUES (new.id, new.note); END; "
+            "CREATE TRIGGER task_notes_fts_ad AFTER DELETE ON tasks BEGIN INSERT INTO task_notes_fts(task_notes_fts, rowid, note) VALUES ('delete', old.id, old.note); END; "
+            "CREATE TRIGGER task_notes_fts_au AFTER UPDATE ON tasks BEGIN INSERT INTO task_notes_fts(task_notes_fts, rowid, note) VALUES ('delete', old.id, old.note); INSERT INTO task_notes_fts(rowid, note) VALUES (new.id, new.note); END; "
+            "PRAGMA user_version = 19;");
         sqlite3_close(database);
     }
 
     {
         AppStore store(databasePath);
-        const auto migrated = store.SearchTaskNoteIds("HogeHogeKit");
-        Expect(migrated.size() == 1 && ContainsTaskId(migrated, 101), "スキーマv19移行時に既存メモの索引が再構築されていません。");
-        Expect(ContainsTaskId(store.SearchTaskNoteIds("更新した"), 102), "スキーマv19移行後の既存メモ検索ができません。");
+        Expect(ContainsTaskId(store.SearchTaskNoteIds("HogeHogeKit"), 101), "スキーマv20移行時に既存メモの索引が再構築されていません。");
+        Expect(ContainsTaskId(store.SearchTaskNoteIds("更新した"), 102), "スキーマv20移行後の既存メモ検索ができません。");
+        Expect(ContainsTaskId(store.SearchTaskNoteIds("名称更新"), 104), "スキーマv20移行時に既存タスク名の索引が再構築されていません。");
+        Expect(ContainsTaskId(store.SearchTaskNoteIds("移行後も検索できる"), 104), "スキーマv20移行時に既存コメントの索引が再構築されていません。");
     }
 
     {
         sqlite3* database = nullptr;
-        if (sqlite3_open16(databasePath.c_str(), &database) != SQLITE_OK) throw std::runtime_error("メモ検索の移行テスト用DBを開けません。");
-        ExecuteSql(database, "DROP TRIGGER IF EXISTS task_notes_fts_ai; DROP TRIGGER IF EXISTS task_notes_fts_ad; DROP TRIGGER IF EXISTS task_notes_fts_au; DROP TABLE task_notes_fts; DROP INDEX IF EXISTS idx_tasks_task_number; ALTER TABLE projects DROP COLUMN sort_order; ALTER TABLE tasks DROP COLUMN task_number; ALTER TABLE tasks DROP COLUMN url; ALTER TABLE routine_templates DROP COLUMN url; ALTER TABLE task_set_items DROP COLUMN url; PRAGMA user_version = 13;");
+        if (sqlite3_open16(databasePath.c_str(), &database) != SQLITE_OK) throw std::runtime_error("タスク検索の移行確認用DBを開けません。");
+        Expect(QueryInteger(database, "PRAGMA user_version;") == 20, "タスク検索の移行後にバージョン20になっていません。");
+        Expect(QueryInteger(database, "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'task_notes_fts';") == 0, "移行後に旧メモ検索FTSテーブルが残っています。");
+        ExecuteSql(database,
+            "DROP TRIGGER IF EXISTS task_search_fts_ai; DROP TRIGGER IF EXISTS task_search_fts_ad; DROP TRIGGER IF EXISTS task_search_fts_au; "
+            "DROP TRIGGER IF EXISTS task_comments_search_fts_ai; DROP TRIGGER IF EXISTS task_comments_search_fts_ad; DROP TRIGGER IF EXISTS task_comments_search_fts_au; "
+            "DROP TABLE IF EXISTS task_search_fts; "
+            "DROP INDEX IF EXISTS idx_tasks_task_number; ALTER TABLE projects DROP COLUMN sort_order; ALTER TABLE tasks DROP COLUMN task_number; ALTER TABLE tasks DROP COLUMN url; ALTER TABLE routine_templates DROP COLUMN url; ALTER TABLE task_set_items DROP COLUMN url; PRAGMA user_version = 13;");
         sqlite3_close(database);
     }
 
     {
         AppStore store(databasePath);
-        Expect(ContainsTaskId(store.SearchTaskNoteIds("更新した"), 102), "スキーマv14移行時に既存メモの索引が再構築されていません。");
+        Expect(ContainsTaskId(store.SearchTaskNoteIds("更新した"), 102), "スキーマv13移行時に既存メモの索引が再構築されていません。");
+        Expect(ContainsTaskId(store.SearchTaskNoteIds("名称更新"), 104), "スキーマv13移行時に既存タスク名の索引が再構築されていません。");
+        Expect(ContainsTaskId(store.SearchTaskNoteIds("移行後も検索できる"), 104), "スキーマv13移行時に既存コメントの索引が再構築されていません。");
     }
 
     std::filesystem::remove(databasePath, ignored);

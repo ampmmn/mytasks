@@ -14,6 +14,7 @@ export type NoteSearchTaskLike = {
   taskNumber?: number;
   name: string;
   note: string;
+  comments?: readonly { text: string }[];
   projectId: number;
   tags: string[];
   estimate: number;
@@ -71,6 +72,16 @@ export function getNoteSearchKeywordTerms(keyword: string): string[] {
 export function localKeywordMatches(note: string, keyword: string): boolean {
   const normalizedNote = note.toLowerCase();
   return getNoteSearchKeywordTerms(keyword).every((term) => normalizedNote.includes(term.toLowerCase()));
+}
+
+// タスク名・メモ・コメントのいずれかに各キーワード語が含まれるかを判定する。
+export function localTaskKeywordMatches(task: NoteSearchTaskLike, keyword: string): boolean {
+  const fields = [task.name, task.note, ...(task.comments ?? []).map((comment) => comment.text)];
+  const normalizedFields = fields.map((field) => field.toLowerCase());
+  return getNoteSearchKeywordTerms(keyword).every((term) => {
+    const normalizedTerm = term.toLowerCase();
+    return normalizedFields.some((field) => field.includes(normalizedTerm));
+  });
 }
 
 function getNotePreviewLines(note: string): string[] {
@@ -221,6 +232,37 @@ export function getNoteSearchPreview(note: string, keyword: string, maxLines = 3
   const hasOmittedCharactersBefore = windowStart > 0;
   const hasOmittedCharactersAfter = windowEnd < characters.length;
   return `${hasOmittedLinesBefore || hasOmittedCharactersBefore ? "…" : ""}${characters.slice(windowStart, windowEnd).join("")}${hasOmittedLinesAfter || hasOmittedCharactersAfter ? "…" : ""}`;
+}
+
+export type TaskSearchPreview = {
+  text: string;
+  source: "note" | "comment" | "none";
+};
+
+// 検索結果の抜粋として、メモの一致箇所、コメントの一致箇所、従来のメモ冒頭の順に選ぶ。
+export function getTaskSearchPreview(
+  task: NoteSearchTaskLike,
+  keyword: string,
+  maxLines = 3,
+  maxCharacters = 300,
+): TaskSearchPreview {
+  const note = task.note.trim().length > 0 ? task.note : "";
+  if (note && getNoteHighlightRanges(note, keyword).length > 0) {
+    return { text: getNoteSearchPreview(note, keyword, maxLines, maxCharacters), source: "note" };
+  }
+  const comments = (task.comments ?? []).filter((comment) => comment.text.trim().length > 0);
+  for (const comment of comments) {
+    if (getNoteHighlightRanges(comment.text, keyword).length > 0) {
+      return { text: getNoteSearchPreview(comment.text, keyword, maxLines, maxCharacters), source: "comment" };
+    }
+  }
+  if (note) {
+    return { text: getNotePreview(note, maxLines, maxCharacters), source: "note" };
+  }
+  if (comments.length > 0) {
+    return { text: getNotePreview(comments[0].text, maxLines, maxCharacters), source: "comment" };
+  }
+  return { text: "", source: "none" };
 }
 
 export function matchesNoteSearchFilters(candidate: NoteSearchCandidate, filters: NoteSearchFilters): boolean {

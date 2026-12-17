@@ -75,6 +75,7 @@
 - タスク一覧のタスク名2行目にトリガー種別バッジ（`着手時: URL` / `着手時: コマンド`）を表示し、着手・再開時にバッジを約0.7秒発光させて実行開始を視覚通知する。着手ボタンのツールチップにも実行種別を表示する。
 - タスク編集とセット内タスク編集のダイアログを「基本設定」「トリガーアクション」のタブに分割した。固定高さとタブ内スクロールにより、トリガー種別の切替で下部項目が移動せず、コマンド設定時も1920x1080の画面に収まる。
 - Issue #66として、タスクメモの全文検索を追加した。SQLite FTS5に日本語2文字単位の独自トークナイザ`note_bigram`を登録し、`POST /api/tasks/note-search`でBM25順のタスクIDを返す。スキーマをv14へ更新し、`task_notes_fts`と同期トリガー、既存メモの移行時再構築を追加した。左メニューのバックログの下と`gf`で検索画面を開き、キーワード・期間・プロジェクト・タグ・見積予実で絞り込み、メモ冒頭2〜3行を表示する。検索欄のEscでフォーカスを外せる。検索結果からは既存の読み取り専用タスク詳細を開く。バックエンドgtest 19件（Debug／Release）、フロントエンドテスト142件、Debug／Releaseアプリのビルドに成功した。
+- Issue #92として、検索対象にタスク名とコメントを追加した。スキーマをv20へ更新し、独立型FTS5テーブル`task_search_fts`（タスク名・メモ・コメント）とタスク／コメント同期トリガーを追加した。旧`task_notes_fts`は削除し、既存データから索引を再構築する。検索結果の抜粋はメモ一致を優先し、メモに一致がなければコメント一致を表示する。タスク名・コメントもハイライトし、タスク情報欄にコメントを表示する。バックエンドgtest 26件（Debug／Release）、フロントエンドテスト285件の実行に成功した。
 
 ## 主要ファイル
 
@@ -84,9 +85,9 @@
 - `src/http_server.h`, `src/http_server.cpp`: ループバックHTTPサーバー、埋め込み資源配信、状態API。
 - `src/app_store.h`, `src/app_store.cpp`: SQLiteスキーマ、状態の保存、正規化テーブルとの同期。
 - `src/trigger_action.h`, `src/trigger_action.cpp`: トリガーアクションの検証・クォート・実行（URL起動／コマンド起動）。
-- `src/note_search.h`, `src/note_search.cpp`: タスクメモ検索用FTS5トークナイザとMATCHクエリ生成。
+- `src/note_search.h`, `src/note_search.cpp`: タスク全文検索用FTS5トークナイザとMATCHクエリ生成。
 - `src/frontend/src/App.tsx`: メイン画面、各機能の状態と永続化接続。
-- `src/frontend/src/SearchView.tsx`, `src/frontend/src/noteSearch.ts`: メモ検索画面と検索条件・表示の純粋関数。
+- `src/frontend/src/SearchView.tsx`, `src/frontend/src/noteSearch.ts`: タスク検索画面と検索条件・表示の純粋関数。
 - `src/frontend/src/TriggerActionField.tsx`, `src/frontend/src/triggerAction.ts`: トリガーアクションの入力UIと検証・正規化。
 - `src/frontend/src/TaskDialogTabBar.tsx`, `src/frontend/src/taskDialogTabs.ts`: タスク編集・セット内タスク編集の「基本設定」「トリガーアクション」タブUIとキーボード操作。
 - `src/frontend/src/api.ts`: フロントエンドからローカルサーバーへのAPI。

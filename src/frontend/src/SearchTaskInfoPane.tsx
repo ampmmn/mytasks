@@ -8,6 +8,7 @@ type SearchTaskInfoPaneProps = {
     taskNumber?: number;
     name: string;
     note: string;
+    comments?: readonly { text: string }[];
     estimate: number;
   };
   assignedDate: string | null;
@@ -36,6 +37,7 @@ export function SearchTaskInfoPane({
 }: SearchTaskInfoPaneProps) {
   const { status, completedDate } = getSearchTaskStatusInfo(task.id, assignedDate, executions);
   const noteLabelId = useId();
+  const commentsLabelId = useId();
 
   return <aside ref={paneRef} className="task-panel search-task-info-pane" aria-label="タスク情報" tabIndex={-1}>
     <div className="task-panel-heading search-task-info-heading">
@@ -50,7 +52,7 @@ export function SearchTaskInfoPane({
         </div>
         <div className="search-task-info-row">
           <dt>タスク名</dt>
-          <dd title={task.name}>{task.name}</dd>
+          <dd title={task.name}><HighlightedText text={task.name} query={keyword} /></dd>
         </div>
         <div className="search-task-info-row">
           <dt>見積時間</dt>
@@ -80,6 +82,19 @@ export function SearchTaskInfoPane({
             : <span className="search-task-info-note-placeholder" aria-hidden="true">（メモなし）</span>}
         </div>
       </div>
+      {task.comments && task.comments.length > 0 && <div className="search-task-info-comments">
+        <span id={commentsLabelId} className="search-task-info-note-label">コメント（読み取り専用）</span>
+        <div
+          className="search-task-info-comments-content"
+          role="list"
+          aria-labelledby={commentsLabelId}
+          tabIndex={0}
+        >
+          {task.comments.map((comment, index) => <div className="search-task-info-comment" role="listitem" key={index}>
+            <HighlightedText text={comment.text} query={keyword} />
+          </div>)}
+        </div>
+      </div>}
     </div>
   </aside>;
 }

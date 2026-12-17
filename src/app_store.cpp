@@ -283,7 +283,7 @@ void AppStore::InitializeSchema() {
     }
     const int schemaVersion = sqlite3_column_int(versionStatement, 0);
     sqlite3_finalize(versionStatement);
-    if (schemaVersion > 19) {
+    if (schemaVersion > 20) {
         throw std::runtime_error("このデータベースのスキーマバージョンには対応していません。");
     }
 
@@ -450,21 +450,51 @@ void AppStore::InitializeSchema() {
             started_at TEXT NOT NULL,
             ended_at TEXT
         );
-        CREATE VIRTUAL TABLE IF NOT EXISTS task_notes_fts USING fts5(
+        CREATE VIRTUAL TABLE IF NOT EXISTS task_search_fts USING fts5(
+            name,
             note,
-            content='tasks',
-            content_rowid='id',
+            comments,
             tokenize='note_bigram'
         );
-        CREATE TRIGGER IF NOT EXISTS task_notes_fts_ai AFTER INSERT ON tasks BEGIN
-            INSERT INTO task_notes_fts(rowid, note) VALUES (new.id, new.note);
+        CREATE TRIGGER IF NOT EXISTS task_search_fts_ai AFTER INSERT ON tasks BEGIN
+            INSERT INTO task_search_fts(rowid, name, note, comments)
+            VALUES (
+                new.id,
+                new.name,
+                new.note,
+                COALESCE((SELECT group_concat(text, char(10)) FROM task_comments WHERE task_id = new.id), '')
+            );
         END;
-        CREATE TRIGGER IF NOT EXISTS task_notes_fts_ad AFTER DELETE ON tasks BEGIN
-            INSERT INTO task_notes_fts(task_notes_fts, rowid, note) VALUES ('delete', old.id, old.note);
+        CREATE TRIGGER IF NOT EXISTS task_search_fts_ad AFTER DELETE ON tasks BEGIN
+            DELETE FROM task_search_fts WHERE rowid = old.id;
         END;
-        CREATE TRIGGER IF NOT EXISTS task_notes_fts_au AFTER UPDATE ON tasks BEGIN
-            INSERT INTO task_notes_fts(task_notes_fts, rowid, note) VALUES ('delete', old.id, old.note);
-            INSERT INTO task_notes_fts(rowid, note) VALUES (new.id, new.note);
+        CREATE TRIGGER IF NOT EXISTS task_search_fts_au AFTER UPDATE ON tasks BEGIN
+            DELETE FROM task_search_fts WHERE rowid = old.id;
+            INSERT INTO task_search_fts(rowid, name, note, comments)
+            VALUES (
+                new.id,
+                new.name,
+                new.note,
+                COALESCE((SELECT group_concat(text, char(10)) FROM task_comments WHERE task_id = new.id), '')
+            );
+        END;
+        CREATE TRIGGER IF NOT EXISTS task_comments_search_fts_ai AFTER INSERT ON task_comments BEGIN
+            UPDATE task_search_fts
+            SET comments = COALESCE((SELECT group_concat(text, char(10)) FROM task_comments WHERE task_id = new.task_id), '')
+            WHERE rowid = new.task_id;
+        END;
+        CREATE TRIGGER IF NOT EXISTS task_comments_search_fts_ad AFTER DELETE ON task_comments BEGIN
+            UPDATE task_search_fts
+            SET comments = COALESCE((SELECT group_concat(text, char(10)) FROM task_comments WHERE task_id = old.task_id), '')
+            WHERE rowid = old.task_id;
+        END;
+        CREATE TRIGGER IF NOT EXISTS task_comments_search_fts_au AFTER UPDATE ON task_comments BEGIN
+            UPDATE task_search_fts
+            SET comments = COALESCE((SELECT group_concat(text, char(10)) FROM task_comments WHERE task_id = old.task_id), '')
+            WHERE rowid = old.task_id;
+            UPDATE task_search_fts
+            SET comments = COALESCE((SELECT group_concat(text, char(10)) FROM task_comments WHERE task_id = new.task_id), '')
+            WHERE rowid = new.task_id;
         END;
         CREATE INDEX IF NOT EXISTS idx_task_executions_task_date ON task_executions(task_id, work_date);
         CREATE INDEX IF NOT EXISTS idx_task_deferrals_task_dates ON task_deferrals(task_id, from_date, to_date);
@@ -503,9 +533,6 @@ void AppStore::InitializeSchema() {
         if (schemaVersion < 13) {
             MigrateLegacyPreferences(database_);
         }
-        if (schemaVersion < 14) {
-            Execute("INSERT INTO task_notes_fts(task_notes_fts) VALUES('rebuild');");
-        }
         if (schemaVersion < 15) {
             Execute("ALTER TABLE projects ADD COLUMN sort_order INTEGER NOT NULL DEFAULT 0;");
         }
@@ -521,10 +548,12 @@ void AppStore::InitializeSchema() {
         if (schemaVersion < 18) {
             Execute("CREATE TABLE IF NOT EXISTS task_comments (task_id INTEGER NOT NULL REFERENCES tasks(id), id INTEGER NOT NULL CHECK (id > 0), text TEXT NOT NULL, created_at TEXT NOT NULL, PRIMARY KEY (task_id, id));");
         }
-        if (schemaVersion < 19) {
-            Execute("INSERT INTO task_notes_fts(task_notes_fts) VALUES('rebuild');");
+        if (schemaVersion < 20) {
+            Execute("DROP TRIGGER IF EXISTS task_notes_fts_ai; DROP TRIGGER IF EXISTS task_notes_fts_ad; DROP TRIGGER IF EXISTS task_notes_fts_au; DROP TABLE IF EXISTS task_notes_fts;");
+            Execute("DELETE FROM task_search_fts;");
+            Execute("INSERT INTO task_search_fts(rowid, name, note, comments) SELECT t.id, t.name, t.note, COALESCE((SELECT group_concat(text, char(10)) FROM task_comments WHERE task_id = t.id), '') FROM tasks t;");
         }
-        Execute("PRAGMA user_version = 19;");
+        Execute("PRAGMA user_version = 20;");
         Execute("COMMIT;");
     } catch (...) {
         try { Execute("ROLLBACK;"); } catch (...) {}
@@ -588,9 +617,9 @@ std::vector<std::int64_t> AppStore::SearchTaskNoteIds(const std::string& keyword
     sqlite3_stmt* statement = nullptr;
     if (sqlite3_prepare_v2(
             database_,
-            "SELECT t.id FROM task_notes_fts JOIN tasks t ON t.id = task_notes_fts.rowid "
-            "WHERE task_notes_fts MATCH ?1 AND t.is_deleted = 0 "
-            "ORDER BY bm25(task_notes_fts), t.id LIMIT 5000;",
+            "SELECT t.id FROM task_search_fts JOIN tasks t ON t.id = task_search_fts.rowid "
+            "WHERE task_search_fts MATCH ?1 AND t.is_deleted = 0 "
+            "ORDER BY bm25(task_search_fts), t.id LIMIT 5000;",
             -1,
             &statement,
             nullptr) != SQLITE_OK) {
