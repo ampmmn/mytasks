@@ -1,5 +1,7 @@
 import { useState, type FormEvent } from "react";
+import { splitCommentLinks } from "./commentLinks";
 import { formatTaskCommentTimestamp, isValidTaskCommentText, type TaskComment } from "./comments";
+import { openExternalUrl } from "./externalUrl";
 
 type TaskCommentSectionProps = {
   comments: readonly TaskComment[];
@@ -69,7 +71,11 @@ export function TaskCommentSection({ comments, readOnly, onUpdate, onDelete }: T
                   <button type="submit" className="primary-button" disabled={!isValidTaskCommentText(editingText)}>保存</button>
                 </div>
               </form>
-              : <p className="task-comment-text">{comment.text}</p>}
+              : <p className="task-comment-text">
+                {splitCommentLinks(comment.text).map((segment, index) => segment.type === "link"
+                  ? <a key={index} href={segment.url} onClick={(event) => openExternalUrl(event, segment.url)}>{segment.text}</a>
+                  : <span key={index}>{segment.text}</span>)}
+              </p>}
           </li>;
         })}
       </ol>}

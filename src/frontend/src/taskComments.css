@@ -122,6 +122,17 @@
   overflow-wrap: anywhere;
 }
 
+.task-comment-text a {
+  color: #5d4bc7;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.task-comment-text a:focus-visible {
+  outline: 2px solid #7863e8;
+  outline-offset: 2px;
+}
+
 .task-comment-edit-form {
   display: grid;
   gap: 6px;
