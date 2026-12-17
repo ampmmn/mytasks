@@ -61,10 +61,10 @@ test("検索結果のキー操作を判定する", () => {
   assert.equal(getSearchResultAction("x", false), null);
 });
 
-test("検索画面のEsc操作は検索欄とタスク情報欄で一覧へ戻り、一覧ではペインを閉じる", () => {
-  assert.equal(getSearchEscapeAction(true, true, false), "focus-results");
+test("検索画面のEsc操作は検索欄のフォーカスを外し、タスク情報欄では一覧へ戻り、一覧ではペインを閉じる", () => {
+  assert.equal(getSearchEscapeAction(true, true, false), "blur-keyword");
   assert.equal(getSearchEscapeAction(true, false, true), "focus-results");
   assert.equal(getSearchEscapeAction(true, false, false), "close-pane");
-  assert.equal(getSearchEscapeAction(false, true, false), "focus-results");
+  assert.equal(getSearchEscapeAction(false, true, false), "blur-keyword");
   assert.equal(getSearchEscapeAction(false, false, false), null);
 });

@@ -147,6 +147,11 @@ export function SearchView({
         clearPendingG();
         if (isModalOpen) return;
         const escapeAction = getSearchEscapeAction(isTaskInfoPaneOpen, isKeywordFocused, isPaneFocused);
+        if (escapeAction === "blur-keyword") {
+          event.preventDefault();
+          keywordInputRef.current?.blur();
+          return;
+        }
         if (escapeAction === "focus-results") {
           event.preventDefault();
           resultsRef.current?.focus();

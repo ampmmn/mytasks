@@ -60,7 +60,7 @@ export function getSearchResultAction(key: string, shiftKey: boolean): SearchRes
   return null;
 }
 
-export type SearchEscapeAction = "focus-results" | "close-pane";
+export type SearchEscapeAction = "blur-keyword" | "focus-results" | "close-pane";
 
 // 検索画面のEscキーで実行する操作を返す。
 export function getSearchEscapeAction(
@@ -68,7 +68,8 @@ export function getSearchEscapeAction(
   keywordFocused: boolean,
   paneFocused: boolean,
 ): SearchEscapeAction | null {
-  if (keywordFocused || paneFocused) return "focus-results";
+  if (keywordFocused) return "blur-keyword";
+  if (paneFocused) return "focus-results";
   if (paneOpen) return "close-pane";
   return null;
 }
