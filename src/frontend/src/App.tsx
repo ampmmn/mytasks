@@ -35,8 +35,9 @@ import { shouldHideCompletedTasks } from "./taskFilters";
 import { getTaskListEmptyStateMessage } from "./taskListEmptyState";
 import { getNextTaskIdAfterDelete } from "./taskSelection";
 import { allocateTaskNumbers, normalizeTaskNumbers } from "./taskNumber";
-import { canChangeDateWithShortcut, getInsertPositionForShortcut, getMenuViewForShortcut, isHideCompletedToggleShortcut, isOpenTaskUrlShortcut, primaryNavigationItems, shouldDelegateBacklogShortcut, shouldMoveReportToToday, shouldResetDateToToday, type MenuView } from "./viewShortcuts";
+import { canChangeDateWithShortcut, getInsertPositionForShortcut, getMenuViewForShortcut, isHideCompletedToggleShortcut, isOpenTaskUrlShortcut, primaryNavigationItems, shouldDelegateBacklogShortcut, shouldMoveReportToToday, shouldResetDateToToday } from "./viewShortcuts";
 import { getEstimateHistoryCandidates, type EstimateHistoryCandidate } from "./estimateHistory";
+import { getPrimaryNavigationCounts } from "./primaryNavigation";
 import { getTaskProgressRatio, getTaskProgressState } from "./taskProgress";
 import { EstimateHistoryProvider } from "./estimateHistoryContext";
 import { TriggerActionField } from "./TriggerActionField";
@@ -1998,13 +1999,11 @@ function App() {
     ...tagSettings.filter((tag) => !tag.isDeleted).map((tag) => tag.name),
   ])).sort((left, right) => left.localeCompare(right, "ja"));
   const activeTags = allTags.filter((tag) => !isDeletedTag(tag));
-  const primaryNavigationCounts: Partial<Record<MenuView, number>> = {
-    "今日のタスク": tasks.length - completedCount,
-    "バックログ": getActiveBacklogBuckets(backlogBuckets).length,
-    "ルーチンタスク": routines.length,
-    "タスクセット": taskSets.length,
-    "ごみ箱": trashTasks.length,
-  };
+  const primaryNavigationCounts = getPrimaryNavigationCounts({
+    todayTasks: tasks.length - completedCount,
+    backlog: getActiveBacklogBuckets(backlogBuckets).length,
+    trash: trashTasks.length,
+  });
   const displayedTags = sidebarTags.filter((tag) => activeTags.includes(tag));
   const toggleSidebarTag = (tag: string) => {
     const isDisplayed = sidebarTags.includes(tag);
