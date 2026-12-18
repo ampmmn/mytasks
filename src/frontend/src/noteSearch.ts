@@ -2,11 +2,24 @@ export type NoteSearchEstimateFilter = "any" | "over" | "under";
 
 export type NoteSearchFilters = {
   keyword: string;
-  fromDate: string;
-  toDate: string;
   projectId: number | null;
   tag: string | null;
   estimate: NoteSearchEstimateFilter;
+};
+
+export type NoteSearchTimelineRange = {
+  fromDate: string;
+  toDate: string;
+};
+
+export type NoteSearchTimelineMarkerProject = {
+  projectId: number;
+  taskCount: number;
+};
+
+export type NoteSearchTimelineDateMarker = {
+  date: string;
+  projects: NoteSearchTimelineMarkerProject[];
 };
 
 export type NoteSearchTaskLike = {
@@ -42,12 +55,40 @@ export type NoteSearchHighlightSegment = {
 
 export const emptyNoteSearchFilters: NoteSearchFilters = {
   keyword: "",
-  fromDate: "",
-  toDate: "",
   projectId: null,
   tag: null,
   estimate: "any",
 };
+
+const NOTE_SEARCH_DAY_MILLISECONDS = 86_400_000;
+
+// 日付キーをUTC基準の日番号に変換する。不正な日付はnullを返す。
+function parseDateKeyToDayNumber(dateKey: string): number | null {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dateKey);
+  if (!match) return null;
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  const milliseconds = Date.UTC(year, month - 1, day);
+  const date = new Date(milliseconds);
+  if (
+    date.getUTCFullYear() !== year
+    || date.getUTCMonth() !== month - 1
+    || date.getUTCDate() !== day
+  ) {
+    return null;
+  }
+  return Math.floor(milliseconds / NOTE_SEARCH_DAY_MILLISECONDS);
+}
+
+// UTC基準の日番号をyyyy-mm-dd形式の日付キーに変換する。
+function formatDayNumberToDateKey(dayNumber: number): string {
+  const date = new Date(dayNumber * NOTE_SEARCH_DAY_MILLISECONDS);
+  const year = String(date.getUTCFullYear()).padStart(4, "0");
+  const month = String(date.getUTCMonth() + 1).padStart(2, "0");
+  const day = String(date.getUTCDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+}
 
 // IME変換中のEscapeは変換取消に使うため、フォーカス解除の対象外とする。
 export function shouldBlurNoteSearchKeywordOnEscape(key: string, isComposing: boolean): boolean {
@@ -56,9 +97,6 @@ export function shouldBlurNoteSearchKeywordOnEscape(key: string, isComposing: bo
 
 export function validateNoteSearchFilters(filters: NoteSearchFilters): string | null {
   if (filters.keyword.trim().length === 0) return "キーワードを入力してください。";
-  if (filters.fromDate && filters.toDate && filters.fromDate > filters.toDate) {
-    return "期間の開始日は終了日以前にしてください。";
-  }
   return null;
 }
 
@@ -265,12 +303,117 @@ export function getTaskSearchPreview(
   return { text: "", source: "none" };
 }
 
-export function matchesNoteSearchFilters(candidate: NoteSearchCandidate, filters: NoteSearchFilters): boolean {
-  if (filters.fromDate || filters.toDate) {
-    if (!candidate.assignedDate) return false;
-    if (filters.fromDate && candidate.assignedDate < filters.fromDate) return false;
-    if (filters.toDate && candidate.assignedDate > filters.toDate) return false;
+// 検索結果に含まれる割当日の最小日・最大日を求める。日付未割当は対象外とする。
+export function getNoteSearchDateBounds(results: readonly NoteSearchCandidate[]): NoteSearchTimelineRange | null {
+  let minDate: string | null = null;
+  let maxDate: string | null = null;
+  for (const result of results) {
+    const assignedDate = result.assignedDate;
+    if (!assignedDate || parseDateKeyToDayNumber(assignedDate) === null) continue;
+    if (minDate === null || assignedDate < minDate) minDate = assignedDate;
+    if (maxDate === null || assignedDate > maxDate) maxDate = assignedDate;
   }
+  if (minDate === null || maxDate === null) return null;
+  return { fromDate: minDate, toDate: maxDate };
+}
+
+// 検索結果を日付・プロジェクト単位で集計し、タイムライン表示用のマーカーを返す。
+export function getNoteSearchTimelineDateMarkers(
+  results: readonly NoteSearchCandidate[],
+): NoteSearchTimelineDateMarker[] {
+  const countsByDate = new Map<string, Map<number, number>>();
+  for (const result of results) {
+    const assignedDate = result.assignedDate;
+    if (!assignedDate || parseDateKeyToDayNumber(assignedDate) === null) continue;
+    let countsByProject = countsByDate.get(assignedDate);
+    if (!countsByProject) {
+      countsByProject = new Map<number, number>();
+      countsByDate.set(assignedDate, countsByProject);
+    }
+    const projectId = result.task.projectId;
+    countsByProject.set(projectId, (countsByProject.get(projectId) ?? 0) + 1);
+  }
+
+  return [...countsByDate.entries()]
+    .sort(([leftDate], [rightDate]) => leftDate.localeCompare(rightDate))
+    .map(([date, countsByProject]) => ({
+      date,
+      projects: [...countsByProject.entries()]
+        .sort(([leftProjectId], [rightProjectId]) => leftProjectId - rightProjectId)
+        .map(([projectId, taskCount]) => ({ projectId, taskCount })),
+    }));
+}
+
+// 日付キーを0〜1のタイムライン位置に変換する。
+export function getNoteSearchTimelinePosition(dateKey: string, bounds: NoteSearchTimelineRange): number {
+  const dayNumber = parseDateKeyToDayNumber(dateKey);
+  const minDay = parseDateKeyToDayNumber(bounds.fromDate);
+  const maxDay = parseDateKeyToDayNumber(bounds.toDate);
+  if (dayNumber === null || minDay === null || maxDay === null || maxDay <= minDay) return 0;
+  const clampedDay = Math.max(minDay, Math.min(maxDay, dayNumber));
+  return (clampedDay - minDay) / (maxDay - minDay);
+}
+
+// 0〜1のタイムライン位置に最も近い日付を返す。
+export function getNoteSearchTimelineDateAtPosition(position: number, bounds: NoteSearchTimelineRange): string {
+  const minDay = parseDateKeyToDayNumber(bounds.fromDate);
+  const maxDay = parseDateKeyToDayNumber(bounds.toDate);
+  if (minDay === null || maxDay === null) return bounds.fromDate;
+  if (maxDay <= minDay) return formatDayNumberToDateKey(minDay);
+  const clampedPosition = Number.isFinite(position) ? Math.max(0, Math.min(1, position)) : 0;
+  const dayNumber = minDay + Math.round(clampedPosition * (maxDay - minDay));
+  return formatDayNumberToDateKey(dayNumber);
+}
+
+// 連続した開始・終了位置から、その範囲に含まれる日付の最小・最大を返す。
+export function getNoteSearchTimelineRangeAtPositions(
+  startPosition: number,
+  endPosition: number,
+  bounds: NoteSearchTimelineRange,
+): NoteSearchTimelineRange {
+  const leftPosition = Math.min(startPosition, endPosition);
+  const rightPosition = Math.max(startPosition, endPosition);
+  const leftDate = getNoteSearchTimelineDateAtPosition(leftPosition, bounds);
+  const rightDate = getNoteSearchTimelineDateAtPosition(rightPosition, bounds);
+  return leftDate <= rightDate
+    ? { fromDate: leftDate, toDate: rightDate }
+    : { fromDate: rightDate, toDate: leftDate };
+}
+
+// マーカーを範囲外にも配置できるよう、クランプせずにタイムライン位置を返す。
+export function getNoteSearchTimelineMarkerPosition(
+  dateKey: string,
+  bounds: NoteSearchTimelineRange,
+): number | null {
+  const dayNumber = parseDateKeyToDayNumber(dateKey);
+  const minDay = parseDateKeyToDayNumber(bounds.fromDate);
+  const maxDay = parseDateKeyToDayNumber(bounds.toDate);
+  if (dayNumber === null || minDay === null || maxDay === null) return null;
+  if (maxDay === minDay) {
+    if (dayNumber === minDay) return 0.5;
+    return dayNumber < minDay ? -1 : 2;
+  }
+  return (dayNumber - minDay) / (maxDay - minDay);
+}
+
+// 日付キーを指定日数だけ加減算する。
+export function addNoteSearchDays(dateKey: string, days: number): string {
+  const dayNumber = parseDateKeyToDayNumber(dateKey);
+  if (dayNumber === null || !Number.isInteger(days)) return dateKey;
+  return formatDayNumberToDateKey(dayNumber + days);
+}
+
+// タイムラインの選択期間内にある検索結果かを判定する。期間未選択時は対象外にしない。
+export function matchesNoteSearchTimeline(
+  candidate: NoteSearchCandidate,
+  range: NoteSearchTimelineRange | null,
+): boolean {
+  if (!range) return true;
+  if (!candidate.assignedDate) return false;
+  return candidate.assignedDate >= range.fromDate && candidate.assignedDate <= range.toDate;
+}
+
+export function matchesNoteSearchFilters(candidate: NoteSearchCandidate, filters: NoteSearchFilters): boolean {
   if (filters.projectId !== null && candidate.task.projectId !== filters.projectId) return false;
   if (filters.tag !== null && !candidate.task.tags.includes(filters.tag)) return false;
 
@@ -287,6 +430,8 @@ export function matchesNoteSearchFilters(candidate: NoteSearchCandidate, filters
 export function filterNoteSearchResults(
   candidates: NoteSearchResult[],
   filters: NoteSearchFilters,
+  timelineRange: NoteSearchTimelineRange | null = null,
 ): NoteSearchResult[] {
-  return candidates.filter((candidate) => matchesNoteSearchFilters(candidate, filters));
+  return candidates.filter((candidate) =>
+    matchesNoteSearchFilters(candidate, filters) && matchesNoteSearchTimeline(candidate, timelineRange));
 }

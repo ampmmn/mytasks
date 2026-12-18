@@ -2,16 +2,24 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import {
+  addNoteSearchDays,
   emptyNoteSearchFilters,
   filterNoteSearchResults,
   getNoteHighlightRanges,
   getNoteHighlightSegments,
   getNotePreview,
+  getNoteSearchDateBounds,
   getNoteSearchPreview,
+  getNoteSearchTimelineDateAtPosition,
+  getNoteSearchTimelineDateMarkers,
+  getNoteSearchTimelineMarkerPosition,
+  getNoteSearchTimelinePosition,
+  getNoteSearchTimelineRangeAtPositions,
   getTaskSearchPreview,
   localKeywordMatches,
   localTaskKeywordMatches,
   matchesNoteSearchFilters,
+  matchesNoteSearchTimeline,
   shouldBlurNoteSearchKeywordOnEscape,
   validateNoteSearchFilters,
 } from "../.test-build/noteSearch.js";
@@ -31,9 +39,9 @@ test("検索欄はIME変換中でないEscapeでフォーカスを外す", () =>
   assert.equal(shouldBlurNoteSearchKeywordOnEscape("Enter", false), false);
 });
 
-test("キーワード必須と期間の前後関係を検証する", () => {
+test("キーワード必須を検証する", () => {
   assert.equal(validateNoteSearchFilters(emptyNoteSearchFilters), "キーワードを入力してください。");
-  assert.equal(validateNoteSearchFilters({ ...emptyNoteSearchFilters, keyword: "会議", fromDate: "2026-12-10", toDate: "2026-12-01" }), "期間の開始日は終了日以前にしてください。");
+  assert.equal(validateNoteSearchFilters({ ...emptyNoteSearchFilters, keyword: "   " }), "キーワードを入力してください。");
   assert.equal(validateNoteSearchFilters({ ...emptyNoteSearchFilters, keyword: "会議" }), null);
 });
 
@@ -163,16 +171,114 @@ test("検索結果の抜粋はメモに一致がなくコメントに一致が�
   });
 });
 
-test("期間・プロジェクト・タグで検索結果を絞り込む", () => {
-  const filters = { ...emptyNoteSearchFilters, keyword: "会議", fromDate: "2026-12-01", toDate: "2026-12-31" };
+test("プロジェクト・タグで検索結果を絞り込む", () => {
+  const filters = { ...emptyNoteSearchFilters, keyword: "会議" };
   const candidate = { task, assignedDate: "2026-12-06", actualMilliseconds: 0, rank: 0 };
   assert.equal(matchesNoteSearchFilters(candidate, filters), true);
-  assert.equal(matchesNoteSearchFilters({ ...candidate, assignedDate: "2026-11-30" }, filters), false);
-  assert.equal(matchesNoteSearchFilters({ ...candidate, assignedDate: null }, filters), false);
   assert.equal(matchesNoteSearchFilters(candidate, { ...filters, projectId: 3 }), false);
   assert.equal(matchesNoteSearchFilters(candidate, { ...filters, projectId: 2 }), true);
   assert.equal(matchesNoteSearchFilters(candidate, { ...filters, tag: "会議" }), true);
   assert.equal(matchesNoteSearchFilters(candidate, { ...filters, tag: "見積" }), false);
+});
+
+test("検索結果に含まれる割当日の最小日と最大日を求める", () => {
+  const results = [
+    { task, assignedDate: null, actualMilliseconds: 0, rank: 0 },
+    { task, assignedDate: "2026-12-06", actualMilliseconds: 0, rank: 1 },
+    { task, assignedDate: "2026-11-30", actualMilliseconds: 0, rank: 2 },
+    { task, assignedDate: "2026-13-01", actualMilliseconds: 0, rank: 3 },
+    { task, assignedDate: "2026-12-31", actualMilliseconds: 0, rank: 4 },
+  ];
+  assert.deepEqual(getNoteSearchDateBounds(results), { fromDate: "2026-11-30", toDate: "2026-12-31" });
+  assert.equal(getNoteSearchDateBounds([{ task, assignedDate: null, actualMilliseconds: 0, rank: 0 }]), null);
+});
+
+test("タイムラインマーカーは日付とプロジェクトごとにタスク数を集計する", () => {
+  const results = [
+    { task: { ...task, id: 1, projectId: 2 }, assignedDate: "2026-12-06", actualMilliseconds: 0, rank: 0 },
+    { task: { ...task, id: 2, projectId: 2 }, assignedDate: "2026-12-06", actualMilliseconds: 0, rank: 1 },
+    { task: { ...task, id: 3, projectId: 1 }, assignedDate: "2026-12-06", actualMilliseconds: 0, rank: 2 },
+    { task: { ...task, id: 4, projectId: 1 }, assignedDate: "2026-12-01", actualMilliseconds: 0, rank: 3 },
+    { task: { ...task, id: 5, projectId: 3 }, assignedDate: null, actualMilliseconds: 0, rank: 4 },
+    { task: { ...task, id: 6, projectId: 3 }, assignedDate: "2026-13-01", actualMilliseconds: 0, rank: 5 },
+  ];
+  assert.deepEqual(getNoteSearchTimelineDateMarkers(results), [
+    { date: "2026-12-01", projects: [{ projectId: 1, taskCount: 1 }] },
+    {
+      date: "2026-12-06",
+      projects: [
+        { projectId: 1, taskCount: 1 },
+        { projectId: 2, taskCount: 2 },
+      ],
+    },
+  ]);
+  assert.deepEqual(getNoteSearchTimelineDateMarkers([]), []);
+});
+
+test("タイムラインの位置と日付を相互変換する", () => {
+  const bounds = { fromDate: "2026-03-08", toDate: "2026-03-10" };
+  assert.equal(getNoteSearchTimelinePosition("2026-03-08", bounds), 0);
+  assert.equal(getNoteSearchTimelinePosition("2026-03-09", bounds), 0.5);
+  assert.equal(getNoteSearchTimelinePosition("2026-03-10", bounds), 1);
+  assert.equal(getNoteSearchTimelineDateAtPosition(0, bounds), "2026-03-08");
+  assert.equal(getNoteSearchTimelineDateAtPosition(0.2, bounds), "2026-03-08");
+  assert.equal(getNoteSearchTimelineDateAtPosition(0.5, bounds), "2026-03-09");
+  assert.equal(getNoteSearchTimelineDateAtPosition(0.75, bounds), "2026-03-10");
+  assert.equal(getNoteSearchTimelineDateAtPosition(1, bounds), "2026-03-10");
+  assert.equal(getNoteSearchTimelineDateAtPosition(-1, bounds), "2026-03-08");
+  assert.equal(getNoteSearchTimelineDateAtPosition(2, bounds), "2026-03-10");
+  assert.equal(getNoteSearchTimelinePosition("2026-03-09", { fromDate: "2026-03-09", toDate: "2026-03-09" }), 0);
+  assert.equal(getNoteSearchTimelineDateAtPosition(0.5, { fromDate: "2026-03-09", toDate: "2026-03-09" }), "2026-03-09");
+});
+
+test("連続位置の開始・終了から日付範囲を求める", () => {
+  const bounds = { fromDate: "2026-03-08", toDate: "2026-03-10" };
+  assert.deepEqual(getNoteSearchTimelineRangeAtPositions(0.1, 0.2, bounds), {
+    fromDate: "2026-03-08",
+    toDate: "2026-03-08",
+  });
+  assert.deepEqual(getNoteSearchTimelineRangeAtPositions(0.75, 0.25, bounds), {
+    fromDate: "2026-03-09",
+    toDate: "2026-03-10",
+  });
+  assert.deepEqual(getNoteSearchTimelineRangeAtPositions(-1, 2, bounds), {
+    fromDate: "2026-03-08",
+    toDate: "2026-03-10",
+  });
+});
+
+test("タイムラインマーカーの位置は範囲外もクランプせず返す", () => {
+  const bounds = { fromDate: "2026-03-08", toDate: "2026-03-10" };
+  assert.equal(getNoteSearchTimelineMarkerPosition("2026-03-08", bounds), 0);
+  assert.equal(getNoteSearchTimelineMarkerPosition("2026-03-09", bounds), 0.5);
+  assert.equal(getNoteSearchTimelineMarkerPosition("2026-03-10", bounds), 1);
+  assert.equal(getNoteSearchTimelineMarkerPosition("2026-03-07", bounds), -0.5);
+  assert.equal(getNoteSearchTimelineMarkerPosition("2026-03-11", bounds), 1.5);
+  assert.equal(getNoteSearchTimelineMarkerPosition("2026-13-01", bounds), null);
+  const singleBounds = { fromDate: "2026-03-09", toDate: "2026-03-09" };
+  assert.equal(getNoteSearchTimelineMarkerPosition("2026-03-09", singleBounds), 0.5);
+  assert.equal(getNoteSearchTimelineMarkerPosition("2026-03-08", singleBounds), -1);
+  assert.equal(getNoteSearchTimelineMarkerPosition("2026-03-10", singleBounds), 2);
+});
+
+test("日付キーを日数加減算する", () => {
+  assert.equal(addNoteSearchDays("2026-12-31", 1), "2027-01-01");
+  assert.equal(addNoteSearchDays("2026-03-01", -1), "2026-02-28");
+  assert.equal(addNoteSearchDays("2026-02-28", 1), "2026-03-01");
+  assert.equal(addNoteSearchDays("2026-12-06", 0), "2026-12-06");
+});
+
+test("タイムラインの選択期間で検索結果を絞り込む", () => {
+  const range = { fromDate: "2026-12-01", toDate: "2026-12-31" };
+  const candidate = { task, assignedDate: "2026-12-06", actualMilliseconds: 0, rank: 0 };
+  assert.equal(matchesNoteSearchTimeline(candidate, null), true);
+  assert.equal(matchesNoteSearchTimeline({ ...candidate, assignedDate: null }, null), true);
+  assert.equal(matchesNoteSearchTimeline(candidate, range), true);
+  assert.equal(matchesNoteSearchTimeline({ ...candidate, assignedDate: "2026-12-01" }, range), true);
+  assert.equal(matchesNoteSearchTimeline({ ...candidate, assignedDate: "2026-12-31" }, range), true);
+  assert.equal(matchesNoteSearchTimeline({ ...candidate, assignedDate: "2026-11-30" }, range), false);
+  assert.equal(matchesNoteSearchTimeline({ ...candidate, assignedDate: "2027-01-01" }, range), false);
+  assert.equal(matchesNoteSearchTimeline({ ...candidate, assignedDate: null }, range), false);
 });
 
 test("見積予実は実績が見積を超えた場合だけ超過として扱う", () => {
@@ -191,4 +297,18 @@ test("検索結果は順序を維持したまま条件で絞り込む", () => {
     { task: { ...task, id: 2, projectId: 3 }, assignedDate: "2026-12-06", actualMilliseconds: 0, rank: 1 },
   ], filters);
   assert.deepEqual(results.map((result) => result.task.id), [1]);
+});
+
+test("検索結果はタイムラインの選択期間でも順序を維持したまま絞り込む", () => {
+  const results = filterNoteSearchResults(
+    [
+      { task, assignedDate: "2026-12-06", actualMilliseconds: 0, rank: 0 },
+      { task: { ...task, id: 2 }, assignedDate: null, actualMilliseconds: 0, rank: 1 },
+      { task: { ...task, id: 3 }, assignedDate: "2026-12-20", actualMilliseconds: 0, rank: 2 },
+      { task: { ...task, id: 4 }, assignedDate: "2026-11-30", actualMilliseconds: 0, rank: 3 },
+    ],
+    { ...emptyNoteSearchFilters, keyword: "メモ" },
+    { fromDate: "2026-12-01", toDate: "2026-12-31" },
+  );
+  assert.deepEqual(results.map((result) => result.task.id), [1, 3]);
 });

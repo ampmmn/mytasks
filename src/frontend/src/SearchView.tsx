@@ -2,22 +2,26 @@ import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 
 import type { Project } from "./AdminViews";
 import { searchTaskNotes } from "./api";
-import type { BreakPeriod } from "./appSettings";
+import { projectColorHex, type BreakPeriod } from "./appSettings";
 import { getTaskWorkedMilliseconds, type FixedScheduleExecution } from "./fixedSchedule";
 import { HighlightedText } from "./HighlightedText";
 import {
   emptyNoteSearchFilters,
   filterNoteSearchResults,
+  getNoteSearchDateBounds,
+  getNoteSearchTimelineDateMarkers,
   getTaskSearchPreview,
   localTaskKeywordMatches,
   shouldBlurNoteSearchKeywordOnEscape,
   validateNoteSearchFilters,
-  type NoteSearchEstimateFilter,
   type NoteSearchFilters,
   type NoteSearchResult,
   type NoteSearchTaskLike,
+  type NoteSearchTimelineRange,
 } from "./noteSearch";
 import { getBoundaryCursorId, moveCursorId, normalizeCursorId } from "./rowCursor";
+import { SearchDateTimeline, type SearchTimelineMarker } from "./SearchDateTimeline";
+import { SearchOptionsMenu } from "./SearchOptionsMenu";
 import { SearchTaskInfoPane } from "./SearchTaskInfoPane";
 import { getSearchEscapeAction, getSearchResultAction } from "./searchTaskInfo";
 
@@ -67,25 +71,54 @@ export function SearchView({
   onOpenTask,
 }: SearchViewProps) {
   const [filters, setFilters] = useState<NoteSearchFilters>(emptyNoteSearchFilters);
+  const [timelineRange, setTimelineRange] = useState<NoteSearchTimelineRange | null>(null);
+  const [timelineZoomRange, setTimelineZoomRange] = useState<NoteSearchTimelineRange | null>(null);
   const [candidates, setCandidates] = useState<NoteSearchResult[] | null>(null);
   const [searchedKeyword, setSearchedKeyword] = useState("");
-  const [isSearching, setIsSearching] = useState(false);
   const [searchError, setSearchError] = useState("");
   const [selectedTaskId, setSelectedTaskId] = useState<number | null>(null);
   const [isTaskInfoPaneOpen, setIsTaskInfoPaneOpen] = useState(false);
+  const [isOptionsMenuOpen, setIsOptionsMenuOpen] = useState(false);
   const keywordInputRef = useRef<HTMLInputElement>(null);
   const resultsRef = useRef<HTMLElement>(null);
   const selectedRowRef = useRef<HTMLButtonElement>(null);
   const taskInfoPaneRef = useRef<HTMLElement>(null);
   const pendingGRef = useRef<number | null>(null);
+  const skipResultFocusRef = useRef(false);
+  const scrollSelectedRowRef = useRef(false);
+  const searchRequestRef = useRef(0);
 
   useEffect(() => {
-    keywordInputRef.current?.focus();
+    keywordInputRef.current?.focus({ preventScroll: true });
   }, []);
 
+  const timelineBounds = useMemo(
+    () => candidates === null ? null : getNoteSearchDateBounds(candidates),
+    [candidates],
+  );
+  const timelineDisplayBounds = timelineZoomRange ?? timelineBounds;
+
+  const timelineMarkers = useMemo<SearchTimelineMarker[]>(() => {
+    if (candidates === null) return [];
+    const projectById = new Map(projects.map((project) => [project.id, project]));
+    const baseResults = filterNoteSearchResults(candidates, filters, null);
+    return getNoteSearchTimelineDateMarkers(baseResults).map((marker) => ({
+      date: marker.date,
+      projects: marker.projects.map(({ projectId, taskCount }) => {
+        const project = projectById.get(projectId);
+        return {
+          projectId,
+          projectName: project ? `${project.name}${project.isEnded ? "（終了）" : ""}` : "不明なプロジェクト",
+          color: project ? projectColorHex[project.color] ?? projectColorHex.gray : projectColorHex.gray,
+          taskCount,
+        };
+      }),
+    }));
+  }, [candidates, filters, projects]);
+
   const visibleResults = useMemo(
-    () => candidates === null ? null : filterNoteSearchResults(candidates, filters),
-    [candidates, filters],
+    () => candidates === null ? null : filterNoteSearchResults(candidates, filters, timelineRange),
+    [candidates, filters, timelineRange],
   );
 
   const visiblePreviews = useMemo(
@@ -110,7 +143,11 @@ export function SearchView({
       return;
     }
     setSelectedTaskId((current) => normalizeCursorId(visibleResultIds, current));
-    const frame = window.requestAnimationFrame(() => resultsRef.current?.focus());
+    if (skipResultFocusRef.current) {
+      skipResultFocusRef.current = false;
+      return;
+    }
+    const frame = window.requestAnimationFrame(() => resultsRef.current?.focus({ preventScroll: true }));
     return () => window.cancelAnimationFrame(frame);
   }, [visibleResultIds, visibleResults]);
 
@@ -119,7 +156,8 @@ export function SearchView({
   }, [isTaskInfoPaneOpen, selectedResult]);
 
   useEffect(() => {
-    if (selectedTaskId === null) return;
+    if (selectedTaskId === null || !scrollSelectedRowRef.current) return;
+    scrollSelectedRowRef.current = false;
     selectedRowRef.current?.scrollIntoView({ block: "nearest", inline: "nearest" });
   }, [selectedTaskId]);
 
@@ -136,11 +174,17 @@ export function SearchView({
     };
 
     const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.defaultPrevented) return;
       const target = event.target as HTMLElement | null;
       const isKeywordFocused = keywordInputRef.current === target;
       const isPaneFocused = taskInfoPaneRef.current?.contains(document.activeElement) ?? false;
       const isTextEntry = Boolean(target?.closest("input, textarea, select, [contenteditable='true']"));
       const isModalOpen = Boolean(document.querySelector(".modal-backdrop"));
+
+      if (isOptionsMenuOpen) {
+        clearPendingG();
+        return;
+      }
 
       if (event.key === "Escape") {
         if (!shouldBlurNoteSearchKeywordOnEscape(event.key, event.isComposing || event.keyCode === 229)) return;
@@ -183,6 +227,7 @@ export function SearchView({
         if (key === "g" && !event.shiftKey) {
           const firstTaskId = getBoundaryCursorId(visibleResultIds, "first");
           if (firstTaskId !== null) {
+            if (firstTaskId !== selectedTaskId) scrollSelectedRowRef.current = true;
             setSelectedTaskId(firstTaskId);
             event.preventDefault();
           }
@@ -202,13 +247,19 @@ export function SearchView({
       if (action.type === "move") {
         if (visibleResultIds.length === 0) return;
         const nextTaskId = moveCursorId(visibleResultIds, selectedTaskId, action.delta);
-        if (nextTaskId !== null) setSelectedTaskId(nextTaskId);
+        if (nextTaskId !== null) {
+          if (nextTaskId !== selectedTaskId) scrollSelectedRowRef.current = true;
+          setSelectedTaskId(nextTaskId);
+        }
         event.preventDefault();
         return;
       }
       if (action.type === "last") {
         const lastTaskId = getBoundaryCursorId(visibleResultIds, "last");
-        if (lastTaskId !== null) setSelectedTaskId(lastTaskId);
+        if (lastTaskId !== null) {
+          if (lastTaskId !== selectedTaskId) scrollSelectedRowRef.current = true;
+          setSelectedTaskId(lastTaskId);
+        }
         event.preventDefault();
         return;
       }
@@ -221,7 +272,7 @@ export function SearchView({
         if (!selectedResult) return;
         if (isTaskInfoPaneOpen) {
           setIsTaskInfoPaneOpen(false);
-          resultsRef.current?.focus();
+          resultsRef.current?.focus({ preventScroll: true });
         } else {
           setIsTaskInfoPaneOpen(true);
           window.requestAnimationFrame(() => taskInfoPaneRef.current?.focus());
@@ -238,19 +289,42 @@ export function SearchView({
 
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [isTaskInfoPaneOpen, onOpenTask, selectedResult, selectedTaskId, visibleResultIds]);
+  }, [isOptionsMenuOpen, isTaskInfoPaneOpen, onOpenTask, selectedResult, selectedTaskId, visibleResultIds]);
 
   const updateFilters = (next: Partial<NoteSearchFilters>) => {
     setFilters((current) => ({ ...current, ...next }));
     if (next.keyword !== undefined) {
+      searchRequestRef.current += 1;
       setCandidates(null);
       setSearchedKeyword("");
+      setTimelineRange(null);
+      setTimelineZoomRange(null);
     }
     setSearchError("");
   };
 
+  const previewTimelineRange = (next: NoteSearchTimelineRange | null) => {
+    skipResultFocusRef.current = true;
+    setTimelineRange(next);
+  };
+
+  const commitTimelineRange = (next: NoteSearchTimelineRange) => {
+    skipResultFocusRef.current = true;
+    setTimelineRange(next);
+    setTimelineZoomRange(next);
+  };
+
+  const clearTimelineRange = () => {
+    skipResultFocusRef.current = true;
+    setTimelineRange(null);
+    setTimelineZoomRange(null);
+  };
+
   const runSearch = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    const requestId = ++searchRequestRef.current;
+    setTimelineRange(null);
+    setTimelineZoomRange(null);
     const validationError = validateNoteSearchFilters(filters);
     if (validationError) {
       setSearchError(validationError);
@@ -260,7 +334,6 @@ export function SearchView({
     }
 
     const keyword = filters.keyword;
-    setIsSearching(true);
     setSearchError("");
     try {
       const taskById = new Map(tasks.map((task) => [task.id, task]));
@@ -270,6 +343,7 @@ export function SearchView({
       } else {
         taskIds = tasks.filter((task) => localTaskKeywordMatches(task, keyword)).map((task) => task.id);
       }
+      if (requestId !== searchRequestRef.current) return;
 
       const next: NoteSearchResult[] = [];
       taskIds.forEach((taskId, rank) => {
@@ -285,12 +359,15 @@ export function SearchView({
       });
       setSearchedKeyword(keyword);
       setCandidates(next);
+      setTimelineRange(null);
+      setTimelineZoomRange(null);
     } catch (error) {
+      if (requestId !== searchRequestRef.current) return;
       setSearchError(error instanceof Error ? error.message : "タスクを検索できませんでした。");
       setCandidates(null);
       setSearchedKeyword("");
-    } finally {
-      setIsSearching(false);
+      setTimelineRange(null);
+      setTimelineZoomRange(null);
     }
   };
 
@@ -322,57 +399,60 @@ export function SearchView({
     </div>
 
     <form className="note-search-panel" onSubmit={(event) => void runSearch(event)}>
-      <label className="note-search-keyword">
-        <span>キーワード</span>
-        <input
-          ref={keywordInputRef}
-          value={filters.keyword}
-          onChange={(event) => updateFilters({ keyword: event.target.value })}
-          placeholder="タスク名・メモ・コメントに含まれる言葉を入力"
-          maxLength={500}
-          autoComplete="off"
+      <div className="note-search-query-row">
+        <label className="note-search-keyword">
+          <span>キーワード</span>
+          <span className="note-search-keyword-input">
+            <svg className="note-search-keyword-icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false">
+              <circle cx="7" cy="7" r="4.25" fill="none" stroke="currentColor" strokeWidth="1.6" />
+              <path d="M10.2 10.2 14 14" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
+            </svg>
+            <input
+              ref={keywordInputRef}
+              value={filters.keyword}
+              onChange={(event) => updateFilters({ keyword: event.target.value })}
+              onKeyDown={(event) => {
+                if (
+                  event.key === "Enter"
+                  && !event.nativeEvent.isComposing
+                  && event.keyCode !== 229
+                  && !event.shiftKey
+                  && !event.ctrlKey
+                  && !event.altKey
+                  && !event.metaKey
+                ) {
+                  event.preventDefault();
+                  event.currentTarget.form?.requestSubmit();
+                }
+              }}
+              placeholder="タスク名・メモ・コメントに含まれる言葉を入力"
+              maxLength={500}
+              autoComplete="off"
+            />
+          </span>
+        </label>
+        <SearchOptionsMenu
+          filters={filters}
+          projects={projects}
+          tags={tags}
+          onChange={updateFilters}
+          onOpenChange={setIsOptionsMenuOpen}
         />
-      </label>
-      <div className="note-search-filter-grid">
-        <label className="note-search-field">
-          <span>期間（開始）</span>
-          <input type="date" value={filters.fromDate} onChange={(event) => updateFilters({ fromDate: event.target.value })} />
-        </label>
-        <label className="note-search-field">
-          <span>期間（終了）</span>
-          <input type="date" value={filters.toDate} onChange={(event) => updateFilters({ toDate: event.target.value })} />
-        </label>
-        <label className="note-search-field">
-          <span>プロジェクト</span>
-          <select value={filters.projectId ?? ""} onChange={(event) => updateFilters({ projectId: event.target.value === "" ? null : Number(event.target.value) })}>
-            <option value="">すべてのプロジェクト</option>
-            {projects.map((project) => <option key={project.id} value={project.id}>{project.name}{project.isEnded ? "（終了）" : ""}</option>)}
-          </select>
-        </label>
-        <label className="note-search-field">
-          <span>タグ</span>
-          <select value={filters.tag ?? ""} onChange={(event) => updateFilters({ tag: event.target.value === "" ? null : event.target.value })}>
-            <option value="">すべてのタグ</option>
-            {tags.map((tag) => <option key={tag} value={tag}>{tag}</option>)}
-          </select>
-        </label>
-        <label className="note-search-field">
-          <span>見積予実</span>
-          <select value={filters.estimate} onChange={(event) => updateFilters({ estimate: event.target.value as NoteSearchEstimateFilter })}>
-            <option value="any">両方</option>
-            <option value="over">超過した</option>
-            <option value="under">超過していない</option>
-          </select>
-        </label>
       </div>
-      <div className="note-search-actions">
-        {!isPersistentApplication && <span className="note-search-mock-note">Mockでは簡易的な部分一致検索です</span>}
-        <button type="submit" className="primary-button" disabled={isSearching}>{isSearching ? "検索中…" : "検索"}</button>
-      </div>
+      {!isPersistentApplication && <p className="note-search-mock-note">Mockでは簡易的な部分一致検索です</p>}
       {searchError && <p className="note-search-error" role="alert">{searchError}</p>}
     </form>
 
-    {visibleResults !== null && <div className={`note-search-layout${isTaskInfoPaneOpen && selectedResult ? " has-task-info-pane" : ""}`}>
+    {visibleResults !== null && <>
+      <SearchDateTimeline
+        bounds={timelineDisplayBounds}
+        range={timelineRange}
+        markers={timelineMarkers}
+        onRangePreviewChange={previewTimelineRange}
+        onRangeCommit={commitTimelineRange}
+        onClear={clearTimelineRange}
+      />
+      <div className={`note-search-layout${isTaskInfoPaneOpen && selectedResult ? " has-task-info-pane" : ""}`}>
       <section ref={resultsRef} className="note-search-results" aria-label="検索結果" tabIndex={-1}>
         <div className="note-search-results-heading">
           <h2>検索結果</h2>
@@ -392,7 +472,7 @@ export function SearchView({
                   aria-current={isSelected ? "true" : undefined}
                   onClick={() => {
                     setSelectedTaskId(candidate.task.id);
-                    resultsRef.current?.focus();
+                    resultsRef.current?.focus({ preventScroll: true });
                   }}
                   onDoubleClick={() => onOpenTask(candidate.task.id)}
                 >
@@ -418,9 +498,10 @@ export function SearchView({
         paneRef={taskInfoPaneRef}
         onClose={() => {
           setIsTaskInfoPaneOpen(false);
-          resultsRef.current?.focus();
+          resultsRef.current?.focus({ preventScroll: true });
         }}
       />}
-    </div>}
+      </div>
+    </>}
   </section>;
 }
