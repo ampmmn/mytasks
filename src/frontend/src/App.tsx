@@ -22,6 +22,7 @@ import { BacklogView } from "./BacklogView";
 import { TrashView } from "./TrashView";
 import { getDeletedTasksForTrash, getRestoreBucketId, getTrashViewAction, isWithinTrashRetention, restoreDeletedTask, TRASH_RETENTION_DAYS } from "./trash";
 import { ensureBacklogBuckets, getActiveBacklogBuckets, getBacklogBucketName, getBacklogMovesForDate, getDefaultBacklogBucket, getTaskIdsInBacklogBuckets, moveTaskToBacklogBucket, normalizeTaskBacklogMoves, removeBacklogMoveNoticesForTask, removeTaskFromBacklogBuckets, type BacklogBucket, type TaskBacklogMove } from "./backlog";
+import { DatePickerField } from "./DatePickerField";
 import { HighlightedText } from "./HighlightedText";
 import { NoteField } from "./NoteField";
 import { TaskNote } from "./TaskNote";
@@ -2193,7 +2194,7 @@ function App() {
         {activeView === "今日のタスク" ? <>
           <section className="date-toolbar">
             <div className="date-toolbar-main">
-              <div className="date-controls"><button className="subtle-icon-button" onClick={() => changeDate(-1)} aria-label="前の日">‹</button><button className="subtle-icon-button" onClick={() => changeDate(1)} aria-label="次の日">›</button><label className="date-picker"><span className="calendar-icon">▦</span><span>{dateLabel}</span><input aria-label="日付を選択" type="date" value={selectedDate} onChange={(event) => setSelectedDate(event.target.value)} /></label><button className="today-button" onClick={() => setSelectedDate(localDate(today))}>今日</button>{isNonWorkingDate && <span className="nonworking-date-badge">非稼働日</span>}</div>
+              <div className="date-controls"><button className="subtle-icon-button" onClick={() => changeDate(-1)} aria-label="前の日">‹</button><button className="subtle-icon-button" onClick={() => changeDate(1)} aria-label="次の日">›</button><DatePickerField value={selectedDate} onChange={setSelectedDate} label={dateLabel} ariaLabel="日付を選択" /><button className="today-button" onClick={() => setSelectedDate(localDate(today))}>今日</button>{isNonWorkingDate && <span className="nonworking-date-badge">非稼働日</span>}</div>
               <div className="date-toolbar-actions"><button className="secondary-button routine-load-trigger" onClick={openRoutineLoad} disabled={!canLoadTaskTemplates} title={isNonWorkingDate ? "非稼働日のためロードできません" : isFutureDate ? "将来日のためロードできません" : isPersistentApplication ? "Ctrl+L" : "Alt+L"}>↻ タスクをロード</button><button className="primary-button" onClick={openNewTask} disabled={!canAddTasks || activeProjects.length === 0} title={isNonWorkingDate ? "非稼働日のため追加できません" : undefined}><span className="button-plus">＋</span>タスクを追加</button></div>
             </div>
             <div className="date-toolbar-time-group">

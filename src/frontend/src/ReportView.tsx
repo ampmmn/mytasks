@@ -2,6 +2,7 @@ import { useMemo, type CSSProperties } from "react";
 import type { Project } from "./AdminViews";
 import type { TaskBacklogMove } from "./backlog";
 import type { BreakPeriod } from "./appSettings";
+import { DatePickerField } from "./DatePickerField";
 import { PageIntro } from "./PageIntro";
 import { buildDailyReport, formatReportDuration, formatReportMinutes, reportTaskOriginDescription, reportTaskOriginLabel, type ReportDeferral, type ReportExecution, type ReportTagTime, type ReportTask, type ReportTimeSlice, type ReportTimeline, type ReportTimelineSegment } from "./report";
 
@@ -194,11 +195,7 @@ export function ReportView({
       description={<p>{dateLabel} のタスク実施状況{isNonWorkingDate ? "（非稼働日）" : ""}</p>}
       actions={<div className="report-date-controls" aria-label="レポートの日付">
         <button className="subtle-icon-button" onClick={() => onChangeDateByDays(-1)} aria-label="前の日">‹</button>
-        <label className="date-picker report-date-picker">
-          <span className="calendar-icon">▦</span>
-          <span>{dateLabel}</span>
-          <input aria-label="レポートの日付を選択" type="date" value={date} onChange={(event) => onDateChange(event.target.value)} />
-        </label>
+        <DatePickerField value={date} onChange={onDateChange} label={dateLabel} ariaLabel="レポートの日付を選択" className="report-date-picker" />
         <button className="today-button" onClick={onToday}>今日</button>
         <button className="subtle-icon-button" onClick={() => onChangeDateByDays(1)} aria-label="次の日">›</button>
       </div>}
