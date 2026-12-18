@@ -38,7 +38,7 @@ test("今日の過去時刻は次の分へ切り上げる", () => {
   assert.deepEqual(normalizeFixedStartTimeForToday("23:58", new Date(2026, 6, 17, 23, 59, 40)), { time: null, adjusted: true });
 });
 
-test("固定開始時刻に作業中タスクを中断して着手し、終了時刻に中断する", () => {
+test("固定開始時刻に作業中タスクを中断して着手し、終了時刻を過ぎても中断しない", () => {
   const tasks = [makeTask(1, "通常作業", null), makeTask(2, "定例", "14:30", 30)];
   const activeExecution = { id: 1, taskId: 1, projectId: 1, workDate: "2026-07-17", startedAt: "2026-07-17T05:00:00.000Z", endedAt: null, status: "作業中" };
   const startedAt = new Date(2026, 6, 17, 14, 30, 8);
@@ -48,10 +48,31 @@ test("固定開始時刻に作業中タスクを中断して着手し、終了�
   assert.equal(started[1].taskId, 2);
   assert.equal(started[1].startedAt, new Date(2026, 6, 17, 14, 30).toISOString());
 
-  const ended = applyFixedTaskSchedule(tasks, started, new Date(2026, 6, 17, 15, 0, 5), "2026-07-17", false);
-  assert.equal(ended[1].status, "中断");
-  assert.equal(ended[1].endedAt, new Date(2026, 6, 17, 15, 0).toISOString());
-  assert.equal(applyFixedTaskSchedule(tasks, ended, new Date(2026, 6, 17, 15, 0, 10), "2026-07-17", false), ended);
+  const continued = applyFixedTaskSchedule(tasks, started, new Date(2026, 6, 17, 15, 0, 5), "2026-07-17", false);
+  assert.equal(continued[1].status, "作業中");
+  assert.equal(continued[1].endedAt, null);
+  assert.equal(applyFixedTaskSchedule(tasks, continued, new Date(2026, 6, 17, 15, 0, 10), "2026-07-17", false), continued);
+});
+
+test("見積時間を超過した固定タスクを手動で再開してもすぐに中断しない", () => {
+  const task = makeTask(1, "定例", "14:30", 30);
+  const executions = [
+    { id: 1, taskId: 1, projectId: 1, workDate: "2026-07-17", startedAt: new Date(2026, 6, 17, 14, 30).toISOString(), endedAt: new Date(2026, 6, 17, 14, 40).toISOString(), status: "中断" },
+    { id: 2, taskId: 1, projectId: 1, workDate: "2026-07-17", startedAt: new Date(2026, 6, 17, 15, 10).toISOString(), endedAt: null, status: "作業中" },
+  ];
+  assert.equal(applyFixedTaskSchedule([task], executions, new Date(2026, 6, 17, 15, 10, 1), "2026-07-17", false), executions);
+});
+
+test("次の固定タスクの開始時には見積超過で継続中の固定タスクを中断して次のタスクを開始する", () => {
+  const tasks = [makeTask(1, "定例A", "14:30", 30), makeTask(2, "定例B", "15:00", 30)];
+  const running = [{ id: 1, taskId: 1, projectId: 1, workDate: "2026-07-17", startedAt: new Date(2026, 6, 17, 14, 30).toISOString(), endedAt: null, status: "作業中" }];
+  const transitioned = applyFixedTaskSchedule(tasks, running, new Date(2026, 6, 17, 15, 0, 5), "2026-07-17", false);
+  assert.equal(transitioned.length, 2);
+  assert.equal(transitioned[0].status, "中断");
+  assert.equal(transitioned[0].endedAt, new Date(2026, 6, 17, 15, 0).toISOString());
+  assert.equal(transitioned[1].taskId, 2);
+  assert.equal(transitioned[1].status, "作業中");
+  assert.equal(transitioned[1].startedAt, new Date(2026, 6, 17, 15, 0).toISOString());
 });
 
 test("起動時に区間内なら着手し、終了済みなら未着手のままにする", () => {
@@ -139,6 +160,21 @@ test("累積作業時間が見積時間を超過した場合も次のタスク�
   assert.equal(forecasts.get(1).start.getTime(), now.getTime());
   assert.equal(forecasts.get(1).end.getTime(), now.getTime());
   assert.equal(forecasts.get(2).start.getTime(), now.getTime());
+});
+
+test("見積時間を超過して継続中の固定タスクは現在時刻で終了として扱い後続タスクを配置する", () => {
+  const now = new Date(2026, 6, 17, 10, 15);
+  const forecasts = getTaskForecasts([
+    makeTask(1, "定例", "09:00", 60, "作業中"),
+    makeTask(2, "次の作業", null, 30),
+  ], now, new Date(2026, 6, 17, 18, 0), [], [
+    makeExecution(1, 1, localTimestamp(9, 0), null, "作業中"),
+  ]);
+
+  assert.equal(forecasts.get(1).start.getTime(), now.getTime());
+  assert.equal(forecasts.get(1).end.getTime(), now.getTime());
+  assert.equal(forecasts.get(2).start.getTime(), now.getTime());
+  assert.equal(forecasts.get(2).end.getTime(), new Date(2026, 6, 17, 10, 45).getTime());
 });
 
 test("固定時間帯の途中から予測を始める場合は終了後に通常タスクを配置する", () => {

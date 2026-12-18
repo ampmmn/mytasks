@@ -105,17 +105,6 @@ export function applyFixedTaskSchedule<TTask extends FixedTimeTask & { projectId
   const nextExecutions = [...executions];
   let changed = false;
   const nowMilliseconds = now.getTime();
-  const taskById = new Map(tasks.map((task) => [task.id, task]));
-
-  nextExecutions.forEach((execution, index) => {
-    if (execution.status !== "作業中" || execution.endedAt !== null || execution.workDate !== workDate) return;
-    const task = taskById.get(execution.taskId);
-    const interval = task ? getTaskInterval(task, workDate) : null;
-    if (!interval || nowMilliseconds < interval.end.getTime()) return;
-    nextExecutions[index] = { ...execution, status: "中断", endedAt: interval.end.toISOString() };
-    changed = true;
-  });
-
   if (toLocalDateKey(now) !== workDate) return changed ? nextExecutions : executions;
   const activeFixedTask = tasks.find((task) => {
     const interval = getTaskInterval(task, workDate);
@@ -221,6 +210,12 @@ export function getTaskForecasts<TTask extends ForecastTask>(
   const activeTask = activeExecution
     ? tasks.find((task) => task.id === activeExecution.taskId && task.status === "作業中" && !task.fixedStartTime)
     : undefined;
+  const activeFixedTask = activeExecution
+    ? tasks.find((task) => task.id === activeExecution.taskId && task.status === "作業中" && task.fixedStartTime)
+    : undefined;
+  if (activeFixedTask && !forecasts.has(activeFixedTask.id) && getFixedTaskEndMinute(activeFixedTask) !== null) {
+    forecasts.set(activeFixedTask.id, { start: new Date(now), end: new Date(now), exceedsPlannedEnd: now.getTime() > plannedEnd.getTime() });
+  }
   const orderedTasks = tasks
     .filter((task) => !task.fixedStartTime && task.status !== "完了")
     .sort((left, right) => Number(right.id === activeTask?.id) - Number(left.id === activeTask?.id) || Number(right.status === "作業中") - Number(left.status === "作業中"));
