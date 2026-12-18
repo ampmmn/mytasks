@@ -4,7 +4,7 @@ import type { TaskBacklogMove } from "./backlog";
 import type { BreakPeriod } from "./appSettings";
 import { DatePickerField } from "./DatePickerField";
 import { PageIntro } from "./PageIntro";
-import { buildDailyReport, formatReportDuration, formatReportMinutes, reportTaskOriginDescription, reportTaskOriginLabel, type ReportDeferral, type ReportExecution, type ReportTagTime, type ReportTask, type ReportTimeSlice, type ReportTimeline, type ReportTimelineSegment } from "./report";
+import { buildDailyReport, formatReportDuration, formatReportMinutes, reportTaskOriginDescription, reportTaskOriginLabel, type ReportDeferral, type ReportExecution, type ReportTagTime, type ReportTask, type ReportTimeSlice, type ReportTimeline, type ReportTimelineBreak, type ReportTimelineSegment } from "./report";
 
 type ReportViewProps = {
   date: string;
@@ -116,6 +116,11 @@ function TimelineSegment({ segment }: { segment: ReportTimelineSegment }) {
   </button>;
 }
 
+const breakBandStyle = (timelineBreak: ReportTimelineBreak) => ({
+  left: `${timelineBreak.left}%`,
+  width: `${timelineBreak.width}%`,
+});
+
 function DetailedTimeline({ timeline, hasRange }: { timeline: ReportTimeline | null; hasRange: boolean }) {
   if (!timeline) return <p className="report-empty">{hasRange ? "この日の実行記録はありません。" : "アプリの稼働記録がないため、タイムラインを表示できません。"}</p>;
   const ticks = [0, 1, 2, 3, 4].map((index) => ({
@@ -123,14 +128,31 @@ function DetailedTimeline({ timeline, hasRange }: { timeline: ReportTimeline | n
     left: index * 25,
     label: clockLabel(new Date(timeline.start.getTime() + (timeline.end.getTime() - timeline.start.getTime()) * index / 4)),
   }));
+  const breakSummary = timeline.breaks
+    .map((timelineBreak) => `${timelineBreak.startLabel}から${timelineBreak.endLabel} ${timelineBreak.name}`)
+    .join("、");
 
-  return <div className="report-timeline" role="group" aria-label="選択日の詳細タイムライン">
+  return <div className="report-timeline" role="group" aria-label={breakSummary ? `選択日の詳細タイムライン。休憩時間 ${breakSummary}` : "選択日の詳細タイムライン"}>
     <div className="report-timeline-axis">
       <span className="report-timeline-axis-label" aria-hidden="true" />
       <div className="report-timeline-axis-track">
         {ticks.map((tick) => <span key={tick.index} style={{ left: `${tick.left}%`, transform: tick.index === 0 ? "none" : tick.index === 4 ? "translateX(-100%)" : "translateX(-50%)" }}>{tick.label}</span>)}
       </div>
     </div>
+    {timeline.breaks.length > 0 && <div className="report-timeline-break-row">
+      <span className="report-timeline-break-heading">休憩時間</span>
+      <div className="report-timeline-break-track" role="group" aria-label={`休憩時間 ${breakSummary}`}>
+        {timeline.breaks.map((timelineBreak) => <span
+          key={timelineBreak.id}
+          className="report-timeline-break-band"
+          style={breakBandStyle(timelineBreak)}
+          title={`${timelineBreak.name} ${timelineBreak.startLabel}〜${timelineBreak.endLabel}`}
+          aria-hidden="true"
+        >
+          <span className="report-timeline-break-name">{timelineBreak.name}</span>
+        </span>)}
+      </div>
+    </div>}
     {timeline.lanes.map((lane) => <div className="report-timeline-lane" key={lane.taskId}>
       <div className="report-timeline-lane-label" title={lane.taskName}>
         <span className="report-timeline-task-name">
@@ -143,6 +165,12 @@ function DetailedTimeline({ timeline, hasRange }: { timeline: ReportTimeline | n
         <span className="report-timeline-lane-meta">{lane.projectName}・{formatReportDuration(lane.milliseconds)}</span>
       </div>
       <div className="report-timeline-track" role="group" aria-label={`${lane.taskNumber !== null ? `ID ${lane.taskNumber}、` : ""}${lane.taskName}の実施区間`}>
+        {timeline.breaks.map((timelineBreak) => <span
+          key={timelineBreak.id}
+          className="report-timeline-break-band"
+          style={breakBandStyle(timelineBreak)}
+          aria-hidden="true"
+        />)}
         <span className="report-timeline-track-line" aria-hidden="true" />
         {lane.segments.map((segment) => <TimelineSegment key={segment.id} segment={segment} />)}
       </div>

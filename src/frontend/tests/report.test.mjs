@@ -88,6 +88,69 @@ test("詳細タイムラインはタスクごとのレーンと完了点を作�
   assert.equal(task4.segments[0].endLabel, "11:00");
 });
 
+test("詳細タイムラインは範囲内の休憩時間を区間と名称付きで返す", () => {
+  const report = buildReport();
+  assert.ok(report.timeline);
+  assert.equal(report.timeline.breaks.length, 1);
+  const timelineBreak = report.timeline.breaks[0];
+  assert.equal(timelineBreak.id, 1);
+  assert.equal(timelineBreak.name, "休憩");
+  assert.equal(Math.round(timelineBreak.left * 100) / 100, 20);
+  assert.equal(Math.round(timelineBreak.width * 100) / 100, 10);
+  assert.equal(timelineBreak.startLabel, "09:30");
+  assert.equal(timelineBreak.endLabel, "09:45");
+});
+
+test("詳細タイムラインの休憩時間は範囲でクリップし、範囲外と不正な設定を除外する", () => {
+  const report = buildDailyReport({
+    date,
+    now: new Date(`${date}T11:00:00`),
+    timelineRange,
+    tasks: [tasks[0]],
+    taskIdsByDate: { [date]: [1] },
+    executions: [
+      { id: 1, taskId: 1, projectId: 1, workDate: date, startedAt: at(date, "09:00"), endedAt: at(date, "10:00"), status: "完了" },
+    ],
+    deferrals: [],
+    backlogMoves: [],
+    projects,
+    breakPeriods: [
+      { id: 3, name: "範囲外", startTime: "14:00", endTime: "15:00" },
+      { id: 2, name: "昼休み", startTime: "11:00", endTime: "13:00" },
+      { id: 4, name: "逆転", startTime: "10:00", endTime: "09:00" },
+      { id: 1, name: "朝休憩", startTime: "08:00", endTime: "09:30" },
+      { id: 5, name: "不正", startTime: "25:00", endTime: "26:00" },
+    ],
+  });
+  assert.ok(report.timeline);
+  assert.deepEqual(report.timeline.breaks.map((timelineBreak) => timelineBreak.name), ["朝休憩", "昼休み"]);
+  const [morningBreak, lunchBreak] = report.timeline.breaks;
+  assert.equal(Math.round(morningBreak.left * 100) / 100, 0);
+  assert.equal(Math.round(morningBreak.width * 100) / 100, 20);
+  assert.equal(morningBreak.startLabel, "08:00");
+  assert.equal(morningBreak.endLabel, "09:30");
+  assert.equal(Math.round(lunchBreak.left * 100) / 100, 80);
+  assert.equal(Math.round(lunchBreak.width * 100) / 100, 20);
+  assert.equal(lunchBreak.startLabel, "11:00");
+  assert.equal(lunchBreak.endLabel, "13:00");
+});
+
+test("実行記録のレーンがない日は休憩時間の設定があってもタイムラインを返さない", () => {
+  const report = buildDailyReport({
+    date,
+    now: new Date(`${date}T11:00:00`),
+    timelineRange,
+    tasks: [],
+    taskIdsByDate: { [date]: [] },
+    executions: [],
+    deferrals: [],
+    backlogMoves: [],
+    projects,
+    breakPeriods,
+  });
+  assert.equal(report.timeline, null);
+});
+
 test("追加区分はルーチン・タスクセット・手動を判定し、未検出はnullを返す", () => {
   assert.equal(getReportTaskOrigin({ routineId: 10 }), "routine");
   assert.equal(getReportTaskOrigin({ taskSetItemId: 20 }), "taskSet");

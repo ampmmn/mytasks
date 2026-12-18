@@ -129,9 +129,19 @@ export type ReportTimelineLane = {
   segments: ReportTimelineSegment[];
 };
 
+export type ReportTimelineBreak = {
+  id: number;
+  name: string;
+  left: number;
+  width: number;
+  startLabel: string;
+  endLabel: string;
+};
+
 export type ReportTimeline = {
   start: Date;
   end: Date;
+  breaks: ReportTimelineBreak[];
   lanes: ReportTimelineLane[];
 };
 
@@ -360,6 +370,45 @@ const buildTagTimes = (
     .sort((left, right) => right.milliseconds - left.milliseconds);
 };
 
+const getClockMinutes = (value: string) => {
+  const match = /^(\d{2}):(\d{2})$/.exec(value);
+  if (!match) return null;
+  const hours = Number(match[1]);
+  const minutes = Number(match[2]);
+  return hours <= 23 && minutes <= 59 ? hours * 60 + minutes : null;
+};
+
+const buildTimelineBreaks = (
+  date: string,
+  range: { start: Date; end: Date },
+  breakPeriods: BreakPeriod[],
+): ReportTimelineBreak[] => {
+  const rangeMilliseconds = range.end.getTime() - range.start.getTime();
+  if (!Number.isFinite(rangeMilliseconds) || rangeMilliseconds <= 0) return [];
+  const baseDate = dateFromKey(date);
+  return breakPeriods
+    .map((period) => ({ period, startMinutes: getClockMinutes(period.startTime), endMinutes: getClockMinutes(period.endTime) }))
+    .filter((item): item is { period: BreakPeriod; startMinutes: number; endMinutes: number } => item.startMinutes !== null && item.endMinutes !== null && item.startMinutes < item.endMinutes)
+    .sort((left, right) => left.startMinutes - right.startMinutes)
+    .flatMap(({ period, startMinutes, endMinutes }): ReportTimelineBreak[] => {
+      const start = new Date(baseDate);
+      start.setHours(Math.floor(startMinutes / 60), startMinutes % 60, 0, 0);
+      const end = new Date(baseDate);
+      end.setHours(Math.floor(endMinutes / 60), endMinutes % 60, 0, 0);
+      const clippedStart = Math.max(start.getTime(), range.start.getTime());
+      const clippedEnd = Math.min(end.getTime(), range.end.getTime());
+      if (clippedEnd <= clippedStart) return [];
+      return [{
+        id: period.id,
+        name: period.name,
+        left: (clippedStart - range.start.getTime()) / rangeMilliseconds * 100,
+        width: (clippedEnd - clippedStart) / rangeMilliseconds * 100,
+        startLabel: clockLabel(start),
+        endLabel: clockLabel(end),
+      }];
+    });
+};
+
 const buildTimeline = (
   date: string,
   now: Date,
@@ -454,7 +503,13 @@ const buildTimeline = (
     }))
     .sort((left, right) => (left.segments[0]?.left ?? 0) - (right.segments[0]?.left ?? 0) || left.taskName.localeCompare(right.taskName, "ja"));
 
-  return orderedLanes.length > 0 ? { start: range.start, end: range.end, lanes: orderedLanes } : null;
+  if (orderedLanes.length === 0) return null;
+  return {
+    start: range.start,
+    end: range.end,
+    breaks: buildTimelineBreaks(date, range, breakPeriods),
+    lanes: orderedLanes,
+  };
 };
 
 export function buildDailyReport(input: DailyReportInput): DailyReport {
