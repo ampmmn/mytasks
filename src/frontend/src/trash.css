@@ -4,16 +4,10 @@
 
 .trash-heading {
   display: flex;
-  align-items: flex-end;
+  align-items: center;
   justify-content: space-between;
   gap: 20px;
   margin: 0 0 16px;
-}
-
-.trash-heading .heading-copy p {
-  margin: 6px 0 0;
-  color: #858697;
-  font-size: 12px;
 }
 
 .trash-heading .primary-button {

@@ -24,6 +24,7 @@ import { SearchDateTimeline, type SearchTimelineMarker } from "./SearchDateTimel
 import { SearchOptionsMenu } from "./SearchOptionsMenu";
 import { SearchTaskInfoPane } from "./SearchTaskInfoPane";
 import { getSearchEscapeAction, getSearchResultAction } from "./searchTaskInfo";
+import { PageIntro } from "./PageIntro";
 
 import "./search.css";
 
@@ -391,12 +392,10 @@ export function SearchView({
   };
 
   return <section className="note-search-page" aria-label="タスク検索">
-    <div className="page-heading note-search-heading">
-      <div className="heading-copy">
-        <h1>検索</h1>
-        <p>タスク名・メモ・コメントを全文検索します。検索結果は j / k で選択でき、yキーで右側にタスク情報を表示します。ダブルクリックまたは e キーで読み取り専用の詳細を表示します。</p>
-      </div>
-    </div>
+    <PageIntro
+      className="note-search-heading"
+      description={<p>タスク名・メモ・コメントを全文検索します。検索結果は j / k で選択でき、yキーで右側にタスク情報を表示します。ダブルクリックまたは e キーで読み取り専用の詳細を表示します。</p>}
+    />
 
     <form className="note-search-panel" onSubmit={(event) => void runSearch(event)}>
       <div className="note-search-query-row">

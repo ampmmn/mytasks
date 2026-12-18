@@ -2,6 +2,7 @@ import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { workplaceMarkerColorOptions, type AppTheme, type BreakPeriod, type PriorityEntry, type SettingsEntry, type WorkplaceMarkerColor, type WorkplaceSettingsEntry } from "./appSettings";
 import { vacuumDatabase } from "./api";
 import { isExternalEditorConfigured, validateExternalEditorSettings, type ExternalEditorSettings } from "./externalEditor";
+import { PageIntro } from "./PageIntro";
 
 type ManagedNameListProps = {
   title: string;
@@ -413,8 +414,11 @@ export function AppSettingsView({ theme, onThemeChange, defaultPlannedEndTime, o
     }
   };
 
-  return <section className="admin-page settings-page">
-    <div className="page-heading admin-page-heading"><div className="heading-copy"><h1>アプリ設定</h1><p>アプリ全体で使用する既定値や一覧を管理します。</p></div></div>
+  return <section className="admin-page settings-page" aria-label="アプリ設定">
+    <PageIntro
+      className="admin-page-heading"
+      description={<p>アプリ全体で使用する既定値や一覧を管理します。</p>}
+    />
     <div className="settings-grid">
       <section className="admin-card settings-card">
         <div className="admin-card-heading settings-card-heading"><div><h2>カラーテーマ</h2><p>アプリ全体の配色を設定します。</p></div></div>

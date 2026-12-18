@@ -23,6 +23,7 @@ import { canShowNotePane, getNotePaneEscapeAction, isNotePaneToggleKey, shouldCo
 import type { ExternalEditorSettings } from "./externalEditor";
 import { getNextTaskIdAfterDelete } from "./taskSelection";
 import { shouldOpenOnDoubleClick } from "./doubleClick";
+import { PageIntro } from "./PageIntro";
 import "./backlog.css";
 
 export type BacklogTask = {
@@ -776,15 +777,16 @@ export function BacklogView({ buckets, setBuckets, tasks, projects, priorities, 
     />
     : null;
 
-  return <section className="admin-page backlog-page">
+  return <section className="admin-page backlog-page" aria-label="バックログ">
     {screen === "list" ? <>
-      <div className="page-heading admin-page-heading">
-        <div className="heading-copy"><h1>バックログ</h1><p>いつかやるタスクをバケットに分けて管理します。</p></div>
-        <div className="page-heading-actions">
+      <PageIntro
+        className="admin-page-heading"
+        description={<p>いつかやるタスクをバケットに分けて管理します。</p>}
+        actions={<>
           <button type="button" className="secondary-button" onClick={() => setIsReorderOpen(true)} disabled={activeBuckets.length <= 1} title={activeBuckets.length <= 1 ? "並べ替えるバケットがありません" : "バケットの表示順を変更"}><span>↕</span> 並べ替え</button>
           <button type="button" className="primary-button" onClick={openAddBucketDialog}><span className="button-plus">＋</span>バケットを追加</button>
-        </div>
-      </div>
+        </>}
+      />
       <div className="backlog-toolbar">
         <span>{activeBuckets.length} バケット</span>
         <span>列表示: {columns} 列（Ctrl+1〜5）</span>

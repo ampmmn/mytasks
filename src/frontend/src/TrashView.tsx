@@ -2,6 +2,7 @@ import type { PriorityEntry } from "./appSettings";
 import type { Project } from "./AdminViews";
 import { getBacklogBucketName, type BacklogBucket } from "./backlog";
 import { shouldOpenOnDoubleClick } from "./doubleClick";
+import { PageIntro } from "./PageIntro";
 import "./trash.css";
 
 export type TrashTask = {
@@ -71,14 +72,12 @@ export function TrashView({ buckets, tasks, projects, priorities, assignedDateBy
   };
 
   return (
-    <section className="trash-page">
-      <div className="trash-heading">
-        <div className="heading-copy">
-          <h1>ごみ箱</h1>
-          <p>削除から30日以内のタスクを表示しています。期限を過ぎたタスクは一覧から非表示になります。</p>
-        </div>
-        <button type="button" className="primary-button" onClick={restoreSelectedTask} disabled={!selectedTask}>元に戻す</button>
-      </div>
+    <section className="trash-page" aria-label="ごみ箱">
+      <PageIntro
+        className="trash-heading"
+        description={<p>削除から30日以内のタスクを表示しています。期限を過ぎたタスクは一覧から非表示になります。</p>}
+        actions={<button type="button" className="primary-button" onClick={restoreSelectedTask} disabled={!selectedTask}>元に戻す</button>}
+      />
       <div className="trash-card">
         <div className="routine-table-wrap">
           <table className="routine-table trash-table">

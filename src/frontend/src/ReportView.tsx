@@ -2,6 +2,7 @@ import { useMemo, type CSSProperties } from "react";
 import type { Project } from "./AdminViews";
 import type { TaskBacklogMove } from "./backlog";
 import type { BreakPeriod } from "./appSettings";
+import { PageIntro } from "./PageIntro";
 import { buildDailyReport, formatReportDuration, formatReportMinutes, reportTaskOriginDescription, reportTaskOriginLabel, type ReportDeferral, type ReportExecution, type ReportTagTime, type ReportTask, type ReportTimeSlice, type ReportTimeline, type ReportTimelineSegment } from "./report";
 
 type ReportViewProps = {
@@ -186,14 +187,12 @@ export function ReportView({
   });
   const completionRate = report.summary.plannedCount > 0 ? report.summary.completedCount / report.summary.plannedCount * 100 : 0;
 
-  return <section className="admin-page report-page" aria-labelledby="report-title">
-    <header className="admin-page-heading report-page-heading">
-      <div className="heading-copy">
-        <span className="eyebrow">DAILY REPORT</span>
-        <h1 id="report-title">デイリーレポート</h1>
-        <p>{dateLabel} のタスク実施状況{isNonWorkingDate ? "（非稼働日）" : ""}</p>
-      </div>
-      <div className="report-date-controls" aria-label="レポートの日付">
+  return <section className="admin-page report-page" aria-label="デイリーレポート">
+    <PageIntro
+      as="header"
+      className="report-page-heading"
+      description={<p>{dateLabel} のタスク実施状況{isNonWorkingDate ? "（非稼働日）" : ""}</p>}
+      actions={<div className="report-date-controls" aria-label="レポートの日付">
         <button className="subtle-icon-button" onClick={() => onChangeDateByDays(-1)} aria-label="前の日">‹</button>
         <label className="date-picker report-date-picker">
           <span className="calendar-icon">▦</span>
@@ -202,8 +201,8 @@ export function ReportView({
         </label>
         <button className="today-button" onClick={onToday}>今日</button>
         <button className="subtle-icon-button" onClick={() => onChangeDateByDays(1)} aria-label="次の日">›</button>
-      </div>
-    </header>
+      </div>}
+    />
 
     <section className="report-summary-grid" aria-label="当日のサマリー">
       <article className="report-summary-card">

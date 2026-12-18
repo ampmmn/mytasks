@@ -18,6 +18,7 @@ import { describeTriggerAction, normalizeTriggerAction, validateTriggerAction, t
 import { normalizeTaskUrl, validateTaskUrl, validateTaskUrlForTrigger } from "./taskUrl";
 import { shouldOpenOnDoubleClick } from "./doubleClick";
 import { useEscapeToClose } from "./useEscapeToClose";
+import { PageIntro } from "./PageIntro";
 import "./taskSets.css";
 
 export type TaskSetTask = {
@@ -257,11 +258,12 @@ export function TaskSetManagementView({ taskSets, setTaskSets, projects, priorit
     };
   }, [deleteTask, flattenedTasks, selectedEntry, selectedTaskId, setTaskSets]);
 
-  return <section className="admin-page task-set-page">
-    <div className="page-heading admin-page-heading">
-      <div className="heading-copy"><h1>タスクセット</h1><p>不定期に発生する一連の作業をセットとして登録し、必要なときにまとめて追加します。</p></div>
-      <button type="button" className="primary-button" onClick={openNewSet}><span className="button-plus">＋</span>タスクセットを追加</button>
-    </div>
+  return <section className="admin-page task-set-page" aria-label="タスクセット">
+    <PageIntro
+      className="admin-page-heading"
+      description={<p>不定期に発生する一連の作業をセットとして登録し、必要なときにまとめて追加します。</p>}
+      actions={<button type="button" className="primary-button" onClick={openNewSet}><span className="button-plus">＋</span>タスクセットを追加</button>}
+    />
     <div className="task-set-list">
       {taskSets.map((taskSet) => <section className="admin-card task-set-card" key={taskSet.id}>
         <div className="task-set-card-heading">

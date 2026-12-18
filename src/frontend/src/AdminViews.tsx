@@ -4,6 +4,7 @@ import { moveItemByOffset, moveItemRelative, type DropPosition } from "./reorder
 import { getBoundaryCursorId, moveCursorId, normalizeCursorId } from "./rowCursor";
 import { getNextTaskIdAfterDelete } from "./taskSelection";
 import { HighlightedText } from "./HighlightedText";
+import { PageIntro } from "./PageIntro";
 import { matchesLiteralQuery } from "./textHighlight";
 import { TaskNote } from "./TaskNote";
 import { NoteField } from "./NoteField";
@@ -234,11 +235,12 @@ export function CalendarAdminView({ year, currentYear, onYearChange, selectedDat
   };
 
   return <>
-    <section className="admin-page">
-      <div className="page-heading admin-page-heading">
-        <div className="heading-copy"><h1>カレンダー</h1><p>稼働日と日ごとの作業場所を設定します。</p></div>
-        <div className="year-control"><button type="button" className="subtle-icon-button" onClick={() => changeYear(year - 1)} aria-label="前年" disabled={year <= 1900}>‹</button><label><span>対象年</span><input type="text" inputMode="numeric" aria-label="対象年" value={yearDraft} onChange={(event) => setYearDraft(event.target.value)} onBlur={applyYearDraft} onKeyDown={(event) => { if (event.key === "Enter") { applyYearDraft(); event.currentTarget.blur(); } }} /></label><button type="button" className="subtle-icon-button" onClick={() => changeYear(year + 1)} aria-label="翌年" disabled={year >= maxEditableYear}>›</button>{isReadOnlyYear && <span className="calendar-readonly-note">過去年は閲覧のみ</span>}</div>
-      </div>
+    <section className="admin-page" aria-label="カレンダー">
+      <PageIntro
+        className="admin-page-heading"
+        description={<p>稼働日と日ごとの作業場所を設定します。</p>}
+        actions={<div className="year-control"><button type="button" className="subtle-icon-button" onClick={() => changeYear(year - 1)} aria-label="前年" disabled={year <= 1900}>‹</button><label><span>対象年</span><input type="text" inputMode="numeric" aria-label="対象年" value={yearDraft} onChange={(event) => setYearDraft(event.target.value)} onBlur={applyYearDraft} onKeyDown={(event) => { if (event.key === "Enter") { applyYearDraft(); event.currentTarget.blur(); } }} /></label><button type="button" className="subtle-icon-button" onClick={() => changeYear(year + 1)} aria-label="翌年" disabled={year >= maxEditableYear}>›</button>{isReadOnlyYear && <span className="calendar-readonly-note">過去年は閲覧のみ</span>}</div>}
+      />
       {notification && <p className="calendar-action-notice" role="status">{notification}</p>}
 
       <section className="admin-card weekday-settings">
@@ -549,14 +551,15 @@ export function RoutineManagementView({ routines, setRoutines, workplaces, delet
     };
   }, [canReorderRoutines, deleteRoutine, filteredRoutines, selectedRoutine, selectedRoutineId, setRoutines]);
 
-  return <section className="admin-page routine-page">
-    <div className="page-heading admin-page-heading">
-      <div className="heading-copy"><h1>ルーチンタスク</h1><p>繰り返し実施するタスクと適用条件を管理します。</p></div>
-      <div className="page-heading-actions">
+  return <section className="admin-page routine-page" aria-label="ルーチンタスク">
+    <PageIntro
+      className="admin-page-heading"
+      description={<p>繰り返し実施するタスクと適用条件を管理します。</p>}
+      actions={<>
         <button type="button" className="secondary-button" disabled={!filteredRoutines.some((routine) => { const candidate = getEstimateEntry(routine); return candidate.candidateMinutes !== null && candidate.candidateMinutes !== routine.estimate; })} onClick={() => openEstimateUpdate(filteredRoutines.map(getEstimateEntry), "ルーチンの見積時間を一括更新")}>実績から一括更新</button>
         <button type="button" className="primary-button" onClick={openNewRoutine} disabled={!projects.some((project) => !project.isEnded)}><span className="button-plus">＋</span>ルーチンタスクを追加</button>
-      </div>
-    </div>
+      </>}
+    />
 
     <section className="admin-card routine-panel">
       <div className="routine-filter-bar">

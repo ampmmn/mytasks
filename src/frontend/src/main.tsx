@@ -3,6 +3,7 @@ import ReactDOM from "react-dom/client";
 import App from "./App";
 import { installImeFocusBridge } from "./imeFocus";
 import "./styles.css";
+import "./pageIntro.css";
 import "./taskDialog.css";
 import "./mainAreaLayout.css";
 import "./tagSidebar.css";
