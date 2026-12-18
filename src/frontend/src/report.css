@@ -308,7 +308,7 @@
 
 .report-timeline-axis {
   display: grid;
-  grid-template-columns: 190px minmax(0, 1fr);
+  grid-template-columns: 440px minmax(0, 1fr);
   gap: 12px;
 }
 
@@ -328,7 +328,7 @@
 
 .report-timeline-lane {
   display: grid;
-  grid-template-columns: 220px minmax(0, 1fr);
+  grid-template-columns: 440px minmax(0, 1fr);
   align-items: stretch;
   gap: 12px;
 }
@@ -534,7 +534,7 @@
 
   .report-timeline-axis,
   .report-timeline-lane {
-    grid-template-columns: 165px minmax(0, 1fr);
+    grid-template-columns: 330px minmax(0, 1fr);
   }
 }
 
