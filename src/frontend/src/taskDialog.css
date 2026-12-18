@@ -295,3 +295,59 @@
     border-top-color: #e4e0f7;
   }
 }
+
+.form-field > label i {
+  color: #df7779;
+  font-style: normal;
+}
+
+.form-field > label small {
+  margin-left: 5px;
+  color: #a5a5b0;
+  font-size: 8px;
+  font-weight: 400;
+}
+
+.tag-suggestion-input {
+  position: relative;
+  width: 100%;
+}
+
+.tag-suggestion-list {
+  position: absolute;
+  top: calc(100% + 4px);
+  right: 0;
+  left: 0;
+  z-index: 20;
+  max-height: 168px;
+  margin: 0;
+  padding: 4px;
+  overflow-y: auto;
+  border: 1px solid #e2e3ec;
+  border-radius: 7px;
+  background: #fff;
+  box-shadow: 0 8px 24px #17152a24;
+  list-style: none;
+}
+
+.tag-suggestion-option {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 6px 8px;
+  border-radius: 5px;
+  color: #4a4b5a;
+  font-size: 11px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.tag-suggestion-option.is-active {
+  background: #f1effb;
+  color: #5d4bc7;
+}
+
+.tag-suggestion-mark {
+  color: #9488ce;
+  font-size: 9px;
+}

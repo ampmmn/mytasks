@@ -7,6 +7,7 @@ import { HighlightedText } from "./HighlightedText";
 import { matchesLiteralQuery } from "./textHighlight";
 import { TaskNote } from "./TaskNote";
 import { NoteField } from "./NoteField";
+import { TagSuggestionInput } from "./TagSuggestionInput";
 import { FixedStartTimeField } from "./FixedStartTimeField";
 import { getFixedTimeValidationError } from "./fixedSchedule";
 import { EstimateUpdateDialog, type EstimateUpdateEntry } from "./EstimateUpdateDialog";
@@ -352,12 +353,13 @@ type RoutineManagementViewProps = {
   deletedTags: string[];
   projects: Project[];
   priorities: PriorityEntry[];
+  tags: string[];
   defaultPriorityId: number;
   onTagsChanged: (tags: string[]) => void;
   defaultTaskEstimateMinutes: number;
 };
 
-export function RoutineManagementView({ routines, setRoutines, workplaces, deletedWorkplaces, deletedTags, projects, priorities, defaultPriorityId, onTagsChanged, defaultTaskEstimateMinutes }: RoutineManagementViewProps) {
+export function RoutineManagementView({ routines, setRoutines, workplaces, deletedWorkplaces, deletedTags, projects, priorities, tags, defaultPriorityId, onTagsChanged, defaultTaskEstimateMinutes }: RoutineManagementViewProps) {
   const { candidates: estimateHistoryCandidates, onApplyUpdates: onApplyEstimateUpdates } = useEstimateHistory();
   const [query, setQuery] = useState("");
   const [dateFilter, setDateFilter] = useState("all");
@@ -589,7 +591,7 @@ export function RoutineManagementView({ routines, setRoutines, workplaces, delet
       </div>
       <div className="routine-panel-footer"><span>{filteredRoutines.length} 件を表示{!canReorderRoutines && " ・ 絞り込み中は並べ替えできません"}</span><span>テンプレートの状態と時刻は、ロード時に未着手・未設定で作成されます。</span></div>
     </section>
-    {editingRoutine && <RoutineDialog routine={editingRoutine} isCreating={isCreating} projects={projects} priorities={priorities} workplaces={workplaces} deletedWorkplaces={deletedWorkplaces} onSave={saveRoutine} onDelete={isCreating ? undefined : deleteRoutine} onClose={() => { setEditingRoutine(null); setIsCreating(false); }} />}
+    {editingRoutine && <RoutineDialog routine={editingRoutine} isCreating={isCreating} projects={projects} priorities={priorities} tags={tags} workplaces={workplaces} deletedWorkplaces={deletedWorkplaces} onSave={saveRoutine} onDelete={isCreating ? undefined : deleteRoutine} onClose={() => { setEditingRoutine(null); setIsCreating(false); }} />}
     {estimateDialogEntries && <EstimateUpdateDialog title={estimateDialogTitle} entries={estimateDialogEntries} onApply={(updates) => { onApplyEstimateUpdates(updates); setEstimateDialogEntries(null); }} onClose={() => setEstimateDialogEntries(null)} />}
   </section>;
 }
@@ -605,6 +607,7 @@ type RoutineDialogProps = {
   isCreating: boolean;
   projects: Project[];
   priorities: PriorityEntry[];
+  tags: string[];
   workplaces: string[];
   deletedWorkplaces: string[];
   onSave: (routine: RoutineTemplate) => void;
@@ -619,7 +622,7 @@ function emptyDateRule(type: RoutineDateRule["type"]): RoutineDateRule {
   return { type } as RoutineDateRule;
 }
 
-function RoutineDialog({ routine, isCreating, projects, priorities, workplaces, deletedWorkplaces, onSave, onDelete, onClose }: RoutineDialogProps) {
+function RoutineDialog({ routine, isCreating, projects, priorities, tags, workplaces, deletedWorkplaces, onSave, onDelete, onClose }: RoutineDialogProps) {
   const [draft, setDraft] = useState(routine);
   const [tagInput, setTagInput] = useState(routine.tags.join(", "));
   const [error, setError] = useState("");
@@ -669,7 +672,7 @@ function RoutineDialog({ routine, isCreating, projects, priorities, workplaces, 
     <label className="form-field"><span>タスク名 <i>*</i></span><input required autoFocus value={draft.name} onChange={(event) => setDraft({ ...draft, name: event.target.value })} placeholder="例：週次の予定を確認する" /></label>
     <label className="form-field"><span>URL</span><input value={draft.url ?? ""} onChange={(event) => { setDraft({ ...draft, url: event.target.value }); setError(""); }} placeholder="https://example.com/..." /></label>
     <div className="form-row"><label className="form-field"><span>プロジェクト</span><select value={draft.projectId} onChange={(event) => setDraft({ ...draft, projectId: Number(event.target.value) })}>{availableProjects.map((project) => <option key={project.id} value={project.id}>{project.name}{project.isEnded ? "（終了）" : ""}</option>)}</select></label><label className="form-field"><span>優先度</span><select value={draft.priorityId} onChange={(event) => setDraft({ ...draft, priorityId: Number(event.target.value) })}>{availablePriorities.map((priority) => <option key={priority.id} value={priority.id}>{priority.name}{priority.isDeleted ? "（削除済み）" : ""}</option>)}</select></label></div>
-    <div className="form-row"><label className="form-field"><span>見積もり（分）</span><input type="number" min="1" value={draft.estimate} onChange={(event) => setDraft({ ...draft, estimate: Math.max(1, Number(event.target.value)) })} /></label><label className="form-field"><span>タグ <small>カンマ区切り</small></span><input value={tagInput} onChange={(event) => setTagInput(event.target.value)} placeholder="確認, 月次" /></label></div>
+    <div className="form-row"><label className="form-field"><span>見積もり（分）</span><input type="number" min="1" value={draft.estimate} onChange={(event) => setDraft({ ...draft, estimate: Math.max(1, Number(event.target.value)) })} /></label><div className="form-field"><label htmlFor="routine-dialog-tag-input">タグ <small>カンマ区切り</small></label><TagSuggestionInput id="routine-dialog-tag-input" value={tagInput} onChange={setTagInput} tags={tags} placeholder="確認, 月次" /></div></div>
     <FixedStartTimeField value={draft.fixedStartTime} onChange={(fixedStartTime) => setDraft({ ...draft, fixedStartTime })} />
     <label className="task-option-toggle"><input type="checkbox" checked={Boolean(draft.noScreenLockInterrupt)} onChange={(event) => setDraft({ ...draft, noScreenLockInterrupt: event.target.checked })} /><span>スクリーンロック中も中断しない</span></label>
     <TriggerActionField value={draft.triggerAction} onChange={(triggerAction) => { setDraft({ ...draft, triggerAction: triggerAction ?? undefined }); setError(""); }} />

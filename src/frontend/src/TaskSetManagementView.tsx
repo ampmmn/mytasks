@@ -6,6 +6,7 @@ import { flattenTaskSetTasks, getBoundaryCursorId, moveCursorId, normalizeCursor
 import { getNextTaskIdAfterDelete } from "./taskSelection";
 import { TaskNote } from "./TaskNote";
 import { NoteField } from "./NoteField";
+import { TagSuggestionInput } from "./TagSuggestionInput";
 import { FixedStartTimeField } from "./FixedStartTimeField";
 import { getFixedTimeValidationError } from "./fixedSchedule";
 import { EstimateUpdateDialog, type EstimateUpdateEntry } from "./EstimateUpdateDialog";
@@ -44,6 +45,7 @@ type TaskSetManagementViewProps = {
   setTaskSets: Dispatch<SetStateAction<TaskSet[]>>;
   projects: Project[];
   priorities: PriorityEntry[];
+  tags: string[];
   defaultPriorityId: number;
   defaultTaskEstimateMinutes: number;
   onTagsChanged: (tags: string[]) => void;
@@ -61,7 +63,7 @@ const nextId = (ids: number[]) => {
   return lastGeneratedId;
 };
 
-export function TaskSetManagementView({ taskSets, setTaskSets, projects, priorities, defaultPriorityId, defaultTaskEstimateMinutes, onTagsChanged }: TaskSetManagementViewProps) {
+export function TaskSetManagementView({ taskSets, setTaskSets, projects, priorities, tags, defaultPriorityId, defaultTaskEstimateMinutes, onTagsChanged }: TaskSetManagementViewProps) {
   const { candidates: estimateHistoryCandidates, onApplyUpdates: onApplyEstimateUpdates } = useEstimateHistory();
   const [editingSet, setEditingSet] = useState<TaskSet | null>(null);
   const [isCreatingSet, setIsCreatingSet] = useState(false);
@@ -298,7 +300,7 @@ export function TaskSetManagementView({ taskSets, setTaskSets, projects, priorit
       {taskSets.length === 0 && <section className="admin-card task-set-empty-state"><strong>タスクセットがありません</strong><p>申請作業や対応手順など、まとめて追加したいタスクを登録できます。</p><button type="button" className="text-button" onClick={openNewSet}>最初のタスクセットを作成</button></section>}
     </div>
     {editingSet && <TaskSetNameDialog taskSet={editingSet} isCreating={isCreatingSet} taskSets={taskSets} onChange={setEditingSet} onSave={saveSet} onClose={() => { setEditingSet(null); setIsCreatingSet(false); }} />}
-    {editingTask && <TaskSetTaskDialog task={editingTask.task} projects={projects} priorities={priorities} onSave={saveTask} onClose={() => setEditingTask(null)} />}
+    {editingTask && <TaskSetTaskDialog task={editingTask.task} projects={projects} priorities={priorities} tags={tags} onSave={saveTask} onClose={() => setEditingTask(null)} />}
     {estimateDialogEntries && <EstimateUpdateDialog title={estimateDialogTitle} entries={estimateDialogEntries} onApply={(updates) => { onApplyEstimateUpdates(updates); setEstimateDialogEntries(null); }} onClose={() => setEstimateDialogEntries(null)} />}
   </section>;
 }
@@ -321,10 +323,11 @@ function TaskSetNameDialog({ taskSet, isCreating, taskSets, onChange, onSave, on
   </form></div>;
 }
 
-function TaskSetTaskDialog({ task, projects, priorities, onSave, onClose }: {
+function TaskSetTaskDialog({ task, projects, priorities, tags, onSave, onClose }: {
   task: TaskSetTask;
   projects: Project[];
   priorities: PriorityEntry[];
+  tags: string[];
   onSave: (task: TaskSetTask) => void;
   onClose: () => void;
 }) {
@@ -382,7 +385,7 @@ function TaskSetTaskDialog({ task, projects, priorities, onSave, onClose }: {
       <label className="form-field"><span>タスク名 <i>*</i></span><input ref={nameInputRef} required autoFocus value={draft.name} onChange={(event) => updateDraft({ name: event.target.value })} onInvalid={() => { setActiveTab("basic"); requestAnimationFrame(() => nameInputRef.current?.focus()); }} placeholder="例：状況を確認する" /></label>
       <label className="form-field"><span>URL</span><input value={draft.url ?? ""} onChange={(event) => updateDraft({ url: event.target.value })} placeholder="https://example.com/..." /></label>
       <div className="form-row"><label className="form-field"><span>プロジェクト</span><select value={draft.projectId} onChange={(event) => updateDraft({ projectId: Number(event.target.value) })}>{availableProjects.map((project) => <option key={project.id} value={project.id}>{project.name}{project.isEnded ? "（終了）" : ""}</option>)}</select></label><label className="form-field"><span>優先度</span><select value={draft.priorityId} onChange={(event) => updateDraft({ priorityId: Number(event.target.value) })}>{availablePriorities.map((priority) => <option key={priority.id} value={priority.id}>{priority.name}{priority.isDeleted ? "（削除済み）" : ""}</option>)}</select></label></div>
-      <div className="form-row"><label className="form-field"><span>見積もり（分）</span><input type="number" min="1" value={draft.estimate} onChange={(event) => updateDraft({ estimate: Math.max(1, Number(event.target.value)) })} onInvalid={(event) => { setActiveTab("basic"); const input = event.currentTarget; requestAnimationFrame(() => input.focus()); }} /></label><label className="form-field"><span>タグ <small>カンマ区切り</small></span><input value={tagInput} onChange={(event) => { setTagInput(event.target.value); setError(null); }} placeholder="確認, 申請" /></label></div>
+      <div className="form-row"><label className="form-field"><span>見積もり（分）</span><input type="number" min="1" value={draft.estimate} onChange={(event) => updateDraft({ estimate: Math.max(1, Number(event.target.value)) })} onInvalid={(event) => { setActiveTab("basic"); const input = event.currentTarget; requestAnimationFrame(() => input.focus()); }} /></label><div className="form-field"><label htmlFor="task-set-item-tag-input">タグ <small>カンマ区切り</small></label><TagSuggestionInput id="task-set-item-tag-input" value={tagInput} onChange={(next) => { setTagInput(next); setError(null); }} tags={tags} placeholder="確認, 申請" /></div></div>
       <FixedStartTimeField value={draft.fixedStartTime} onChange={(fixedStartTime) => updateDraft({ fixedStartTime })} />
       <label className="task-option-toggle"><input type="checkbox" checked={Boolean(draft.noScreenLockInterrupt)} onChange={(event) => updateDraft({ noScreenLockInterrupt: event.target.checked })} /><span>スクリーンロック中も中断しない</span></label>
       <NoteField label="備考（メモ）" value={draft.note} onChange={(note) => updateDraft({ note })} placeholder="タスクに引き継ぐメモ" />
