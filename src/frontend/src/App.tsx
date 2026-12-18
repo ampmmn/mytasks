@@ -34,6 +34,7 @@ import { FixedStartTimeField } from "./FixedStartTimeField";
 import { applyFixedTaskSchedule, findFixedTimeConflict, getFixedTimeValidationError, getTaskForecasts, getTaskWorkedMilliseconds, normalizeFixedStartTimeForToday } from "./fixedSchedule";
 import { shouldHideCompletedTasks } from "./taskFilters";
 import { getTaskListEmptyStateMessage } from "./taskListEmptyState";
+import { getTaskListToolbarState } from "./taskListToolbar";
 import { getNextTaskIdAfterDelete } from "./taskSelection";
 import { allocateTaskNumbers, normalizeTaskNumbers } from "./taskNumber";
 import { canChangeDateWithShortcut, getInsertPositionForShortcut, getMenuViewForShortcut, isHideCompletedToggleShortcut, isOpenTaskUrlShortcut, primaryNavigationItems, shouldDelegateBacklogShortcut, shouldMoveReportToToday, shouldResetDateToToday } from "./viewShortcuts";
@@ -2150,6 +2151,22 @@ function App() {
   const deleteBreakPeriod = (periodId: number) => {
     setBreakPeriods((current) => current.filter((period) => period.id !== periodId));
   };
+  const toolbarTodayDate = localDate(currentTime);
+  const taskListToolbarState = getTaskListToolbarState({
+    hasTask: Boolean(selectedTask),
+    status: selectedTask?.status ?? "未着手",
+    isDeferred: Boolean(selectedTask?.isDeferred),
+    isBacklogMoved: Boolean(selectedTask?.isBacklogMoved),
+    fixedStartTime: selectedTask?.fixedStartTime ?? null,
+    triggerLabel: selectedTask ? getTriggerActionTypeLabel(selectedTask.triggerAction) : null,
+    canChangeTaskStatus,
+    isReadOnly,
+    isFutureDate,
+    isNonWorkingDate,
+    isToday: selectedDate === toolbarTodayDate,
+    isPastDate: selectedDate < toolbarTodayDate,
+    isBlockedByActiveFixedTask: Boolean(selectedTask && activeTask?.fixedStartTime && activeTask.id !== selectedTask.id),
+  });
 
   if (!persistenceReady) return <div className="app-loading">データを読み込んでいます…</div>;
   if (startupError) return <div className="app-loading" role="alert">{startupError}</div>;
@@ -2228,7 +2245,16 @@ function App() {
               <div className="task-panel-title"><h2>タスク一覧</h2><span className="task-total">{visibleTasks.length} 件</span></div>
               <div className="task-toolbar compact-task-toolbar"><label className="search-box"><span>⌕</span><input ref={searchInputRef} value={query} onChange={(event) => setQuery(event.target.value)} placeholder="タスクを検索..." /><kbd>/</kbd></label><div className="task-toolbar-right"><label className="completed-toggle" title="完了・延期・バックログ移動分を非表示（zh）"><input type="checkbox" checked={isHideCompletedActive} disabled={isReadOnly} onChange={(event) => setHideCompleted(event.target.checked)} /><span className="toggle-track"><span /></span><span>完了・延期・バックログ移動分を非表示</span></label><button className="filter-button" title="プロジェクト・タグで絞り込み" onClick={() => setSelectedProjectId(selectedProjectId === null ? activeProjects[0]?.id ?? null : null)}>☷<span>フィルター</span>{selectedProjectId !== null || selectedTag !== null ? <i /> : null}</button><button className="reorder-hint" title={canReorderTaskList ? "Shift+J/Kまたは左端の⠿をドラッグして順序変更" : isReadOnly ? "過去日は並べ替えできません" : "検索・絞り込み中は並べ替えできません"}>↕ <span>Shift+J/K</span></button></div></div>
             </div>
-            <div className="task-table-wrap"><table className="task-table"><thead><tr><th className="task-id-column">ID</th><th className="drag-column" aria-label="並べ替え" /><th className="task-name-column">タスク</th><th className="task-note-column">メモ</th><th className="task-url-column">URL</th><th>プロジェクト</th><th>優先度</th><th>見積もり</th><th title="現在時刻から見積もり作業時間を順に加算">見込開始</th><th title="現在時刻から見積もり作業時間を順に加算">見込終了</th><th>開始</th><th>終了</th><th>状態</th><th aria-label="操作" /></tr></thead><tbody>
+            <div className="task-list-toolbar" role="toolbar" aria-label="選択中タスクの操作">
+              <div className="task-list-toolbar-actions">
+                <button type="button" className="task-list-toolbar-button is-status" disabled={taskListToolbarState.status.disabled} aria-label={taskListToolbarState.status.label} title={taskListToolbarState.status.title} onClick={() => { if (selectedTask) updateStatus(selectedTask); }}><span className="task-list-toolbar-icon" aria-hidden="true">{taskListToolbarState.status.label === "中断" ? "Ⅱ" : "▶"}</span></button>
+                <button type="button" className="task-list-toolbar-button is-complete" disabled={taskListToolbarState.complete.disabled} aria-label={taskListToolbarState.complete.label} title={taskListToolbarState.complete.title} onClick={() => { if (selectedTask) finishTask(selectedTask); }}><span className="task-list-toolbar-icon" aria-hidden="true">✓</span></button>
+                <button type="button" className="task-list-toolbar-button" disabled={taskListToolbarState.defer.disabled} aria-label={taskListToolbarState.defer.label} title={taskListToolbarState.defer.title} onClick={() => { if (!selectedTask) return; if (selectedDate < toolbarTodayDate) movePastTaskToToday(selectedTask); else deferTaskToTomorrow(selectedTask); }}><span className="task-list-toolbar-icon" aria-hidden="true">↪</span></button>
+                <button type="button" className="task-list-toolbar-button" disabled={taskListToolbarState.backlog.disabled} aria-label={taskListToolbarState.backlog.label} title={taskListToolbarState.backlog.title} onClick={() => { if (selectedTask) moveTaskToBacklog(selectedTask); }}><span className="task-list-toolbar-icon" aria-hidden="true">◫</span></button>
+                <button type="button" className="task-list-toolbar-button" disabled={taskListToolbarState.edit.disabled} aria-label={taskListToolbarState.edit.label} title={taskListToolbarState.edit.title} onClick={() => { if (selectedTask) openTaskEditor(selectedTask); }}><span className="task-list-toolbar-icon" aria-hidden="true">✎</span></button>
+              </div>
+            </div>
+            <div className="task-table-wrap"><table className="task-table"><thead><tr><th className="task-id-column">ID</th><th className="drag-column" aria-label="並べ替え" /><th className="task-name-column">タスク</th><th className="task-note-column">メモ</th><th className="task-url-column">URL</th><th>プロジェクト</th><th>優先度</th><th>見積もり</th><th title="現在時刻から見積もり作業時間を順に加算">見込開始</th><th title="現在時刻から見積もり作業時間を順に加算">見込終了</th><th>開始</th><th>終了</th><th>状態</th></tr></thead><tbody>
                 {visibleTasks.map((task, index) => {
                   const dropPosition = taskDropIndicator?.taskId === task.id ? taskDropIndicator.position : null;
                   const triggerLabel = getTriggerActionTypeLabel(task.triggerAction);
@@ -2245,7 +2271,6 @@ function App() {
                 <td><span className={`priority ${getPriorityRankClass(task.priorityId)}`}>{getPriorityRankIndicator(task.priorityId)}<span>{getPriorityLabel(task.priorityId)}</span></span></td>
                 <td className="estimate-cell">◷ <span>{task.estimate}分</span></td><td className="time-cell forecast-time-cell">{forecastTimes.get(task.id)?.start ?? "—"}</td><td className="time-cell forecast-time-cell">{forecastTimes.get(task.id)?.end ?? "—"}</td><td className="time-cell">{task.start || "—"}</td><td className="time-cell">{task.end || "—"}</td>
                  <td>{task.isBacklogMoved ? <span className="status-pill status-backlog-moved">移動済み</span> : <span className={`status-pill status-${task.status}`}>{task.status === "作業中" && <i />}{task.status}</span>}</td>
-                 <td className="row-actions">{task.isBacklogMoved ? null : <><button className="row-action-button" disabled={!canChangeTaskStatus || task.isDeferred || task.status === "完了" || Boolean(activeTask?.fixedStartTime && activeTask.id !== task.id)} onClick={() => updateStatus(task)} title={activeTask?.fixedStartTime && activeTask.id !== task.id ? "固定タスクの実施中は他のタスクを開始できません" : isFutureDate ? "将来日のため状態を変更できません" : isNonWorkingDate ? "非稼働日のため状態を変更できません" : task.status === "作業中" ? "中断" : task.status === "完了" ? "完了済み" : triggerLabel ? `着手（${triggerLabel}を実行）` : "着手"}>{task.status === "作業中" ? "Ⅱ" : task.status === "完了" ? "✓" : "▶"}</button><button className="row-complete-button" disabled={!canChangeTaskStatus || task.isDeferred || task.status === "完了" || Boolean(activeTask?.fixedStartTime && activeTask.id !== task.id)} onClick={() => finishTask(task)} title={activeTask?.fixedStartTime && activeTask.id !== task.id ? "固定タスクの実施中は他のタスクを完了できません" : isFutureDate ? "将来日のため状態を変更できません" : isNonWorkingDate ? "非稼働日のため状態を変更できません" : "終了"}>✓</button><button className="row-more" disabled={isReadOnly} onClick={() => openTaskEditor(task)} aria-label="タスクを編集">···</button></>}</td>
                </tr>;
                })}
             </tbody></table>

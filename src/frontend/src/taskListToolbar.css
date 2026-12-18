@@ -1,0 +1,80 @@
+.task-list-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 12px;
+  min-height: 38px;
+  padding: 5px 16px;
+  border-top: 1px solid #f0f0f3;
+  border-bottom: 1px solid #f0f0f3;
+  background: #fcfcfe;
+}
+
+.task-list-toolbar-actions {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex: 0 0 auto;
+}
+
+.task-list-toolbar-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 56px;
+  height: 28px;
+  padding: 0;
+  border: 1px solid #e3e3eb;
+  border-radius: 5px;
+  background: #fff;
+  color: #5f6072;
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.task-list-toolbar-icon {
+  display: inline-block;
+  line-height: 1;
+  pointer-events: none;
+}
+
+.task-list-toolbar-button:hover:not(:disabled) {
+  border-color: #cfc9ed;
+  background: #f7f5fe;
+  color: #5d4bc7;
+}
+
+.task-list-toolbar-button:focus-visible {
+  outline: 2px solid #7863e8;
+  outline-offset: 1px;
+}
+
+.task-list-toolbar-button:disabled {
+  opacity: 0.42;
+  cursor: not-allowed;
+}
+
+.task-list-toolbar-button.is-status:not(:disabled) {
+  border-color: #d8d1f7;
+  background: #f1effb;
+  color: #5d4bc7;
+}
+
+.task-list-toolbar-button.is-complete:not(:disabled) {
+  border-color: #cfe6db;
+  background: #edf7f2;
+  color: #428e6c;
+}
+
+@media (max-width: 900px) {
+  .task-list-toolbar {
+    align-items: flex-start;
+    flex-wrap: wrap;
+  }
+
+  .task-list-toolbar-actions {
+    flex-wrap: wrap;
+  }
+}

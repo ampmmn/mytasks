@@ -13,6 +13,7 @@ import "./nonWorkingDate.css";
 import "./projectManagement.css";
 import "./taskExecutionHistory.css";
 import "./taskListTypography.css";
+import "./taskListToolbar.css";
 import "./taskNote.css";
 import "./themes.css";
 import "./workplaceMarkers.css";

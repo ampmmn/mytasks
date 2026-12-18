@@ -73,10 +73,6 @@
   width: 52px;
 }
 
-.task-table th:nth-child(14) {
-  width: 66px;
-}
-
 .routine-table th.task-note-column,
 .routine-table td.task-note-column {
   width: 150px;

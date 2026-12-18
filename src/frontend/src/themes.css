@@ -319,8 +319,8 @@
   color: var(--theme-accent);
 }
 
-.app-shell[data-theme="dark"] :is(.secondary-button, .cancel-button, .today-button, .icon-button, .subtle-icon-button, .filter-button, .row-action-button, .row-more, .reorder-hint, .nav-count, .project-task-count, .task-total, .shortcut-row kbd),
-.app-shell[data-theme="zenburn"] :is(.secondary-button, .cancel-button, .today-button, .icon-button, .subtle-icon-button, .filter-button, .row-action-button, .row-more, .reorder-hint, .nav-count, .project-task-count, .task-total, .shortcut-row kbd) {
+.app-shell[data-theme="dark"] :is(.secondary-button, .cancel-button, .today-button, .icon-button, .subtle-icon-button, .filter-button, .reorder-hint, .nav-count, .project-task-count, .task-total, .shortcut-row kbd),
+.app-shell[data-theme="zenburn"] :is(.secondary-button, .cancel-button, .today-button, .icon-button, .subtle-icon-button, .filter-button, .reorder-hint, .nav-count, .project-task-count, .task-total, .shortcut-row kbd) {
   border-color: var(--theme-border);
   background-color: var(--theme-surface-raised);
   color: var(--theme-text);
@@ -377,8 +377,41 @@
   color: var(--theme-accent);
 }
 
-.app-shell[data-theme="dark"] :is(.status-完了, .row-complete-button, .done-icon),
-.app-shell[data-theme="zenburn"] :is(.status-完了, .row-complete-button, .done-icon) {
+.app-shell[data-theme="dark"] .task-list-toolbar,
+.app-shell[data-theme="zenburn"] .task-list-toolbar {
+  background-color: var(--theme-surface);
+  border-color: var(--theme-border);
+}
+
+.app-shell[data-theme="dark"] .task-list-toolbar-button,
+.app-shell[data-theme="zenburn"] .task-list-toolbar-button {
+  border-color: var(--theme-border);
+  background-color: var(--theme-surface-raised);
+  color: var(--theme-text);
+}
+
+.app-shell[data-theme="dark"] .task-list-toolbar-button:hover:not(:disabled),
+.app-shell[data-theme="zenburn"] .task-list-toolbar-button:hover:not(:disabled) {
+  background-color: var(--theme-surface-hover);
+  color: var(--theme-accent);
+}
+
+.app-shell[data-theme="dark"] .task-list-toolbar-button.is-status:not(:disabled),
+.app-shell[data-theme="zenburn"] .task-list-toolbar-button.is-status:not(:disabled) {
+  border-color: var(--theme-border);
+  background-color: var(--theme-accent-background);
+  color: var(--theme-accent);
+}
+
+.app-shell[data-theme="dark"] .task-list-toolbar-button.is-complete:not(:disabled),
+.app-shell[data-theme="zenburn"] .task-list-toolbar-button.is-complete:not(:disabled) {
+  border-color: var(--theme-border);
+  background-color: var(--theme-surface-hover);
+  color: var(--theme-success);
+}
+
+.app-shell[data-theme="dark"] :is(.status-完了, .done-icon),
+.app-shell[data-theme="zenburn"] :is(.status-完了, .done-icon) {
   color: var(--theme-success);
 }
 
