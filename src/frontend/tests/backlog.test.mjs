@@ -8,6 +8,7 @@ import {
   getAdjacentBacklogBucketIndex,
   getDefaultBacklogBucket,
   getHorizontalBacklogBucketIndex,
+  getTaskIdsInBacklogBuckets,
   getVerticalBacklogBucketIndex,
   isBacklogBucketNameTaken,
   moveBacklogBucket,
@@ -18,6 +19,16 @@ import {
 } from "../.test-build/backlog.js";
 
 const bucket = (id, name, taskIds = [], isDefault = false, isDeleted = false) => ({ id, name, taskIds, isDefault, isDeleted });
+
+test("有効なバケット内のタスクIDを重複なく集める", () => {
+  const buckets = [
+    bucket(1, "Inbox", [10, 11], true),
+    bucket(2, "Later", [11, 12]),
+    bucket(9, "Old", [13], false, true),
+  ];
+
+  assert.deepEqual([...getTaskIdsInBacklogBuckets(buckets)].sort((left, right) => left - right), [10, 11, 12]);
+});
 
 test("バケットが空の場合はInboxを作成する", () => {
   const buckets = ensureBacklogBuckets([]);

@@ -21,7 +21,7 @@ import { TaskSetManagementView, type TaskSet } from "./TaskSetManagementView";
 import { BacklogView } from "./BacklogView";
 import { TrashView } from "./TrashView";
 import { getDeletedTasksForTrash, getRestoreBucketId, getTrashViewAction, isWithinTrashRetention, restoreDeletedTask, TRASH_RETENTION_DAYS } from "./trash";
-import { ensureBacklogBuckets, getActiveBacklogBuckets, getBacklogBucketName, getBacklogMovesForDate, getDefaultBacklogBucket, moveTaskToBacklogBucket, normalizeTaskBacklogMoves, removeBacklogMoveNoticesForTask, removeTaskFromBacklogBuckets, type BacklogBucket, type TaskBacklogMove } from "./backlog";
+import { ensureBacklogBuckets, getActiveBacklogBuckets, getBacklogBucketName, getBacklogMovesForDate, getDefaultBacklogBucket, getTaskIdsInBacklogBuckets, moveTaskToBacklogBucket, normalizeTaskBacklogMoves, removeBacklogMoveNoticesForTask, removeTaskFromBacklogBuckets, type BacklogBucket, type TaskBacklogMove } from "./backlog";
 import { HighlightedText } from "./HighlightedText";
 import { NoteField } from "./NoteField";
 import { TaskNote } from "./TaskNote";
@@ -2000,9 +2000,10 @@ function App() {
     ...tagSettings.filter((tag) => !tag.isDeleted).map((tag) => tag.name),
   ])).sort((left, right) => left.localeCompare(right, "ja"));
   const activeTags = allTags.filter((tag) => !isDeletedTag(tag));
+  const activeBacklogBucketCount = getActiveBacklogBuckets(backlogBuckets).length;
   const primaryNavigationCounts = getPrimaryNavigationCounts({
     todayTasks: tasks.length - completedCount,
-    backlog: getActiveBacklogBuckets(backlogBuckets).length,
+    backlog: getTaskIdsInBacklogBuckets(backlogBuckets).size,
     trash: trashTasks.length,
   });
   const displayedTags = sidebarTags.filter((tag) => activeTags.includes(tag));
@@ -2161,7 +2162,10 @@ function App() {
         <nav className="primary-nav" aria-label="メインメニュー">
           {primaryNavigationItems.map((item) => {
             const count = primaryNavigationCounts[item.view];
-            return <button key={item.view} type="button" className={`nav-item ${activeView === item.view ? "active" : ""}`} onClick={() => setActiveView(item.view)}><span className="nav-icon">{item.icon}</span><span>{item.view}</span>{count !== undefined && <span className="nav-count">{count}</span>}</button>;
+            const isBacklogItem = item.view === "バックログ" && count !== undefined;
+            const title = isBacklogItem ? `${count} タスク（${activeBacklogBucketCount} バケット）` : undefined;
+            const ariaLabel = isBacklogItem ? `${item.view} ${count} タスク（${activeBacklogBucketCount} バケット）` : undefined;
+            return <button key={item.view} type="button" className={`nav-item ${activeView === item.view ? "active" : ""}`} title={title} aria-label={ariaLabel} onClick={() => setActiveView(item.view)}><span className="nav-icon">{item.icon}</span><span>{item.view}</span>{count !== undefined && <span className="nav-count">{count}</span>}</button>;
           })}
         </nav>
         <div className="sidebar-section-heading"><span>プロジェクト</span><button aria-label="プロジェクトを管理" title="プロジェクトを管理" onClick={() => setIsProjectManagerOpen(true)}>···</button></div>
